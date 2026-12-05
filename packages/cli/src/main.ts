@@ -184,7 +184,19 @@ program
     const cfg = await loadConfig();
     await requireManifest(cfg);
     const { startStudio } = await import("@kbx/studio");
-    const s = await startStudio({ kbRoot: cfg.kbAbs, port: Number(o.port), host: o.host, token: o.token, user: o.user });
+    // change requests need git; without a repository the studio still edits the KB
+    let flow: import("@kbx/studio").StudioFlow | undefined;
+    let user = o.user;
+    try {
+      const { context } = await import("./flow-cmds.js");
+      const { studioFlow } = await import("./studio-flow.js");
+      const { f } = await context();
+      user ??= f.user;
+      flow = studioFlow({ ...f, user });
+    } catch (e) {
+      console.log(pc.dim(`change requests unavailable in the studio: ${(e as Error).message.split(/\r?\n/)[0]}`));
+    }
+    const s = await startStudio({ kbRoot: cfg.kbAbs, port: Number(o.port), host: o.host, token: o.token, user, flow });
     ok(`studio running at ${pc.cyan(s.url)}`);
     if (s.token) warn(`team-server mode: anyone on the network with the link (token) can edit this KB. Prefer HTTPS via a reverse proxy.`);
     console.log(pc.dim("Ctrl+C to stop"));

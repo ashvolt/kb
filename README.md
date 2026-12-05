@@ -36,7 +36,7 @@ Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/k
 | [`@kbx/verify`](packages/verify) | The discriminator: code-evidence checks, code↔runtime corroboration, safe GET probes, second-model critique → confidence + review queue | ✅ |
 | [`@kbx/docs`](packages/docs) | Composed-document engine and 8 built-in templates (overridable per KB) | ✅ |
 | [`@kbx/llm`](packages/llm) | Model adapters (Ollama / LM Studio / vLLM / any OpenAI-compatible, Anthropic), per-task routing, local-only guard | ✅ |
-| [`@kbx/studio`](packages/studio) | Local editor: WYSIWYG pages, live composed docs with Mermaid, Excalidraw whiteboards, graph, Kanban board, review queue | ✅ |
+| [`@kbx/studio`](packages/studio) | Local editor: WYSIWYG pages, live composed docs with Mermaid, Excalidraw whiteboards, graph, Kanban board, review queue, change requests (diff, approve, planned work) | ✅ |
 | [`@kbx/planner`](packages/planner) | KB diff → epic, stories and tasks (through the graph, with acceptance criteria); context packs for builders | ✅ |
 | [`@kbx/flow`](packages/flow) | Spec-first workflow: change requests, approvals, work branches, pull requests on GitHub, GitLab, Azure DevOps, Bitbucket or plain git | ✅ |
 | [`@kbx/export`](packages/export) | Work items mirrored in Jira, Azure Boards, Linear, GitHub Issues (Confluence pages: later) | ✅ |
@@ -55,7 +55,7 @@ kbx discover --enrich                      # + plain-language summaries from a l
 kbx discover --plugin runtime              # crawl the running app (discovery.options.runtime.baseUrl)
 kbx intake brd.docx standup.vtt            # greenfield: propose capabilities, features, requirements, rules
 kbx verify --probe --critique              # discriminator: confidence + review queue
-kbx studio                                 # http://localhost:4321: edit, review, board, graph, whiteboards
+kbx studio                                 # http://localhost:4321: edit, review, change requests, board, graph, whiteboards
 kbx cr new "Export orders as CSV"          # spec-first change: branch + CR page, then edit the KB
 kbx cr submit · kbx cr approve             # review as a pull request; approval plans epic/stories/tasks
 kbx work start STORY-… · kbx work submit   # branch + context pack, then a pull request
@@ -147,6 +147,8 @@ A change starts in the KB, not in the code. Everyone edits the same pages, and g
 | 5. Review | `kbx work submit STORY-…` | State `in-review`, pull request with the spec and acceptance criteria. |
 | 6. Sync | `kbx sync` | Merged pull requests mark items `done`; done rolls up task → story → epic → CR. |
 | 7. Accept | `kbx discover && kbx verify && kbx cr accept` | Implementation nodes need a passing verification; then the CR's nodes become `verified`. |
+
+**In the studio**, *Change requests* does steps 1–3 and 7 without the command line: open a CR, switch to its branch, see each spec change as a line diff, preview the work approval will plan, submit, approve (approvals come from the pull request; with plain git you type the approver), follow the stories' progress and accept. CRs that live on other `cr/*` branches are listed too. These actions commit and push as you, so they run only in local mode; a team server shows them read-only.
 
 **Planning rules** (deterministic, re-runnable, human edits kept): a changed Feature, UserFlow, Requirement, NFR, BusinessRule or Role becomes a story. A changed Page, Endpoint, Entity, Form… becomes a task under the story it serves (found through the graph). Existing implementations of a changed business node get "adapt" tasks. Every story gets a test task covering its acceptance criteria, and a warning when it has none. Glossary and people changes need no work. `kbx plan --base <rev>` plans any KB diff without a CR (for example a to-be view).
 

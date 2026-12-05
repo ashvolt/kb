@@ -111,3 +111,59 @@ test("team mode requires the token", async () => {
   const r = await req("/api/meta?token=s3cret");
   assert.match(r.headers.get("set-cookie") ?? "", /kbx_token=s3cret; HttpOnly/);
 });
+
+test("change requests: hidden without a flow, routed to it, serialized, local-only actions", async () => {
+  const none = await setup();
+  assert.equal((await (await none.req("/api/meta")).json()).flow, false);
+  assert.equal((await none.req("/api/flow/crs")).status, 404);
+
+  const calls = [];
+  let running = 0;
+  let overlap = false;
+  const flow = {
+    status: async () => ({ branch: "main", host: "plain git", reviews: false }),
+    list: async () => [{ id: "CR-x", title: "X", status: "proposed", state: "backlog", changes: 0, work: {} }],
+    detail: async (id) => ({ id, title: "X", actions: ["submit"] }),
+    open: async (o) => (calls.push(["open", o]), { id: "CR-new", message: "ok" }),
+    switchTo: async () => ({ message: "" }),
+    submit: async (id) => {
+      running++;
+      if (running > 1) overlap = true;
+      await new Promise((r) => setTimeout(r, 20));
+      running--;
+      calls.push(["submit", id]);
+      return { message: "submitted" };
+    },
+    approve: async (id, by) => (calls.push(["approve", id, by]), { message: "approved" }),
+    plan: async () => ({ message: "" }),
+    accept: async () => {
+      throw new Error("CR-x work is todo, not done");
+    },
+    sync: async () => ({ message: "" }),
+  };
+  const { req, W } = await setup({ flow });
+  const meta = await (await req("/api/meta")).json();
+  assert.equal(meta.flow, true);
+  assert.equal(meta.flowWrite, true);
+  assert.equal((await (await req("/api/flow/crs")).json()).crs[0].id, "CR-x");
+  assert.deepEqual((await (await req("/api/flow/crs/CR-x")).json()).actions, ["submit"]);
+  assert.equal((await req("/api/flow/crs/..%2Fetc")).status, 409, "ids are validated");
+
+  assert.equal((await req("/api/flow/crs/CR-x/submit", { method: "POST", body: "{}" })).status, 403, "needs x-kbx");
+  await Promise.all([1, 2].map(() => req("/api/flow/crs/CR-x/submit", { method: "POST", headers: W, body: "{}" })));
+  assert.equal(overlap, false, "git actions never interleave");
+  await req("/api/flow/crs/CR-x/approve", { method: "POST", headers: W, body: JSON.stringify({ by: [" Ann ", 3, ""] }) });
+  assert.deepEqual(calls.at(-1), ["approve", "CR-x", ["Ann"]]);
+  const acc = await req("/api/flow/crs/CR-x/accept", { method: "POST", headers: W, body: "{}" });
+  assert.equal(acc.status, 409);
+  assert.match((await acc.json()).error, /not done/);
+  assert.equal((await req("/api/flow/crs", { method: "POST", headers: W, body: JSON.stringify({ title: " " }) })).status, 400);
+  assert.equal((await (await req("/api/flow/crs", { method: "POST", headers: W, body: JSON.stringify({ title: "New thing" }) })).json()).id, "CR-new");
+
+  // team-server mode: read, but no git actions
+  const team = await setup({ flow, host: "0.0.0.0", token: "t" });
+  const auth = { authorization: "Bearer t" };
+  assert.equal((await (await team.req("/api/meta", { headers: auth })).json()).flowWrite, false);
+  assert.equal((await team.req("/api/flow/crs", { headers: auth })).status, 200);
+  assert.equal((await team.req("/api/flow/crs/CR-x/submit", { method: "POST", headers: { ...W, ...auth }, body: "{}" })).status, 403);
+});

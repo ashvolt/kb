@@ -18,6 +18,7 @@ export function Sidebar({ onNew }: { onNew: () => void }) {
   const counts = new Map<string, number>();
   for (const n of nodes) counts.set(n.type, (counts.get(n.type) ?? 0) + 1);
   const review = nodes.filter((n) => REVIEW_STATUSES.has(n.status)).length;
+  const openCrs = nodes.filter((n) => n.type === "CR" && (n.status === "proposed" || n.status === "approved")).length;
   const here = route.join("/");
   const cls = (r: string) => (here === r ? "nav active" : "nav");
 
@@ -52,6 +53,11 @@ export function Sidebar({ onNew }: { onNew: () => void }) {
       <a className={cls("board")} href={href("board")}>🗂️ Board</a>
       <a className={cls("graph")} href={href("graph")}>🕸️ Graph</a>
       <a className={cls("draw")} href={href("draw")}>✏️ Whiteboards</a>
+      {meta?.flow && (
+        <a className={route[0] === "changes" ? "nav active" : "nav"} href={href("changes")}>
+          🔀 Change requests {openCrs > 0 && <span className="count">{openCrs}</span>}
+        </a>
+      )}
       <a className={cls("review")} href={href("review")}>
         👀 Review queue {review > 0 && <span className="count warn">{review}</span>}
       </a>

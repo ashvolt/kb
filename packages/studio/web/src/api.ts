@@ -14,6 +14,73 @@ export interface Meta {
   edges: { name: string; out: string; in: string }[];
   statuses: string[];
   workItemStates: string[];
+  /** Change requests available (git repository). */
+  flow: boolean;
+  /** CR actions allowed (local mode). */
+  flowWrite: boolean;
+}
+
+export interface CrListItem {
+  id: string;
+  title: string;
+  status: string;
+  state: string;
+  branch?: string;
+  pr?: string;
+  changes: number;
+  work: Record<string, number>;
+}
+
+export interface CrNodeChange {
+  id: string;
+  type: string;
+  title: string;
+  kind: "added" | "removed" | "modified";
+  status: { before?: string; after?: string };
+  summary: string[];
+  fields: { path: string; before?: unknown; after?: unknown; added?: string[]; removed?: string[] }[];
+  sections: { heading: string; before?: string; after?: string; generated: boolean }[];
+}
+
+export interface CrWorkItem {
+  id: string;
+  type: string;
+  title: string;
+  state?: string;
+  kind?: string;
+  parent?: string;
+  planned: boolean;
+}
+
+export type CrAction = "switch" | "submit" | "approve" | "plan" | "accept";
+
+export interface CrDetail {
+  id: string;
+  title: string;
+  status: string;
+  state: string;
+  branch?: string;
+  base?: string;
+  baseRev?: string;
+  pr?: string;
+  requestedBy?: string;
+  approvedBy?: string[];
+  approvedAt?: string;
+  acceptedBy?: string;
+  acceptedAt?: string;
+  currentBranch: string;
+  reviewedVersion: boolean | null;
+  changes: CrNodeChange[];
+  work: CrWorkItem[];
+  warnings: string[];
+  actions: CrAction[];
+}
+
+export interface FlowResult {
+  message: string;
+  url?: string;
+  details?: string[];
+  id?: string;
 }
 
 export interface NodeSummary {
@@ -93,6 +160,12 @@ export const api = {
     const r = await fetch(`/api/assets/${p.split("/").map(encodeURIComponent).join("/")}`);
     return r.ok ? r.text() : undefined;
   },
+  flowStatus: () => call<{ branch: string; host: string; reviews: boolean; user?: string }>("GET", "/api/flow/status"),
+  crs: () => call<{ crs: CrListItem[] }>("GET", "/api/flow/crs"),
+  cr: (id: string) => call<CrDetail>("GET", `/api/flow/crs/${encodeURIComponent(id)}`),
+  openCr: (title: string, summary?: string) => call<FlowResult & { id: string }>("POST", "/api/flow/crs", { title, summary }),
+  crAction: (id: string, action: CrAction, body: { by?: string[] } = {}) => call<FlowResult>("POST", `/api/flow/crs/${encodeURIComponent(id)}/${action}`, body),
+  flowSync: () => call<FlowResult>("POST", "/api/flow/sync", {}),
   putAsset: (p: string, data: string) => call<{ path: string }>("PUT", `/api/assets/${p.split("/").map(encodeURIComponent).join("/")}`, data, true),
 };
 

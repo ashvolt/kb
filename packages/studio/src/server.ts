@@ -25,6 +25,7 @@ import {
   type NodeType,
 } from "@kbx/spec";
 import { listTemplates, renderTemplate, summaryOf, firstSentence } from "@kbx/docs";
+import type { StudioFlow } from "./flow.js";
 
 export interface StudioOptions {
   kbRoot: string;
@@ -35,6 +36,8 @@ export interface StudioOptions {
   token?: string;
   /** Who is editing; written nowhere yet, shown in the UI. Git identity is used later by @kbx/flow. */
   user?: string;
+  /** Change requests (git branches, reviews, planning). Provided by the kbx CLI; the Changes view is hidden without it. */
+  flow?: StudioFlow;
 }
 
 export interface StudioHandle {
@@ -125,8 +128,70 @@ export function createApp(opts: StudioOptions & { token?: string }) {
       edges: EDGE_TYPES.map((e) => ({ name: e, ...EDGE_LABELS[e] })),
       statuses: NODE_STATUS,
       workItemStates: WORK_ITEM_STATES,
+      flow: !!opts.flow,
+      // CR actions commit, switch branches and push as the person running the studio: local mode only
+      flowWrite: !!opts.flow && !remote,
     });
   });
+
+  // ---- change requests (optional) ----------------------------------------------
+  let flowQueue: Promise<unknown> = Promise.resolve();
+  /** git operations must not interleave */
+  const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = flowQueue.then(fn, fn);
+    flowQueue = run.catch(() => undefined);
+    return run;
+  };
+  const flowCall = async (c: Context, fn: (flow: StudioFlow) => Promise<unknown>, write = false) => {
+    if (!opts.flow) return c.json({ error: "change requests are not available (start the studio with kbx studio inside a git repository)" }, 404);
+    if (write && remote) return c.json({ error: "change-request actions run only in local mode (they commit and push as you)" }, 403);
+    try {
+      const r = await serial(() => fn(opts.flow!));
+      if (write) cache.invalidate();
+      return c.json(r as object);
+    } catch (e) {
+      return c.json({ error: (e as Error).message }, 409);
+    }
+  };
+  const idParam = (c: Context) => {
+    const id = c.req.param("id") ?? "";
+    if (!/^CR-[a-z0-9][a-z0-9-]*$/.test(id)) throw new Error("bad CR id");
+    return id;
+  };
+  app.get("/api/flow/status", (c) => flowCall(c, (f) => f.status()));
+  app.get("/api/flow/crs", (c) => flowCall(c, async (f) => ({ crs: await f.list() })));
+  app.get("/api/flow/crs/:id", (c) => flowCall(c, (f) => f.detail(idParam(c))));
+  app.post("/api/flow/crs", async (c) => {
+    const b = (await c.req.json().catch(() => ({}))) as { title?: string; summary?: string };
+    if (!b.title?.trim()) return c.json({ error: "title required" }, 400);
+    return flowCall(c, (f) => f.open({ title: b.title!.trim().slice(0, 200), summary: b.summary?.slice(0, 5000) }), true);
+  });
+  app.post("/api/flow/crs/:id/:action", async (c) => {
+    const action = c.req.param("action");
+    const b = (await c.req.json().catch(() => ({}))) as { by?: string[] };
+    return flowCall(
+      c,
+      (f) => {
+        const id = idParam(c);
+        switch (action) {
+          case "switch":
+            return f.switchTo(id);
+          case "submit":
+            return f.submit(id);
+          case "approve":
+            return f.approve(id, Array.isArray(b.by) ? b.by.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim()) : undefined);
+          case "plan":
+            return f.plan(id);
+          case "accept":
+            return f.accept(id);
+          default:
+            throw new Error(`unknown action ${action}`);
+        }
+      },
+      true,
+    );
+  });
+  app.post("/api/flow/sync", (c) => flowCall(c, (f) => f.sync(), true));
 
   // ---- nodes ---------------------------------------------------------------
   app.get("/api/nodes", async (c) => {

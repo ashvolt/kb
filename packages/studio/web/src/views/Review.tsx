@@ -12,7 +12,7 @@ import { Status, TypeTag } from "../ui";
  *  - draft:        machine-written, never confirmed by a human (optional)
  */
 const QUEUES: { status: string; title: string; help: string; actions: { label: string; to: string }[] }[] = [
-  { status: "proposed", title: "Proposed changes", help: "New or changed behaviour waiting for approval (spec-first).", actions: [{ label: "Approve", to: "approved" }, { label: "Reject", to: "deprecated" }] },
+  { status: "proposed", title: "Proposed changes", help: "New or changed behaviour waiting for approval. Pages that belong to a change request are best approved there (Change requests), which also plans the work.", actions: [{ label: "Approve", to: "approved" }, { label: "Reject", to: "deprecated" }] },
   { status: "changed", title: "Changed in code", help: "Verified pages whose code moved. Check the generated sections still describe it.", actions: [{ label: "Still correct", to: "verified" }, { label: "Needs work", to: "needs-review" }] },
   { status: "needs-review", title: "Needs review", help: "Flagged by checks, critique or a colleague.", actions: [{ label: "Verified", to: "verified" }] },
   { status: "stale", title: "Not found any more", help: "Discovery no longer finds these in the code.", actions: [{ label: "Deprecate", to: "deprecated" }, { label: "Keep (verified)", to: "verified" }] },

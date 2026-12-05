@@ -70,7 +70,8 @@ export class KbStore {
   }
 
   parse(rel: string, raw: string): KbNode {
-    const { data, content } = matter(raw);
+    // git's autocrlf may check files out with CRLF: content must not depend on the platform
+    const { data, content } = matter(raw.replace(/\r\n?/g, "\n"));
     const fm = FrontmatterSchema.parse(data);
     return { fm, body: content.replace(/^\n+/, ""), path: rel.replace(/\\/g, "/") };
   }
