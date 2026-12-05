@@ -1,0 +1,390 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, watch, type FSWatcher } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Hono, type Context } from "hono";
+import { streamSSE } from "hono/streaming";
+import { serve, type ServerType } from "@hono/node-server";
+import {
+  EDGE_LABELS,
+  EDGE_TYPES,
+  FrontmatterSchema,
+  NODE_STATUS,
+  NODE_TYPES,
+  WORK_ITEM_STATES,
+  WORK_ITEM_TYPES,
+  KbStore,
+  autoBlockNames,
+  getAutoBlock,
+  makeId,
+  nodePath,
+  readManifest,
+  type KbNode,
+  type Manifest,
+  type NodeType,
+} from "@kbx/spec";
+import { listTemplates, renderTemplate, summaryOf, firstSentence } from "@kbx/docs";
+
+export interface StudioOptions {
+  kbRoot: string;
+  port?: number;
+  /** 127.0.0.1 by default. Anything else is "team server" mode and requires a token. */
+  host?: string;
+  /** Access token for team-server mode (generated when omitted). */
+  token?: string;
+  /** Who is editing; written nowhere yet, shown in the UI. Git identity is used later by @kbx/flow. */
+  user?: string;
+}
+
+export interface StudioHandle {
+  url: string;
+  token?: string;
+  close(): Promise<void>;
+}
+
+const WEB_DIR = fileURLToPath(new URL("./web/", import.meta.url));
+const ASSETS_DIR = "_assets";
+const MAX_ASSET_BYTES = 15 * 1024 * 1024;
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ttf": "font/ttf",
+  ".json": "application/json",
+  ".excalidraw": "application/json",
+  ".wasm": "application/wasm",
+};
+
+/** In-memory snapshot of the KB, refreshed when files change on disk. */
+class KbCache {
+  private snap?: Promise<{ nodes: KbNode[]; raw: Map<string, string>; issues: { path: string; message: string }[] }>;
+  constructor(readonly store: KbStore) {}
+  invalidate() {
+    this.snap = undefined;
+  }
+  get() {
+    this.snap ??= (async () => {
+      const { nodes, issues } = await this.store.loadAll();
+      const raw = new Map<string, string>();
+      await Promise.all(nodes.map(async (n) => raw.set(n.fm.id, await readFile(this.store.abs(n.path), "utf8"))));
+      return { nodes, raw, issues };
+    })();
+    return this.snap;
+  }
+}
+
+const rev = (raw: string) => createHash("sha1").update(raw).digest("hex").slice(0, 12);
+
+export function createApp(opts: StudioOptions & { token?: string }) {
+  const store = new KbStore(opts.kbRoot);
+  const cache = new KbCache(store);
+  const listeners = new Set<(paths: string[]) => void>();
+  const app = new Hono();
+  const remote = !isLoopback(opts.host ?? "127.0.0.1");
+
+  // ---- security ------------------------------------------------------------
+  app.use("*", async (c, next) => {
+    // DNS-rebinding guard: in local mode only accept localhost Host headers
+    if (!remote) {
+      const host = (c.req.header("host") ?? "").replace(/:\d+$/, "");
+      if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) return c.text("forbidden host", 403);
+    }
+    if (opts.token && !authorized(c, opts.token)) {
+      if (c.req.path.startsWith("/api/")) return c.json({ error: "unauthorized" }, 401);
+      return c.html(`<p>kbx studio: open the link printed in the terminal (it contains the access token).</p>`, 401);
+    }
+    if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+      // Cross-site requests cannot send custom headers without CORS preflight, which we never grant.
+      if (c.req.header("x-kbx") !== "1") return c.json({ error: "missing x-kbx header" }, 403);
+      const origin = c.req.header("origin");
+      if (origin && new URL(origin).host !== c.req.header("host")) return c.json({ error: "cross-origin request" }, 403);
+    }
+    await next();
+    c.header("x-content-type-options", "nosniff");
+    c.header("referrer-policy", "no-referrer");
+  });
+
+  // ---- schema / manifest --------------------------------------------------
+  app.get("/api/meta", async (c) => {
+    const manifest = await readManifest(opts.kbRoot);
+    return c.json({
+      manifest,
+      user: opts.user ?? null,
+      mode: remote ? "team" : "local",
+      types: Object.entries(NODE_TYPES).map(([name, t]) => ({ name, ...t, workItem: WORK_ITEM_TYPES.has(name as NodeType) })),
+      edges: EDGE_TYPES.map((e) => ({ name: e, ...EDGE_LABELS[e] })),
+      statuses: NODE_STATUS,
+      workItemStates: WORK_ITEM_STATES,
+    });
+  });
+
+  // ---- nodes ---------------------------------------------------------------
+  app.get("/api/nodes", async (c) => {
+    const { nodes, issues } = await cache.get();
+    return c.json({
+      nodes: nodes.map((n) => ({
+        id: n.fm.id,
+        type: n.fm.type,
+        title: n.fm.title,
+        status: n.fm.status,
+        confidence: n.fm.confidence,
+        origin: n.fm.origin,
+        owner: n.fm.owner ?? null,
+        tags: n.fm.tags,
+        state: (n.fm.attrs.state as string | undefined) ?? null,
+        assignee: (n.fm.attrs.assignee as string | undefined) ?? null,
+        path: n.path,
+        summary: firstSentence(summaryOf(n)),
+      })),
+      issues,
+    });
+  });
+
+  app.get("/api/nodes/:id", async (c) => {
+    const { nodes, raw } = await cache.get();
+    const n = nodes.find((x) => x.fm.id === c.req.param("id"));
+    if (!n) return c.json({ error: "not found" }, 404);
+    const incoming = nodes.flatMap((o) =>
+      Object.entries(o.fm.edges).flatMap(([rel, ids]) => ((ids ?? []).includes(n.fm.id) ? [{ rel, id: o.fm.id, title: o.fm.title, type: o.fm.type }] : [])),
+    );
+    return c.json({ fm: n.fm, body: n.body, path: n.path, rev: rev(raw.get(n.fm.id)!), incoming });
+  });
+
+  /** Save a node. Generated (auto) block contents must be unchanged; removing a block's markers = taking ownership. */
+  app.put("/api/nodes/:id", async (c) => {
+    const id = c.req.param("id");
+    const input = (await c.req.json()) as { fm: unknown; body: string; rev: string };
+    const { nodes } = await cache.get();
+    const cur = nodes.find((x) => x.fm.id === id);
+    if (!cur) return c.json({ error: "not found" }, 404);
+    const disk = await readFile(store.abs(cur.path), "utf8");
+    if (rev(disk) !== input.rev) return c.json({ error: "conflict", message: "This page changed on disk since you opened it." }, 409);
+
+    const parsed = FrontmatterSchema.safeParse(input.fm);
+    if (!parsed.success) return c.json({ error: "invalid", message: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") }, 422);
+    const fm = parsed.data;
+    if (fm.id !== cur.fm.id || fm.type !== cur.fm.type) return c.json({ error: "invalid", message: "id and type cannot change" }, 422);
+    if (typeof input.body !== "string") return c.json({ error: "invalid", message: "body must be a string" }, 422);
+
+    for (const name of autoBlockNames(input.body)) {
+      if (getAutoBlock(input.body, name) !== getAutoBlock(cur.body, name))
+        return c.json({ error: "invalid", message: `generated section "${name}" was modified; take ownership of it first` }, 422);
+    }
+
+    fm.updated = new Date().toISOString().slice(0, 10);
+    await store.write({ fm, body: input.body, path: cur.path });
+    cache.invalidate();
+    const fresh = await readFile(store.abs(cur.path), "utf8");
+    return c.json({ ok: true, rev: rev(fresh) });
+  });
+
+  app.post("/api/nodes", async (c) => {
+    const input = (await c.req.json()) as { type: string; title: string; status?: string; edges?: Record<string, string[]>; attrs?: Record<string, unknown> };
+    if (!(input.type in NODE_TYPES)) return c.json({ error: "invalid", message: `unknown type ${input.type}` }, 422);
+    const title = String(input.title ?? "").trim();
+    if (!title) return c.json({ error: "invalid", message: "title is required" }, 422);
+    const type = input.type as NodeType;
+    const { nodes } = await cache.get();
+    const taken = new Set(nodes.map((n) => n.fm.id));
+    let id = makeId(type, title);
+    for (let i = 2; taken.has(id); i++) id = `${makeId(type, title)}-${i}`;
+    const parsed = FrontmatterSchema.safeParse({
+      id,
+      type,
+      title,
+      status: input.status ?? "proposed",
+      confidence: 1,
+      origin: "human",
+      edges: input.edges ?? {},
+      attrs: input.attrs ?? (WORK_ITEM_TYPES.has(type) ? { state: "backlog" } : {}),
+      updated: new Date().toISOString().slice(0, 10),
+    });
+    if (!parsed.success) return c.json({ error: "invalid", message: parsed.error.issues.map((i) => i.message).join("; ") }, 422);
+    const body = `# ${title}\n\n## Summary\n\n\n## Notes\n`;
+    await store.write({ fm: parsed.data, body, path: nodePath(type, id) });
+    cache.invalidate();
+    return c.json({ ok: true, id });
+  });
+
+  // ---- composed documents -------------------------------------------------
+  app.get("/api/docs", async (c) => c.json({ templates: (await listTemplates(opts.kbRoot)).map(({ name, title, source }) => ({ name, title, source })) }));
+
+  app.get("/api/docs/:name", async (c) => {
+    const name = c.req.param("name");
+    const t = (await listTemplates(opts.kbRoot)).find((x) => x.name === name);
+    if (!t) return c.json({ error: "not found" }, 404);
+    const manifest = (await readManifest(opts.kbRoot)) ?? ({ spec: "0.1.0", product: "kb", view: "as-is", docs: [] } as unknown as Manifest);
+    const { nodes } = await cache.get();
+    const outPath = name === "index" ? "index.md" : `_docs/${name}.md`;
+    const r = renderTemplate(await readFile(t.file, "utf8"), { nodes, manifest, outPath, templateName: name });
+    return c.json({ name, title: t.title, path: outPath, markdown: r.markdown, warnings: r.warnings });
+  });
+
+  // ---- graph & search -------------------------------------------------------
+  app.get("/api/graph", async (c) => {
+    const { nodes } = await cache.get();
+    const ids = new Set(nodes.map((n) => n.fm.id));
+    const edges = nodes.flatMap((n) =>
+      Object.entries(n.fm.edges).flatMap(([rel, ts]) => (ts ?? []).filter((t) => ids.has(t)).map((t) => ({ source: n.fm.id, target: t, rel }))),
+    );
+    return c.json({ nodes: nodes.map((n) => ({ id: n.fm.id, type: n.fm.type, title: n.fm.title, status: n.fm.status })), edges });
+  });
+
+  app.get("/api/search", async (c) => {
+    const q = (c.req.query("q") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+    if (!q.length) return c.json({ results: [] });
+    const { nodes } = await cache.get();
+    const results = nodes
+      .map((n) => {
+        const hay = `${n.fm.title}\n${n.fm.id}\n${n.body}`.toLowerCase();
+        if (!q.every((t) => hay.includes(t))) return undefined;
+        const score = q.filter((t) => n.fm.title.toLowerCase().includes(t)).length;
+        const i = n.body.toLowerCase().indexOf(q[0]!);
+        return { id: n.fm.id, type: n.fm.type, title: n.fm.title, score, snippet: i < 0 ? "" : n.body.slice(Math.max(0, i - 50), i + 80).replace(/\s+/g, " ") };
+      })
+      .filter((x): x is NonNullable<typeof x> => !!x)
+      .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
+      .slice(0, 50);
+    return c.json({ results });
+  });
+
+  // ---- assets (drawings, images) ------------------------------------------
+  app.get("/api/assets/*", async (c) => {
+    const rel = assetPath(c);
+    if (!rel) return c.json({ error: "bad path" }, 400);
+    const abs = store.abs(rel);
+    if (!existsSync(abs)) return c.json({ error: "not found" }, 404);
+    // Assets are user content (SVGs can carry script): never let them run as a page on this origin.
+    return c.body(new Uint8Array(await readFile(abs)), 200, {
+      "content-type": MIME[path.extname(abs).toLowerCase()] ?? "application/octet-stream",
+      "content-security-policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; sandbox",
+      "cache-control": "no-cache",
+    });
+  });
+
+  app.put("/api/assets/*", async (c) => {
+    const rel = assetPath(c);
+    if (!rel) return c.json({ error: "bad path" }, 400);
+    const buf = Buffer.from(await c.req.arrayBuffer());
+    if (buf.length > MAX_ASSET_BYTES) return c.json({ error: "too large" }, 413);
+    const abs = store.abs(rel);
+    await mkdir(path.dirname(abs), { recursive: true });
+    await writeFile(abs, buf);
+    return c.json({ ok: true, path: rel });
+  });
+
+  // ---- live updates ---------------------------------------------------------
+  app.get("/api/events", (c) =>
+    streamSSE(c, async (stream) => {
+      const send = (paths: string[]) => void stream.writeSSE({ event: "change", data: JSON.stringify({ paths }) });
+      listeners.add(send);
+      stream.onAbort(() => void listeners.delete(send));
+      while (!stream.aborted) {
+        await stream.writeSSE({ event: "ping", data: "" });
+        await stream.sleep(25_000);
+      }
+    }),
+  );
+
+  // ---- static web app -------------------------------------------------------
+  app.get("*", async (c) => {
+    const p = decodeURIComponent(new URL(c.req.url).pathname);
+    const file = path.resolve(WEB_DIR, "." + (p === "/" ? "/index.html" : p));
+    const inside = file.startsWith(path.resolve(WEB_DIR) + path.sep);
+    const target = inside && existsSync(file) ? file : path.join(WEB_DIR, "index.html");
+    if (!existsSync(target)) return c.text("Studio web app is not built. Run `pnpm build` in the kbx repo.", 500);
+    const immutable = target.includes(`${path.sep}assets${path.sep}`);
+    return c.body(new Uint8Array(await readFile(target)), 200, {
+      "content-type": MIME[path.extname(target)] ?? "application/octet-stream",
+      "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
+    });
+  });
+
+  function assetPath(c: Context): string | undefined {
+    const rel = decodeURIComponent(c.req.path.replace(/^\/api\/assets\//, ""));
+    const norm = path.posix.normalize(rel);
+    if (!norm || norm.startsWith("..") || path.posix.isAbsolute(norm) || norm.includes("\0")) return undefined;
+    return `${ASSETS_DIR}/${norm}`;
+  }
+
+  return {
+    app,
+    notify(paths: string[]) {
+      cache.invalidate();
+      for (const l of listeners) l(paths);
+    },
+  };
+}
+
+export async function startStudio(opts: StudioOptions): Promise<StudioHandle> {
+  const host = opts.host ?? "127.0.0.1";
+  const remote = !isLoopback(host);
+  const token = remote ? (opts.token ?? randomBytes(18).toString("base64url")) : opts.token;
+  const { app, notify } = createApp({ ...opts, token });
+
+  // Watch the KB so edits from discovery, git pulls or other editors show up live.
+  let watcher: FSWatcher | undefined;
+  let pending = new Set<string>();
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    watcher = watch(opts.kbRoot, { recursive: true }, (_ev, f) => {
+      if (!f) return;
+      const rel = f.toString().replace(/\\/g, "/");
+      if (rel.startsWith("_meta/")) return;
+      pending.add(rel);
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const paths = [...pending];
+        pending = new Set();
+        notify(paths);
+      }, 150);
+    });
+  } catch {
+    /* recursive watch unsupported: live reload disabled */
+  }
+
+  const server: ServerType = await new Promise((resolve) => {
+    const s = serve({ fetch: app.fetch, port: opts.port ?? 4321, hostname: host }, () => resolve(s));
+  });
+  const addr = server.address();
+  const port = typeof addr === "object" && addr ? addr.port : opts.port;
+  const shown = remote ? host : "localhost";
+  return {
+    url: `http://${shown}:${port}/${token ? `?token=${token}` : ""}`,
+    token,
+    close: () =>
+      new Promise<void>((resolve) => {
+        watcher?.close();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+function isLoopback(host: string) {
+  return host === "127.0.0.1" || host === "localhost" || host === "::1";
+}
+
+/** Token from ?token= (then stored in a cookie), cookie, or Authorization: Bearer. */
+function authorized(c: Context, token: string): boolean {
+  const q = c.req.query("token");
+  const cookie = /(?:^|;\s*)kbx_token=([^;]+)/.exec(c.req.header("cookie") ?? "")?.[1];
+  const bearer = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
+  const given = q ?? cookie ?? bearer;
+  if (!given) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(token);
+  const ok = a.length === b.length && timingSafeEqual(a, b);
+  if (ok && q) c.header("set-cookie", `kbx_token=${q}; HttpOnly; SameSite=Strict; Path=/`);
+  return ok;
+}
+

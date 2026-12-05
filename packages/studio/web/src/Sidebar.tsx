@@ -1,0 +1,100 @@
+import { useEffect, useState } from "react";
+import { api } from "./api";
+import { SET_LABELS, go, href, useKb, useRoute } from "./store";
+
+const REVIEW_STATUSES = new Set(["changed", "stale", "needs-review", "proposed"]);
+
+export function Sidebar({ onNew }: { onNew: () => void }) {
+  const { meta, nodes, issues, version } = useKb();
+  const route = useRoute();
+  const [docs, setDocs] = useState<{ name: string; title: string }[]>([]);
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    api.docs().then((r) => setDocs(r.templates.filter((t) => t.name !== "index")));
+  }, [version]);
+
+  const counts = new Map<string, number>();
+  for (const n of nodes) counts.set(n.type, (counts.get(n.type) ?? 0) + 1);
+  const review = nodes.filter((n) => REVIEW_STATUSES.has(n.status)).length;
+  const here = route.join("/");
+  const cls = (r: string) => (here === r ? "nav active" : "nav");
+
+  const sets = new Map<string, { name: string; count: number }[]>();
+  for (const t of meta?.types ?? []) {
+    const c = counts.get(t.name) ?? 0;
+    if (!c && t.name !== "Diagram") continue;
+    if (!sets.has(t.set)) sets.set(t.set, []);
+    sets.get(t.set)!.push({ name: t.name, count: c });
+  }
+
+  return (
+    <nav className="sidebar">
+      <a className="brand" href={href()}>
+        <span className="logo">◆</span>
+        <span>{meta?.manifest?.product ?? "Knowledge base"}</span>
+        {meta?.manifest?.view && <span className="pill">{meta.manifest.view}</span>}
+      </a>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (q.trim()) go("search", q.trim());
+        }}
+      >
+        <input className="search" placeholder="Search…  (Enter)" value={q} onChange={(e) => setQ(e.target.value)} />
+      </form>
+      <button className="primary block" onClick={onNew}>
+        + New page
+      </button>
+
+      <a className={cls("")} href={href()}>🏠 Home</a>
+      <a className={cls("board")} href={href("board")}>🗂️ Board</a>
+      <a className={cls("graph")} href={href("graph")}>🕸️ Graph</a>
+      <a className={cls("draw")} href={href("draw")}>✏️ Whiteboards</a>
+      <a className={cls("review")} href={href("review")}>
+        👀 Review queue {review > 0 && <span className="count warn">{review}</span>}
+      </a>
+
+      <h4>Documents</h4>
+      {docs.map((d) => (
+        <a key={d.name} className={cls(`doc/${d.name}`)} href={href("doc", d.name)}>
+          📄 {d.title}
+        </a>
+      ))}
+
+      <h4>Browse</h4>
+      {[...sets].map(([set, types]) => {
+        const isOpen = open[set] ?? (route[0] === "type" && types.some((t) => t.name === route[1]));
+        return (
+          <div key={set}>
+            <button className="nav group" onClick={() => setOpen({ ...open, [set]: !isOpen })}>
+              <span className="caret">{isOpen ? "▾" : "▸"}</span> {SET_LABELS[set] ?? set}
+              <span className="count">{types.reduce((s, t) => s + t.count, 0)}</span>
+            </button>
+            {isOpen &&
+              types.map((t) => (
+                <a key={t.name} className={cls(`type/${t.name}`) + " sub"} href={href("type", t.name)}>
+                  {t.name} <span className="count">{t.count}</span>
+                </a>
+              ))}
+          </div>
+        );
+      })}
+
+      {issues.length > 0 && (
+        <details className="issues">
+          <summary>⚠️ {issues.length} file issue(s)</summary>
+          {issues.map((i) => (
+            <div key={i.path + i.message}>
+              <code>{i.path}</code>: {i.message}
+            </div>
+          ))}
+        </details>
+      )}
+      <div className="foot">
+        {meta?.mode === "team" ? "team server" : "local"} {meta?.user ? `· ${meta.user}` : ""} · spec {meta?.manifest?.spec ?? "?"}
+      </div>
+    </nav>
+  );
+}

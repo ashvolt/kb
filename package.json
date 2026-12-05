@@ -7,7 +7,7 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && pnpm --filter @kbx/studio build:web",
     "clean": "tsc -b --clean",
     "demo": "pnpm build && cd examples/sample-app && node ../../packages/cli/dist/bin.js discover",
     "test": "tsc -b && node --test packages/*/test/*.test.mjs",

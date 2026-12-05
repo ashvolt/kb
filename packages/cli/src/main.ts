@@ -85,6 +85,27 @@ program
     await docs(new KbStore(cfg.kbAbs), manifest, o.only);
   });
 
+// ---------------------------------------------------------------- studio
+program
+  .command("studio")
+  .description("open the local studio: edit pages WYSIWYG, read composed docs, board, graph, whiteboards, review queue")
+  .option("-p, --port <port>", "port", "4321")
+  .option("--host <host>", "interface to bind; anything but localhost enables team-server mode (token required)", "127.0.0.1")
+  .option("--token <token>", "access token for team-server mode (generated when omitted)")
+  .option("--user <name>", "your name, shown in the studio")
+  .action(async (o: { port: string; host: string; token?: string; user?: string }) => {
+    const cfg = await loadConfig();
+    await requireManifest(cfg);
+    const { startStudio } = await import("@kbx/studio");
+    const s = await startStudio({ kbRoot: cfg.kbAbs, port: Number(o.port), host: o.host, token: o.token, user: o.user });
+    ok(`studio running at ${pc.cyan(s.url)}`);
+    if (s.token) warn(`team-server mode: anyone on the network with the link (token) can edit this KB. Prefer HTTPS via a reverse proxy.`);
+    console.log(pc.dim("Ctrl+C to stop"));
+    const stop = () => void s.close().then(() => process.exit(0));
+    process.on("SIGINT", stop);
+    process.on("SIGTERM", stop);
+  });
+
 // ---------------------------------------------------------------- check
 program
   .command("check")

@@ -1,0 +1,43 @@
+{
+  "name": "@kbx/studio",
+  "version": "0.1.0",
+  "description": "Local knowledge-base studio: WYSIWYG pages, composed docs, diagrams, whiteboards, graph and board",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "license": "Apache-2.0",
+  "scripts": {
+    "build:web": "vite build --config web/vite.config.ts",
+    "typecheck:web": "tsc -p web --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@kbx/docs": "workspace:*",
+    "@kbx/spec": "workspace:*",
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@excalidraw/excalidraw": "^0.18.1",
+    "@milkdown/crepe": "^7.23.1",
+    "@milkdown/kit": "^7.23.1",
+    "@types/cytoscape": "^3.31.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "cytoscape": "^3.35.0",
+    "marked": "^18.4.0",
+    "mermaid": "^12.4.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.1"
+  }
+}
