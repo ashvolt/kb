@@ -1,0 +1,417 @@
+# KB Format Specification
+
+**Version:** 0.1.0 (draft) · **Status:** reference implementation in `@kbx/spec`
+
+This document is the contract between every kbx module (discovery, studio, docs, planner, flow, agent) and any third-party tool. A module that reads and writes a KB according to this spec works with every other module, so each one can be used independently.
+
+The spec covers six things:
+
+1. [The KB root](#1-kb-root): folder layout and manifest
+2. [Nodes](#2-nodes): one Markdown file per node, with frontmatter (graph) and body (document)
+3. [Ontology](#3-ontology): node types, edge types and granularity rules
+4. [Lifecycle](#4-lifecycle): the truth status of nodes and the state of work items
+5. [Ownership](#5-ownership-and-reconciliation): how generated and human content coexist
+6. [Composed documents](#6-composed-documents): templates that turn the graph into HLD, BRD, WBS and other documents
+
+Key words MUST, SHOULD and MAY follow RFC 2119.
+
+---
+
+## 1. KB root
+
+A KB root is a folder, normally `kb/` in the application repository, committed to git.
+
+```
+kb/
+  kb.yaml                     manifest (required)
+  index.md                    generated landing page
+  business/
+    products/ stakeholders/ capabilities/ modules/ glossary/
+  requirements/
+  functional/
+    features/ flows/ rules/ roles/ personas/ acceptance/
+  ux/
+    pages/ components/ forms/
+  api/
+  data/
+    entities/ events/
+  integrations/
+  architecture/
+    services/ adr/ diagrams/
+  quality/
+    tests/ gates/ nfr/ security/
+  ops/
+    environments/ pipelines/ config/
+  delivery/
+    epics/ stories/ tasks/ bugs/ crs/ releases/ sprints/
+  sources/                    BRDs, meeting transcripts and other inputs the KB cites
+  _docs/                      generated composed documents (do not edit)
+  _templates/                 custom composed-document templates (override defaults)
+  _assets/                    images, .excalidraw drawings, attachments
+  _meta/                      provenance ledgers (committed, machine-written)
+```
+
+Rules:
+
+- Every `*.md` file outside the reserved folders (names starting with `_`) and other than `index.md` is a **node**.
+- Implementations MUST locate nodes by `id`, not by path. The folders above are where tools SHOULD write new nodes. Humans MAY move files.
+- Paths use forward slashes. Files are UTF-8 with LF line endings.
+
+### 1.1 Manifest: `kb.yaml`
+
+```yaml
+spec: 0.1.0               # KB format version this root conforms to (required)
+product: sample-app       # stable product name (required)
+view: as-is               # as-is | to-be  (default as-is)
+baseline: ../kb           # to-be only: path to the as-is KB this view modernizes
+docs:                     # composed documents to generate (default: all built-in)
+  - brd
+  - functional-spec
+  - hld
+  - lld
+  - wbs
+  - traceability
+  - test-strategy
+```
+
+**Views.** The normal KB is `as-is`: it describes the system as it is. A modernization effort creates a second root with `view: to-be` and a `baseline`. Nodes in a to-be view link to the as-is node they replace or keep through `traces_to` edges. The difference between the two views is the migration backlog.
+
+Ordinary change requests do **not** use a separate view. They are edits to the as-is KB on a git branch, with the affected nodes in status `proposed` (see [§4](#4-lifecycle)).
+
+---
+
+## 2. Nodes
+
+A node is one Markdown file: YAML frontmatter (the graph data) plus a Markdown body (the document).
+
+```markdown
+---
+id: API-post-api-orders
+type: Endpoint
+title: POST /api/orders
+status: verified
+confidence: 0.9
+origin: discovery.static
+owner: team-orders
+tags: [api, express]
+attrs:
+  method: POST
+  path: /api/orders
+edges:
+  part_of: [MOD-orders]
+  writes: [ENT-order]
+  satisfies: [REQ-create-order]
+evidence:
+  code: [backend/src/routes/orders.ts#L18-L21]
+  runtime: [crawl/2026-12-05/orders.har#entry-4]
+  sources: [SRC-kickoff-meeting#t=00:12:40]
+external:
+  jira: SHOP-123
+updated: 2026-12-05
+---
+
+# POST /api/orders
+
+## Summary
+<!-- kbx:auto:summary -->
+Creates an order. Rejects orders with no items (400).
+<!-- /kbx:auto:summary -->
+
+## Details
+<!-- kbx:auto:details -->
+...generated tables, relationships, diagram, evidence...
+<!-- /kbx:auto:details -->
+
+## Notes
+Free text. Tools never write here.
+```
+
+### 2.1 Frontmatter fields
+
+| Field | Required | Type | Meaning |
+|---|---|---|---|
+| `id` | yes | string | Unique in the KB. Format `PREFIX-kebab-slug`, where PREFIX is the type's prefix ([§3.1](#31-node-types)). Never reused, and never changed once a node is referenced. |
+| `type` | yes | enum | Node type ([§3.1](#31-node-types)). |
+| `title` | yes | string | Human name. Free to edit. |
+| `status` | no (`draft`) | enum | Truth status ([§4.1](#41-truth-status)). |
+| `confidence` | no (0.5) | 0–1 | How well the node is supported by evidence. Set by validators, not by hand. |
+| `origin` | no (`human`) | string | `human`, or the producer id that created the node (e.g. `discovery.static`). |
+| `owner` | no | string | Team or role accountable for this node. Used by approval routing. |
+| `tags` | no | string[] | Free labels. |
+| `attrs` | no | map | Type-specific structured data ([§3.1](#31-node-types)). |
+| `edges` | no | map rel → id[] | Outgoing relationships ([§3.2](#32-edge-types)). |
+| `evidence` | no | map | `code` (`path#Lstart-Lend`), `runtime` (crawl artefacts), `sources` (`SRC-id#anchor`). |
+| `external` | no | map | Ids in external systems: `jira`, `ado`, `confluence`, `figma`, … |
+| `updated` | no | date | Last change by any writer. |
+
+Unknown top-level fields MUST be preserved by every writer. This is how extensions add data.
+
+### 2.2 Body
+
+The body is CommonMark plus GitHub tables, with three extensions:
+
+- **Mermaid** in fenced ```` ```mermaid ```` blocks.
+- **Drawings**: a link to an Excalidraw file, `![Context](../../_assets/context.excalidraw)`. Studio renders it inline, and the export converts it to SVG.
+- **Node links**: ordinary relative Markdown links to the node file. Tools MAY also accept `[[ID]]` wiki links and rewrite them to relative links on save.
+
+The recommended section order is **Summary** (plain language, for every reader) → **Details** (facts, for specialists) → **Notes** (free text). Readers MUST NOT depend on headings for meaning: all machine-readable data lives in the frontmatter.
+
+---
+
+## 3. Ontology
+
+### 3.1 Node types
+
+Grouped by the documentation set that uses them. "Granularity" says what one node is, so that two people (or two tools) split the system the same way.
+
+**Business** (stakeholders, managers)
+
+| Type | Prefix | Folder | One node is… | Key attrs |
+|---|---|---|---|---|
+| Product | PRD | business/products | the whole application | `vision` |
+| Stakeholder | STK | business/stakeholders | a person, team or external party with interest in the product | `kind` (person/team/org), `contact` |
+| Capability | CAP | business/capabilities | a business ability, stable over years ("Order management") | `level` |
+| Module | MOD | business/modules | a functional area of the code, usually one per resource or bounded context | `resource` |
+| Term | TERM | business/glossary | one domain word and its definition | `synonyms` |
+| Requirement | REQ | requirements | one testable need, stated by the business | `priority` (must/should/could), `kind` (functional/non-functional) |
+
+**Functional** (BA)
+
+| Type | Prefix | Folder | One node is… | Key attrs |
+|---|---|---|---|---|
+| Feature | FEAT | functional/features | a user-visible function that can be switched on or off as a whole | |
+| UserFlow | FLOW | functional/flows | one end-to-end path a user takes to reach a goal | `steps` |
+| BusinessRule | RULE | functional/rules | one rule that can be true or false ("orders need ≥1 item") | `enforcedAt` |
+| Role | ROLE | functional/roles | one permission role in the system | |
+| Persona | PER | functional/personas | an archetypal user | |
+| AcceptanceCriteria | AC | functional/acceptance | one Given/When/Then scenario | `given`, `when`, `then` |
+
+**UX and API** (BA, developers)
+
+| Type | Prefix | Folder | One node is… | Key attrs |
+|---|---|---|---|---|
+| Page | PAGE | ux/pages | one route / screen | `route`, `component` |
+| Component | CMP | ux/components | one UI component definition | `isPage` |
+| Form | FORM | ux/forms | one form with its fields and validation | `fields` |
+| Endpoint | API | api | one method + path | `method`, `path`, `framework`, `handler` |
+| Entity | ENT | data/entities | one persisted data type | `fields`, `framework` |
+| Event | EVT | data/events | one message/event type | `channel` |
+| Integration | INT | integrations | one external system the app talks to | `protocol` |
+
+**Architecture** (architects, developers)
+
+| Type | Prefix | Folder | One node is… | Key attrs |
+|---|---|---|---|---|
+| Service | SVC | architecture/services | one deployable unit | `runtime`, `repoPath` |
+| ADR | ADR | architecture/adr | one architecture decision | `decision`, `state` (proposed/accepted/superseded) |
+| Diagram | DGM | architecture/diagrams | one diagram or whiteboard (Mermaid or Excalidraw) | `format` |
+
+**Quality** (SDET, QA)
+
+| Type | Prefix | Folder | One node is… | Key attrs |
+|---|---|---|---|---|
+| TestCase | TC | quality/tests | one automated or manual test | `kind` (unit/api/e2e/manual), `automation` |
+| QualityGate | QG | quality/gates | one pass/fail criterion for release | `metric`, `threshold` |
+| NFR | NFR | quality/nfr | one measurable non-functional target | `metric`, `target` |
+| SecurityControl | SEC | quality/security | one security control | `standard` |
+
+**Ops**
+
+| Type | Prefix | Folder | One node is… |
+|---|---|---|---|
+| Environment | ENV | ops/environments | one deployment environment |
+| Pipeline | PIPE | ops/pipelines | one CI/CD pipeline |
+| Config | CFG | ops/config | one configuration item or feature flag |
+
+**Delivery** (managers, delivery heads, whole team)
+
+| Type | Prefix | Folder | One node is… | Key attrs |
+|---|---|---|---|---|
+| Epic | EPIC | delivery/epics | a body of work delivering one capability or feature change | `state` |
+| Story | STORY | delivery/stories | one user-valuable increment, finishable in a sprint | `state`, `estimate`, `assignee` |
+| Task | TASK | delivery/tasks | one technical step of a story | `state`, `estimate`, `assignee` |
+| Bug | BUG | delivery/bugs | one defect: behaviour differs from the spec | `state`, `severity` |
+| CR | CR | delivery/crs | one change request (the reason a set of spec edits exists) | `state`, `requestedBy` |
+| Release | REL | delivery/releases | one shippable version | `date` |
+| Sprint | SPR | delivery/sprints | one iteration | `start`, `end` |
+
+**Provenance**
+
+| Type | Prefix | Folder | One node is… | Key attrs |
+|---|---|---|---|---|
+| Source | SRC | sources | one input document: BRD, meeting transcript, email, wireframe | `kind`, `file`, `date` |
+
+### 3.2 Edge types
+
+An edge is stored **once, on its source node**. Reverse relationships ("used by", "tested by") are computed and never stored.
+
+| Edge | Typical source → target | Meaning |
+|---|---|---|
+| `part_of` | most → Module/Product/Capability/Epic/Story | containment / hierarchy |
+| `realizes` | Feature → Capability | the feature delivers this business ability |
+| `satisfies` | Feature/Endpoint/Page/Story → Requirement | fulfils the requirement |
+| `implements` | Endpoint/Component/Page → Feature | is (part of) the implementation of |
+| `renders` | Page/Component → Component | UI composition |
+| `navigates_to` | Page → Page | UI navigation |
+| `calls` | Page/Component/Service → Endpoint/Integration | runtime call |
+| `reads` / `writes` | Endpoint/Service → Entity | data access |
+| `emits` / `consumes` | Service/Endpoint → Event | messaging |
+| `guarded_by` | Page/Endpoint/Feature → Role/BusinessRule | access or rule enforcement |
+| `verifies` | TestCase → AC/Requirement/Feature/Endpoint | test evidence |
+| `deployed_to` | Service → Environment | deployment |
+| `decided_by` | any → ADR | the decision that shaped it |
+| `owned_by` | Capability/Module/Service → Stakeholder | accountability |
+| `derived_from` | Epic/Story/Task → CR/Feature/Requirement | why the work item exists |
+| `changes` | Epic/Story/Task/CR → any | the spec nodes this work item modifies |
+| `scheduled_in` | Epic/Story/Task → Release/Sprint | planning |
+| `blocks` | Task/Story → Task/Story | ordering |
+| `traces_to` | to-be node → as-is node | modernization mapping |
+| `sourced_from` | any → Source | where the knowledge came from |
+| `depends_on` | any → any | generic dependency (use only if nothing above fits) |
+
+A target id with no node is a **dangling edge**. Validators MUST report it. Writers MUST NOT silently drop it, because humans may add the missing node later.
+
+---
+
+## 4. Lifecycle
+
+There are two independent dimensions. Mixing them is the most common modelling error.
+
+### 4.1 Truth status
+
+`status` answers: **"Does this node describe the system correctly?"** It applies to every node.
+
+```
+                 (spec-first change)
+  proposed ──approve──► approved ──implemented + verified──┐
+     ▲                                                     ▼
+     │ edit                  ┌──────────────── verified ◄──── draft / needs-review
+     │                       │ code changed         ▲              ▲
+     └──── (any node) ◄──────┤                      │ re-verified  │ generated by discovery
+                             ▼                      │
+                          changed ──────────────────┘
+                             │ code removed
+                             ▼
+                           stale        deprecated (proposed removal, approved)
+```
+
+| Status | Meaning | Set by |
+|---|---|---|
+| `draft` | Generated, not yet validated or reviewed | producers |
+| `needs-review` | A validator found a problem or low confidence | validators |
+| `verified` | Reviewed and matches the running system | validators + human review |
+| `changed` | Was `verified`; the code it describes has changed since | reconciliation |
+| `stale` | The code it describes no longer exists | reconciliation |
+| `proposed` | A spec change not yet approved: describes the system as it *should* be | humans (CR edits), greenfield intake |
+| `approved` | Spec change approved, not yet implemented | flow / approvers |
+| `deprecated` | Approved for removal | flow / approvers |
+
+**Spec-first rule.** In document-driven development, a node moves `proposed → approved → verified`. Code is written only for `approved` nodes, and a node becomes `verified` only when verification confirms that the code matches it.
+
+### 4.2 Work-item state
+
+`attrs.state` applies only to delivery nodes (Epic, Story, Task, Bug, CR) and answers: **"Where is this work?"**
+
+`backlog → todo → in-progress → in-review → done` (plus `blocked`, `cancelled`)
+
+A Story can be `done` while a node it `changes` is still `approved` (for example, merged but not yet verified). Tools MUST NOT infer one dimension from the other.
+
+---
+
+## 5. Ownership and reconciliation
+
+Many writers touch the same KB: discovery plugins, validators, planners, the studio, and humans. These rules let them coexist without destroying each other's work.
+
+### 5.1 Producers
+
+A **producer** is any tool that generates nodes, identified by a dotted id: `discovery.static`, `discovery.crawler`, `planner`. A producer emits **node drafts** (id, type, title, attrs, edges, evidence, tags, blocks) and hands them to **reconciliation**. Reconciliation is the only way generated content enters the KB.
+
+### 5.2 Field ownership
+
+| Part | Owned by | Rule on reconcile |
+|---|---|---|
+| `id`, `type` | creator | never changed |
+| `title`, `tags` (removals), `owner`, `external`, `status` (except automatic transitions) | humans | kept; producers set them only on creation (tags are unioned) |
+| `attrs` | producers | the producer's keys are overwritten; other keys are kept |
+| `edges` | shared | `(current − edges this producer wrote last time) ∪ edges this producer emits now` |
+| `evidence` | shared | the same formula, per evidence kind |
+| auto blocks `<!-- kbx:auto:NAME -->` | producers | content replaced; if a block the producer wrote before is now missing, a human took ownership and the producer skips it |
+| everything else in the body | humans | never touched |
+
+The memory of "what this producer wrote last time" is the **provenance ledger** at `_meta/ledger/<producer>.json`. It is committed with the KB so that the rules work the same for everyone who clones the repository.
+
+### 5.3 Automatic status transitions
+
+On reconcile, for each node:
+
+- If the producer's content differs from the last run and the status was `verified`, the status becomes **`changed`**.
+- If no producer produces the node any more and its `origin` is not `human`, the status becomes **`stale`**. The node is **never deleted** automatically.
+- A `stale` node that is produced again returns to `draft`.
+- `proposed`, `approved` and `deprecated` are never changed automatically: they belong to the spec-first flow.
+
+### 5.4 Determinism
+
+Producers MUST give the same output for the same input: sorted edge lists, sorted evidence, and stable ids. Re-running a producer on unchanged code MUST leave every file byte-identical. This keeps git diffs meaningful, and **a diff in `kb/` is how change is detected.**
+
+---
+
+## 6. Composed documents
+
+Atomic nodes are the source. **Composed documents** (BRD, functional spec, HLD, LLD, WBS, traceability matrix, test strategy) are views assembled from them.
+
+A template is a Markdown file containing `kbx` fenced blocks. Each block is a directive written in YAML:
+
+````markdown
+# High-Level Design: {{product.title}}
+
+## Components
+```kbx
+diagram: modules
+```
+
+## Services
+```kbx
+table: { type: Service }
+columns: [title, summary, edges.calls]
+```
+````
+
+The renderer replaces each block with Markdown. The output is written to `_docs/<name>.md`, with a header saying it is generated and from which template. Templates in `_templates/<name>.md` override the built-in templates with the same name.
+
+### 6.1 Directives (v0.1)
+
+| Directive | Output |
+|---|---|
+| `list: <filter>` | Bullet list of linked nodes, each with the first sentence of its summary |
+| `table: <filter>` + `columns: [...]` | Table. Columns: `title`, `id`, `type`, `status`, `confidence`, `summary`, `attrs.<key>`, `edges.<rel>`, `in.<rel>` |
+| `sections: <filter>` + `include: [summary, details]` | One sub-section per node with those parts of its body (used by LLD) |
+| `tree: { root: <filter>, rel: part_of }` | Indented hierarchy following the reverse of `rel` (used by WBS, capability map) |
+| `diagram: modules \| er \| graph` | Mermaid: module/component view, entity-relationship view, or a filtered graph (`types`, `rels`) |
+| `matrix: { rows: <filter>, cols: [Type...], via: [step...], depth: n }` | Traceability matrix: one column per type, listing the nodes of that type reachable from the row node (⚠️ when none). A step `rel` follows the edge forwards (source → target); `^rel` follows it backwards. Direction matters: undirected traversal links unrelated items through shared neighbours. |
+| `coverage: { type: X, rel: verifies }` | How many X nodes have at least one incoming `rel` edge, listing the uncovered ones |
+| `stats` | Node counts by type and status |
+
+**Filters** use these keys: `type` (one or a list), `status`, `tag`, `part_of` (id), `where` (`attrs.key: value`). All keys must match.
+
+**Text substitution**: `{{product.title}}` and `{{now}}`.
+
+Narrative (LLM-written) sections are not directives. They are ordinary auto blocks (`<!-- kbx:auto:narrative-NAME -->`) that a producer fills, so the ownership rules in [§5](#5-ownership-and-reconciliation) apply to them unchanged.
+
+---
+
+## 7. Conformance
+
+A **conforming reader** parses every node with the schema in `@kbx/spec`, reports (and does not abort on) invalid files, and resolves edges by id.
+
+A **conforming writer**:
+
+- preserves unknown fields and human-owned content ([§5.2](#52-field-ownership))
+- writes deterministic output ([§5.4](#54-determinism))
+- uses reconciliation for generated content
+- never deletes a node it did not create
+
+`kbx check` is the reference validator. It reports schema errors, duplicate ids, dangling edges, id prefixes that do not match the type, and work-item state used on non-delivery nodes.
+
+## Changelog
+
+- **0.1.0**: initial draft: layout, manifest and views, ontology (37 types, 23 edges), two-dimensional lifecycle, ownership and reconciliation with a committed ledger, composed-document directives.

@@ -1,0 +1,24 @@
+{
+  "name": "@kbx/spec",
+  "version": "0.1.0",
+  "description": "KB Format Specification: ontology, schemas, file store, graph index, reconciliation",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "license": "Apache-2.0",
+  "dependencies": {
+    "fast-glob": "^3.3.3",
+    "gray-matter": "^4.0.3",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  }
+}

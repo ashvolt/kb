@@ -1,0 +1,20 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/spec"
+    },
+    {
+      "path": "packages/llm"
+    },
+    {
+      "path": "packages/discovery"
+    },
+    {
+      "path": "packages/docs"
+    },
+    {
+      "path": "packages/cli"
+    }
+  ]
+}

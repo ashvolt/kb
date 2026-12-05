@@ -1,0 +1,57 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { z } from "zod";
+import { DEFAULT_LLM_CONFIG, LlmConfigSchema } from "@kbx/llm";
+
+/** Tool configuration (how to run kbx on this repo). The KB's own manifest is kb/kb.yaml. */
+export const CONFIG_FILE = "kbx.config.json";
+
+export const ConfigSchema = z.object({
+  /** Repository to analyse, relative to this file. */
+  repo: z.string().default("."),
+  /** KB root, relative to this file. Commit it. */
+  kbDir: z.string().default("kb"),
+  /** Caches and raw artefacts. Do not commit. */
+  workDir: z.string().default(".kbx"),
+  discovery: z
+    .object({
+      /** Built-in short names ("static"), npm packages, or ./local/paths.js; run in order. */
+      plugins: z.array(z.string()).default(["static"]),
+      /** Per-plugin options, keyed by short name or producer id. */
+      options: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
+    })
+    .default({ plugins: ["static"], options: {} }),
+  llm: LlmConfigSchema.default(DEFAULT_LLM_CONFIG),
+});
+export type KbxConfig = z.infer<typeof ConfigSchema>;
+
+export interface ResolvedConfig extends KbxConfig {
+  root: string;
+  repoAbs: string;
+  kbAbs: string;
+  workAbs: string;
+}
+
+export function findConfigRoot(start = process.cwd()): string | undefined {
+  let dir = path.resolve(start);
+  for (;;) {
+    if (existsSync(path.join(dir, CONFIG_FILE))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
+export async function loadConfig(start = process.cwd()): Promise<ResolvedConfig> {
+  const root = findConfigRoot(start);
+  if (!root) throw new Error(`No ${CONFIG_FILE} found. Run "kbx init" first.`);
+  const cfg = ConfigSchema.parse(JSON.parse(await readFile(path.join(root, CONFIG_FILE), "utf8")));
+  return { ...cfg, root, repoAbs: path.resolve(root, cfg.repo), kbAbs: path.resolve(root, cfg.kbDir), workAbs: path.resolve(root, cfg.workDir) };
+}
+
+export async function writeConfig(dir: string, cfg: KbxConfig): Promise<string> {
+  const file = path.join(dir, CONFIG_FILE);
+  await writeFile(file, JSON.stringify(cfg, null, 2) + "\n", "utf8");
+  return file;
+}

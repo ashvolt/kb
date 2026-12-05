@@ -1,0 +1,164 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import fg from "fast-glob";
+import { joinRoute, type Fact, type ScanResult } from "./facts.js";
+import { EXT_LANG, parserFor } from "./ts-util.js";
+import { extractJs } from "./extractors/javascript.js";
+import { extractPython } from "./extractors/python.js";
+import { extractJava } from "./extractors/java.js";
+import { extractPrisma } from "./extractors/prisma.js";
+import { emptyExtract, type FileCtx, type FileExtract } from "./extractors/types.js";
+
+export interface ScanOptions {
+  repo: string; // absolute
+  include: string[];
+  exclude: string[];
+  onFile?: (file: string) => void;
+}
+
+const MAX_FILE_BYTES = 1_000_000;
+
+export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
+  const t0 = Date.now();
+  const files = (
+    await fg([...opts.include, "**/*.prisma"], { cwd: opts.repo, ignore: opts.exclude, dot: false, onlyFiles: true })
+  ).sort();
+  const hints = await detectHints(opts.repo, opts.exclude);
+  const fileSet = new Set(files);
+  const perFile = new Map<string, FileExtract>();
+  const warnings: string[] = [];
+  const byLanguage: Record<string, number> = {};
+  let parsed = 0;
+
+  for (const file of files) {
+    opts.onFile?.(file);
+    const source = await readFile(path.join(opts.repo, file), "utf8").catch(() => undefined);
+    if (source === undefined || source.length > MAX_FILE_BYTES) {
+      warnings.push(`${file}: skipped (unreadable or > ${MAX_FILE_BYTES} bytes)`);
+      continue;
+    }
+    if (file.endsWith(".prisma")) {
+      const ex = emptyExtract();
+      ex.facts.push(...extractPrisma(file, source));
+      perFile.set(file, ex);
+      byLanguage.prisma = (byLanguage.prisma ?? 0) + 1;
+      parsed++;
+      continue;
+    }
+    const lang = EXT_LANG[path.extname(file)];
+    if (!lang) continue;
+    try {
+      const parser = await parserFor(lang);
+      const tree = parser.parse(source);
+      const ctx: FileCtx = { file, lang, root: tree.rootNode, source, hints };
+      const ex = lang === "python" ? extractPython(ctx) : lang === "java" ? extractJava(ctx) : extractJs(ctx);
+      if (hasParseError(tree.rootNode)) ex.warnings.push(`${file}: parse errors (partial results)`);
+      perFile.set(file, ex);
+      tree.delete();
+      parser.delete();
+      byLanguage[lang] = (byLanguage[lang] ?? 0) + 1;
+      parsed++;
+    } catch (e) {
+      warnings.push(`${file}: ${(e as Error).message}`);
+    }
+  }
+
+  const facts: Fact[] = [];
+  for (const ex of perFile.values()) {
+    facts.push(...ex.facts);
+    warnings.push(...ex.warnings);
+  }
+  facts.push(...resolveMountedEndpoints(perFile, fileSet));
+
+  return {
+    version: 1,
+    scannedAt: new Date().toISOString(),
+    repo: opts.repo,
+    projectName: await projectName(opts.repo),
+    stats: { files: files.length, parsed, byLanguage, ms: Date.now() - t0 },
+    facts: dedupe(facts),
+    warnings,
+  };
+}
+
+/**
+ * Express-style routers: `app.use('/api/orders', ordersRouter)` in one file,
+ * `router.get('/:id', ...)` in another. Follows imports to give each route its full path.
+ * Handles nested mounting and a router file mounted at several prefixes.
+ */
+function resolveMountedEndpoints(perFile: Map<string, FileExtract>, fileSet: Set<string>): Fact[] {
+  type Edge = { from: string; to: string; prefix: string; ident: string };
+  const edges: Edge[] = [];
+  for (const [file, ex] of perFile) {
+    for (const m of ex.mounts) {
+      const spec = ex.imports.get(m.ident);
+      const to = spec ? resolveImport(file, spec, fileSet) : file;
+      if (to) edges.push({ from: file, to, prefix: m.prefix, ident: m.ident });
+    }
+  }
+
+  const memo = new Map<string, string[]>();
+  const inherited = (file: string, seen = new Set<string>()): string[] => {
+    const hit = memo.get(file);
+    if (hit) return hit;
+    if (seen.has(file)) return [""];
+    seen.add(file);
+    const incoming = edges.filter((e) => e.to === file && e.from !== file);
+    const res = incoming.length ? incoming.flatMap((e) => inherited(e.from, seen).map((p) => joinRoute(p, e.prefix))) : [""];
+    memo.set(file, res);
+    return res;
+  };
+
+  const out: Fact[] = [];
+  for (const [file, ex] of perFile) {
+    const base = inherited(file);
+    for (const ep of ex.rawEndpoints) {
+      const local = edges.filter((e) => e.from === file && e.to === file && e.ident === ep.obj).map((e) => e.prefix);
+      const prefixes = local.length ? base.flatMap((b) => local.map((l) => joinRoute(b, l))) : base;
+      for (const p of prefixes)
+        out.push({ kind: "endpoint", method: ep.method, path: joinRoute(p, ep.path), handler: ep.handler, framework: ep.framework, loc: ep.loc });
+    }
+  }
+  return out;
+}
+
+function resolveImport(from: string, spec: string, files: Set<string>): string | undefined {
+  if (!spec.startsWith(".")) return undefined;
+  const base = path.posix.normalize(path.posix.join(path.posix.dirname(from), spec)).replace(/\.(js|mjs|cjs)$/, "");
+  const cands = [base, ...[".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"].flatMap((e) => [base + e, `${base}/index${e}`])];
+  return cands.find((c) => files.has(c));
+}
+
+async function projectName(repo: string): Promise<string> {
+  const read = (f: string) => readFile(path.join(repo, f), "utf8").catch(() => "");
+  const pkg = (await read("package.json")).match(/"name"\s*:\s*"([^"]+)"/)?.[1];
+  const py = (await read("pyproject.toml")).match(/^name\s*=\s*"([^"]+)"/m)?.[1];
+  const pom = (await read("pom.xml")).match(/<artifactId>([^<]+)<\/artifactId>/)?.[1];
+  return (pkg ?? py ?? pom ?? path.basename(repo)).replace(/^@[^/]+\//, "");
+}
+
+async function detectHints(repo: string, exclude: string[]) {
+  const pkgs = await fg("**/package.json", { cwd: repo, ignore: exclude, deep: 4 });
+  let nextjs = false;
+  for (const p of pkgs) {
+    const txt = await readFile(path.join(repo, p), "utf8").catch(() => "");
+    if (/"next"\s*:/.test(txt)) nextjs = true;
+  }
+  return { nextjs };
+}
+
+function dedupe(facts: Fact[]): Fact[] {
+  const seen = new Set<string>();
+  return facts.filter((f) => {
+    const key = JSON.stringify([f.kind, "method" in f ? f.method : "", "path" in f ? f.path : "", "name" in f ? f.name : "", f.loc.file, f.loc.line]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** web-tree-sitter changed hasError between a method and a getter across versions; accept both. */
+function hasParseError(n: unknown): boolean {
+  const v = (n as { hasError: unknown }).hasError;
+  return typeof v === "function" ? Boolean(v.call(n)) : Boolean(v);
+}

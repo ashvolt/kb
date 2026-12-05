@@ -1,0 +1,20 @@
+{
+  "name": "kbx-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.8.1",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "demo": "pnpm build && cd examples/sample-app && node ../../packages/cli/dist/bin.js discover",
+    "test": "tsc -b && node --test packages/*/test/*.test.mjs",
+    "kbx": "node packages/cli/dist/bin.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.3"
+  }
+}

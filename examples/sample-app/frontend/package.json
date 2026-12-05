@@ -1,0 +1,1 @@
+{ "name": "frontend", "dependencies": { "react": "^18", "react-router-dom": "^6", "axios": "^1" } }

@@ -1,0 +1,274 @@
+import { EDGE_LABELS, NODE_STATUS, NODE_TYPE_NAMES, type EdgeType, type KbNode } from "@kbx/spec";
+import { escapeMd, firstSentence, getPath, sectionOf, summaryOf, type Filter, type Graph } from "./query.js";
+
+export interface DirectiveCtx {
+  g: Graph;
+  link: (n: KbNode) => string;
+}
+
+type Spec = Record<string, unknown>;
+
+const STATUS_ICON: Record<string, string> = {
+  proposed: "💡",
+  approved: "👍",
+  draft: "📝",
+  "needs-review": "👀",
+  verified: "✅",
+  changed: "🔄",
+  stale: "🕸️",
+  deprecated: "⛔",
+};
+
+export const STATUS_LEGEND = NODE_STATUS.map((s) => `${STATUS_ICON[s]} ${s}`).join(" · ");
+
+/** Render one ```kbx block. Throws with a readable message on bad input; the caller inlines it. */
+export function renderDirective(spec: Spec, ctx: DirectiveCtx): string {
+  const empty = (spec.empty as string | undefined) ?? "_None yet._";
+  const kind = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats"].find((k) => k in spec);
+  switch (kind) {
+    case "list":
+      return list(ctx, spec.list as Filter, empty);
+    case "table":
+      return table(ctx, spec.table as Filter, (spec.columns as string[]) ?? ["title", "status", "summary"], empty);
+    case "sections":
+      return sections(ctx, spec.sections as Filter, (spec.include as string[]) ?? ["summary", "details"], Number(spec.level ?? 3), empty);
+    case "tree":
+      return tree(ctx, spec.tree as { root: Filter; rel?: EdgeType; depth?: number }, empty);
+    case "diagram":
+      return diagram(ctx, spec.diagram as string, spec, empty);
+    case "matrix":
+      return matrix(ctx, spec.matrix as { rows: Filter; cols: string[]; via: string[]; depth?: number }, empty);
+    case "coverage":
+      return coverage(ctx, spec.coverage as { type: string; rel: EdgeType });
+    case "stats":
+      return stats(ctx);
+    default:
+      throw new Error(`unknown directive; expected one of list, table, sections, tree, diagram, matrix, coverage, stats`);
+  }
+}
+
+function list({ g, link }: DirectiveCtx, f: Filter, empty: string) {
+  const ns = g.select(f);
+  if (!ns.length) return empty;
+  return ns
+    .map((n) => {
+      const s = firstSentence(summaryOf(n));
+      return `- ${STATUS_ICON[n.fm.status] ?? ""} ${link(n)}${s ? ` — ${s}` : ""}`;
+    })
+    .join("\n");
+}
+
+function cell(ctx: DirectiveCtx, n: KbNode, col: string): string {
+  switch (col) {
+    case "title":
+      return ctx.link(n);
+    case "status":
+      return `${STATUS_ICON[n.fm.status] ?? ""} ${n.fm.status}`;
+    case "confidence":
+      return `${Math.round(n.fm.confidence * 100)}%`;
+    case "summary":
+      return escapeMd(firstSentence(summaryOf(n)));
+  }
+  if (col.startsWith("edges.") || col.startsWith("in.")) {
+    const [dir, rel] = col.split(".") as ["edges" | "in", EdgeType];
+    const ns = dir === "edges" ? ctx.g.out(n.fm.id, rel) : ctx.g.in(n.fm.id, rel);
+    return ns.map(ctx.link).join(", ");
+  }
+  const v = getPath(n, col);
+  if (v === undefined || v === null) return "";
+  if (Array.isArray(v)) return escapeMd(v.map((x) => (typeof x === "object" ? (x as { name?: string }).name ?? JSON.stringify(x) : String(x))).join(", "));
+  return escapeMd(typeof v === "object" ? JSON.stringify(v) : String(v));
+}
+
+function colLabel(col: string) {
+  if (col.startsWith("edges.")) return EDGE_LABELS[col.slice(6) as EdgeType]?.out ?? col;
+  if (col.startsWith("in.")) return EDGE_LABELS[col.slice(3) as EdgeType]?.in ?? col;
+  const last = col.split(".").pop()!;
+  return last.charAt(0).toUpperCase() + last.slice(1);
+}
+
+function table(ctx: DirectiveCtx, f: Filter, cols: string[], empty: string) {
+  const ns = ctx.g.select(f);
+  if (!ns.length) return empty;
+  return [`| ${cols.map(colLabel).join(" | ")} |`, `|${cols.map(() => "---").join("|")}|`, ...ns.map((n) => `| ${cols.map((c) => cell(ctx, n, c)).join(" | ")} |`)].join("\n");
+}
+
+function sections(ctx: DirectiveCtx, f: Filter, include: string[], level: number, empty: string) {
+  const ns = ctx.g.select(f);
+  if (!ns.length) return empty;
+  const h = "#".repeat(Math.min(Math.max(level, 2), 6));
+  return ns
+    .map((n) => {
+      const parts = [`${h} ${n.fm.title}`, "", `${STATUS_ICON[n.fm.status] ?? ""} \`${n.fm.id}\` · ${ctx.link(n)}`];
+      for (const inc of include) {
+        const body = inc === "summary" ? summaryOf(n) : sectionOf(n, inc.charAt(0).toUpperCase() + inc.slice(1));
+        if (body) parts.push("", demoteHeadings(body, level));
+      }
+      return parts.join("\n");
+    })
+    .join("\n\n");
+}
+
+/** Keep embedded node content below the section heading level. */
+function demoteHeadings(md: string, level: number) {
+  let inFence = false;
+  return md
+    .split("\n")
+    .map((l) => {
+      if (/^```/.test(l)) inFence = !inFence;
+      if (inFence) return l;
+      return l.replace(/^(#{1,6}) /, (_m, hs: string) => "#".repeat(Math.min(hs.length + level, 6)) + " ");
+    })
+    .join("\n");
+}
+
+function tree(ctx: DirectiveCtx, spec: { root: Filter; rel?: EdgeType; depth?: number }, empty: string) {
+  const rel = spec.rel ?? "part_of";
+  const max = spec.depth ?? 6;
+  const roots = ctx.g.select(spec.root);
+  if (!roots.length) return empty;
+  const lines: string[] = [];
+  const walk = (n: KbNode, depth: number, seen: Set<string>) => {
+    lines.push(`${"  ".repeat(depth)}- ${STATUS_ICON[n.fm.status] ?? ""} **${n.fm.type}** ${ctx.link(n)}`);
+    if (depth >= max || seen.has(n.fm.id)) return;
+    seen.add(n.fm.id);
+    const kids = ctx.g.in(n.fm.id, rel).sort((a, b) => typeRank(a) - typeRank(b) || a.fm.title.localeCompare(b.fm.title));
+    for (const k of kids) walk(k, depth + 1, seen);
+  };
+  for (const r of roots) walk(r, 0, new Set());
+  return lines.join("\n");
+}
+
+const typeRank = (n: KbNode) => NODE_TYPE_NAMES.indexOf(n.fm.type);
+
+function matrix(ctx: DirectiveCtx, spec: { rows: Filter; cols: string[]; via: string[]; depth?: number }, empty: string) {
+  const rows = ctx.g.select(spec.rows);
+  if (!rows.length) return empty;
+  const lines = [`| Item | ${spec.cols.join(" | ")} |`, `|---|${spec.cols.map(() => "---").join("|")}|`];
+  for (const r of rows) {
+    const reach = ctx.g.reach(r.fm.id, spec.via, spec.depth ?? 3);
+    const cells = spec.cols.map((t) => {
+      const hits = [...reach]
+        .map((id) => ctx.g.byId.get(id))
+        .filter((x): x is KbNode => x?.fm.type === t)
+        .sort((a, b) => a.fm.title.localeCompare(b.fm.title));
+      return hits.length ? hits.map(ctx.link).join(", ") : "⚠️ —";
+    });
+    lines.push(`| ${ctx.link(r)} | ${cells.join(" | ")} |`);
+  }
+  return lines.join("\n");
+}
+
+function coverage(ctx: DirectiveCtx, spec: { type: string; rel: EdgeType }) {
+  const ns = ctx.g.select(spec.type);
+  if (!ns.length) return `_No ${spec.type} nodes._`;
+  const uncovered = ns.filter((n) => ctx.g.in(n.fm.id, spec.rel).length === 0);
+  const pct = Math.round(((ns.length - uncovered.length) / ns.length) * 100);
+  const head = `**${pct}%** of ${spec.type} nodes (${ns.length - uncovered.length}/${ns.length}) have at least one "${EDGE_LABELS[spec.rel].in.toLowerCase()}" link.`;
+  if (!uncovered.length) return head;
+  return [head, "", `<details><summary>${uncovered.length} without coverage</summary>`, "", ...uncovered.map((n) => `- ${ctx.link(n)}`), "", "</details>"].join("\n");
+}
+
+function stats({ g }: DirectiveCtx) {
+  const types = NODE_TYPE_NAMES.filter((t) => g.nodes.some((n) => n.fm.type === t));
+  if (!types.length) return "_The KB is empty._";
+  const used = NODE_STATUS.filter((s) => g.nodes.some((n) => n.fm.status === s));
+  const lines = [`| Type | Total | ${used.map((s) => `${STATUS_ICON[s]} ${s}`).join(" | ")} |`, `|---|---|${used.map(() => "---").join("|")}|`];
+  for (const t of types) {
+    const ns = g.nodes.filter((n) => n.fm.type === t);
+    lines.push(`| ${t} | ${ns.length} | ${used.map((s) => ns.filter((n) => n.fm.status === s).length || "").join(" | ")} |`);
+  }
+  return lines.join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Diagrams (Mermaid)
+
+function diagram(ctx: DirectiveCtx, kind: string, spec: Spec, empty: string) {
+  const body = kind === "modules" ? modulesDiagram(ctx) : kind === "er" ? erDiagram(ctx) : kind === "graph" ? graphDiagram(ctx, spec) : undefined;
+  if (body === undefined) throw new Error(`unknown diagram "${kind}" (modules | er | graph)`);
+  return body ? "```mermaid\n" + body + "\n```" : empty;
+}
+
+const mid = (id: string) => id.replace(/[^A-Za-z0-9_]/g, "_");
+const label = (s: string) => s.replace(/"/g, "'");
+
+/** HLD component view: modules with their contents, cross-module dependencies, integrations. */
+function modulesDiagram({ g }: DirectiveCtx): string {
+  const modules = g.select("Module");
+  if (!modules.length) return "";
+  const moduleOf = new Map<string, string>();
+  for (const m of modules) for (const n of g.in(m.fm.id, "part_of")) moduleOf.set(n.fm.id, m.fm.id);
+  // components inherit the module of a page that renders them
+  for (const n of g.select("Component")) {
+    if (moduleOf.has(n.fm.id)) continue;
+    const owner = g.in(n.fm.id, "renders").map((p) => moduleOf.get(p.fm.id)).find(Boolean);
+    if (owner) moduleOf.set(n.fm.id, owner);
+  }
+  const lines = ["flowchart LR"];
+  for (const m of modules) {
+    const members = g.nodes.filter((n) => moduleOf.get(n.fm.id) === m.fm.id);
+    const count = (t: string, word: string) => {
+      const k = members.filter((x) => x.fm.type === t).length;
+      return k ? `${k} ${word}${k > 1 ? "s" : ""}` : "";
+    };
+    const detail = [count("Page", "page"), count("Endpoint", "API"), count("Entity", "entity")].filter(Boolean).join(" · ");
+    lines.push(`  ${mid(m.fm.id)}["<b>${label(m.fm.title)}</b><br/>${detail}"]`);
+  }
+  const deps = new Map<string, Set<string>>();
+  for (const n of g.nodes) {
+    const from = moduleOf.get(n.fm.id);
+    if (!from) continue;
+    for (const rel of ["calls", "reads", "writes", "renders"] as EdgeType[])
+      for (const t of n.fm.edges[rel] ?? []) {
+        const to = moduleOf.get(t);
+        if (to && to !== from) (deps.get(from) ?? deps.set(from, new Set()).get(from)!).add(to);
+      }
+  }
+  for (const [from, tos] of [...deps].sort()) for (const to of [...tos].sort()) lines.push(`  ${mid(from)} --> ${mid(to)}`);
+  for (const i of g.select("Integration")) {
+    lines.push(`  ${mid(i.fm.id)}[("${label(i.fm.title)}")]`);
+    for (const c of g.in(i.fm.id, "calls")) {
+      const from = moduleOf.get(c.fm.id);
+      if (from) lines.push(`  ${mid(from)} -.-> ${mid(i.fm.id)}`);
+    }
+  }
+  return [...new Set(lines)].join("\n");
+}
+
+/** Entities with fields; relations inferred from fields named after other entities (orderId, order_id, type Order). */
+function erDiagram({ g }: DirectiveCtx): string {
+  const ents = g.select("Entity");
+  if (!ents.length) return "";
+  const names = new Map(ents.map((e) => [e.fm.title.toLowerCase(), e.fm.title]));
+  const lines = ["erDiagram"];
+  const rels = new Set<string>();
+  for (const e of ents) {
+    const fields = (e.fm.attrs.fields as { name: string; type?: string }[] | undefined) ?? [];
+    const ent = erName(e.fm.title);
+    lines.push(`  ${ent} {`);
+    for (const f of fields) lines.push(`    ${erType(f.type)} ${erName(f.name)}`);
+    lines.push("  }");
+    for (const f of fields) {
+      const ref = f.name.replace(/(_id|Id|_ids|Ids)$/, "").toLowerCase();
+      const typeRef = (f.type ?? "").replace(/[\[\]<>?]|List|Set|Array/g, "").toLowerCase();
+      const target = names.get(ref) ?? names.get(typeRef);
+      if (target && target.toLowerCase() !== e.fm.title.toLowerCase()) rels.add(`  ${erName(target)} ||--o{ ${ent} : "${erName(f.name)}"`);
+    }
+  }
+  return [...lines, ...[...rels].sort()].join("\n");
+}
+
+const erName = (s: string) => s.replace(/[^A-Za-z0-9_]/g, "_") || "x";
+const erType = (t?: string) => (t ? t.replace(/[^A-Za-z0-9_]/g, "") || "any" : "any");
+
+function graphDiagram({ g }: DirectiveCtx, spec: Spec): string {
+  const types = spec.types as string[] | undefined;
+  const rels = (spec.rels as EdgeType[] | undefined) ?? ["renders", "calls", "reads", "writes"];
+  const ns = g.select(types ? { type: types } : undefined);
+  if (!ns.length) return "";
+  const ids = new Set(ns.map((n) => n.fm.id));
+  const lines = ["flowchart LR", ...ns.map((n) => `  ${mid(n.fm.id)}["${label(n.fm.title)}"]`)];
+  for (const n of ns) for (const r of rels) for (const t of n.fm.edges[r] ?? []) if (ids.has(t)) lines.push(`  ${mid(n.fm.id)} -->|${r}| ${mid(t)}`);
+  return lines.join("\n");
+}
