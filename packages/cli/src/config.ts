@@ -38,6 +38,35 @@ export const ConfigSchema = z.object({
       push: z.boolean().default(true),
     })
     .default({ host: { kind: "auto", remote: "origin" }, push: true }),
+  /** Building work items from context packs. */
+  agent: z
+    .object({
+      /** "builtin" (the `code` LLM route), a preset ("claude-code", "aider"), or a name in `builders`. */
+      builder: z.string().default("builtin"),
+      /** Custom command-line builders, or overrides of the presets. */
+      builders: z
+        .record(
+          z.string(),
+          z.object({
+            command: z.string(),
+            args: z.array(z.string()).default([]),
+            stdin: z.boolean().default(false),
+            /** Does this tool keep code on this machine? Cloud builders need --allow-cloud while llm.localOnly is true. */
+            local: z.boolean().default(false),
+            timeoutMs: z.number().optional(),
+          }),
+        )
+        .default({}),
+      /** Commands that must pass after each attempt (e.g. "npm test"). */
+      checks: z.array(z.string()).default([]),
+      /** Commands the built-in builder may run itself (default: the checks). */
+      commands: z.array(z.string()).optional(),
+      maxAttempts: z.number().int().min(1).default(3),
+      maxTurns: z.number().int().min(1).default(30),
+      /** After each attempt, rediscover with these plugins and verify the spec nodes ([] to skip). */
+      verifyWith: z.array(z.string()).default(["static"]),
+    })
+    .default({ builder: "builtin", builders: {}, checks: [], maxAttempts: 3, maxTurns: 30, verifyWith: ["static"] }),
 });
 export type KbxConfig = z.infer<typeof ConfigSchema>;
 

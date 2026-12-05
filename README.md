@@ -40,7 +40,7 @@ Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/k
 | [`@kbx/planner`](packages/planner) | KB diff → epic, stories and tasks (through the graph, with acceptance criteria); context packs for builders | ✅ |
 | [`@kbx/flow`](packages/flow) | Spec-first workflow: change requests, approvals, work branches, pull requests on GitHub, GitLab, Azure DevOps, Bitbucket or plain git | ✅ |
 | `@kbx/export` | Work items to Jira, Azure Boards, Linear, GitHub Issues; Confluence | ⏳ |
-| `@kbx/agent` | Build from context packs: built-in loop or delegate to Claude Code / Aider / OpenHands | ⏳ |
+| [`@kbx/agent`](packages/agent) | Build work items from context packs: built-in local loop, or Claude Code / Aider / any CLI agent, supervised by your tests and `kbx verify` | ✅ |
 | [`kbx`](packages/cli) | CLI plus a re-export of every module as an SDK | ✅ |
 
 ## Quick start
@@ -59,6 +59,7 @@ kbx studio                                 # http://localhost:4321: edit, review
 kbx cr new "Export orders as CSV"          # spec-first change: branch + CR page, then edit the KB
 kbx cr submit · kbx cr approve             # review as a pull request; approval plans epic/stories/tasks
 kbx work start STORY-… · kbx work submit   # branch + context pack, then a pull request
+kbx agent run STORY-… --submit             # or let an agent build it: tests + verify must pass
 kbx sync · kbx cr accept                   # merged → done; verified nodes → verified
 kbx docs --list                            # composed document templates
 kbx check                                  # validate against the spec
@@ -149,6 +150,26 @@ A change starts in the KB, not in the code. Everyone edits the same pages, and g
 **Planning rules** (deterministic, re-runnable, human edits kept): a changed Feature, UserFlow, Requirement, NFR, BusinessRule or Role becomes a story. A changed Page, Endpoint, Entity, Form… becomes a task under the story it serves (found through the graph). Existing implementations of a changed business node get "adapt" tasks. Every story gets a test task covering its acceptance criteria, and a warning when it has none. Glossary and people changes need no work. `kbx plan --base <rev>` plans any KB diff without a CR (for example a to-be view).
 
 **Git hosts.** The host is detected from the `origin` URL; `flow.host` in `kbx.config.json` overrides it (`kind`, `apiUrl` for self-hosted servers, `tokenEnv`). Tokens are read from environment variables only: `GITHUB_TOKEN`/`GH_TOKEN`, `GITLAB_TOKEN`, `AZURE_DEVOPS_TOKEN`, `BITBUCKET_TOKEN` (or `BITBUCKET_USERNAME` + `BITBUCKET_APP_PASSWORD`). With plain git (or `flow.host.kind: "git"`) nothing leaves the machine: reviews are files under `.kbx/flow/reviews/` and "merged" means the branch is in its target. Pull-request descriptions contain KB titles and change summaries and are sent only to the host you push to.
+
+## Agents
+
+`kbx agent run <STORY|TASK|BUG>` does step 4 for you, under supervision:
+
+1. `kbx work start`: branch, `in-progress`, context pack.
+2. The **builder** implements the pack.
+3. Any edit to the KB is reverted: the KB is the approved spec, not the builder's to change.
+4. Your checks run (`agent.checks`, e.g. `npm test`). Then the code is rediscovered and `kbx verify` runs on the spec nodes.
+5. On failure, the test output and verification failures go back to the builder (`agent.maxAttempts`, default 3).
+6. Only a passing run is committed (code and KB in separate commits). With `--submit` a pull request opens. A failing run leaves its changes uncommitted on the work branch for a person, and the work item gets an **Agent runs** table either way.
+
+| Builder | What it is | Data |
+|---|---|---|
+| `builtin` | A read / edit / search / run loop over the `code` LLM route. Files are confined to the repository outside the KB; only allow-listed commands run (`agent.commands`, default: the checks). Transcripts in `.kbx/agent/`. | local by default |
+| `claude-code` | `claude -p --permission-mode acceptEdits`, prompt on stdin | cloud |
+| `aider` | `aider --yes-always --no-auto-commits --message-file …` | depends on its model |
+| your own | `agent.builders.<name>: { command, args, stdin, local }`; `{promptFile}` and `{packFile}` are replaced (e.g. OpenHands, a team script) | you declare it |
+
+While `llm.localOnly` is true, builders that send code off the machine need `--allow-cloud` for each run. People can always take the same work item with `kbx work start`.
 
 ## Principles
 

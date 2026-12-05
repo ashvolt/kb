@@ -173,8 +173,23 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/agent:
+    dependencies:
+      '@kbx/flow':
+        specifier: workspace:*
+        version: link:../flow
+      '@kbx/llm':
+        specifier: workspace:*
+        version: link:../llm
+      '@kbx/spec':
+        specifier: workspace:*
+        version: link:../spec
+
   packages/cli:
     dependencies:
+      '@kbx/agent':
+        specifier: workspace:*
+        version: link:../agent
       '@kbx/discovery':
         specifier: workspace:*
         version: link:../discovery

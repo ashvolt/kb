@@ -28,7 +28,7 @@ const ok = (m: string) => console.log(`${pc.green("✓")} ${m}`);
 const warn = (m: string) => console.log(`${pc.yellow("⚠")} ${m}`);
 const note = (m: string) => console.log(`  ${pc.dim(m)}`);
 
-async function context(o: { push?: boolean } = {}): Promise<{ cfg: ResolvedConfig; f: FlowOptions }> {
+export async function context(o: { push?: boolean } = {}): Promise<{ cfg: ResolvedConfig; f: FlowOptions }> {
   const cfg = await loadConfig();
   // pathspecs and rev:path lookups are relative to the repository root
   const git = new Git(await new Git(cfg.root).root());

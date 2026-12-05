@@ -7,3 +7,4 @@ export * from "./config.js";
 export * from "@kbx/verify";
 export * from "@kbx/planner";
 export * from "@kbx/flow";
+export * from "@kbx/agent";

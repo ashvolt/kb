@@ -69,7 +69,7 @@ export class Git {
 
   /** Paths (relative to the repo root) with uncommitted changes, optionally limited to some paths. */
   async dirty(paths: string[] = []): Promise<string[]> {
-    const out = await this.run(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ...paths]);
+    const out = await this.run(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", ...paths]);
     return out
       .split("\0")
       .filter(Boolean)
