@@ -196,6 +196,9 @@ importers:
       '@kbx/docs':
         specifier: workspace:*
         version: link:../docs
+      '@kbx/export':
+        specifier: workspace:*
+        version: link:../export
       '@kbx/flow':
         specifier: workspace:*
         version: link:../flow
@@ -254,6 +257,12 @@ importers:
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
+
+  packages/export:
+    dependencies:
+      '@kbx/spec':
+        specifier: workspace:*
+        version: link:../spec
 
   packages/flow:
     dependencies:

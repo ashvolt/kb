@@ -11,6 +11,7 @@ import { verifyKb } from "@kbx/verify";
 import { CONFIG_FILE, ConfigSchema, loadConfig, writeConfig, type ResolvedConfig } from "./config.js";
 import { registerFlowCommands } from "./flow-cmds.js";
 import { registerAgentCommands } from "./agent-cmds.js";
+import { registerExportCommands } from "./export-cmds.js";
 
 const program = new Command();
 program.name("kbx").description("Knowledge base for your application: discover → document → plan → build").version("0.1.0");
@@ -313,6 +314,7 @@ program
 
 registerFlowCommands(program);
 registerAgentCommands(program);
+registerExportCommands(program);
 
 // ---------------------------------------------------------------- helpers
 

@@ -344,6 +344,15 @@ These conventions let any tool (the kbx flow, a CI job, a host bot) read and con
 
 **Accepting** a CR moves its `approved` nodes to `verified`. Nodes that a machine can check (implementation types, or any node with code or runtime evidence) need a `verification` auto block without failures. Business nodes with no evidence are accepted on the human's review.
 
+### 4.4 Issue-tracker mirrors
+
+Work items (Epic, Story, Task, Bug) MAY be mirrored in issue trackers. A mirror is named (`jira`, `boards`, `linear`, …; not a git-host key from §4.3) and keeps:
+
+- `external.<name>`: the item's key in that tracker;
+- `_meta/export/<name>.json`: `{ version: 1, tracker, items: { <id>: { key, id?, url, hash, state, native, syncedAt } } }`, where `hash` is what was last sent and `state` / `native` are the kbx and tracker states at the last sync.
+
+Title and body are owned by the KB and only ever sent to the tracker. `attrs.state` is merged three ways against `state` / `native`: a change on one side is applied to the other; changes on both sides are a conflict that tools MUST NOT resolve silently. `attrs.assignee` is owned by the tracker while a mirror exists.
+
 ---
 
 ## 5. Ownership and reconciliation

@@ -39,7 +39,7 @@ Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/k
 | [`@kbx/studio`](packages/studio) | Local editor: WYSIWYG pages, live composed docs with Mermaid, Excalidraw whiteboards, graph, Kanban board, review queue | ✅ |
 | [`@kbx/planner`](packages/planner) | KB diff → epic, stories and tasks (through the graph, with acceptance criteria); context packs for builders | ✅ |
 | [`@kbx/flow`](packages/flow) | Spec-first workflow: change requests, approvals, work branches, pull requests on GitHub, GitLab, Azure DevOps, Bitbucket or plain git | ✅ |
-| `@kbx/export` | Work items to Jira, Azure Boards, Linear, GitHub Issues; Confluence | ⏳ |
+| [`@kbx/export`](packages/export) | Work items mirrored in Jira, Azure Boards, Linear, GitHub Issues (Confluence pages: later) | ✅ |
 | [`@kbx/agent`](packages/agent) | Build work items from context packs: built-in local loop, or Claude Code / Aider / any CLI agent, supervised by your tests and `kbx verify` | ✅ |
 | [`kbx`](packages/cli) | CLI plus a re-export of every module as an SDK | ✅ |
 
@@ -61,6 +61,7 @@ kbx cr submit · kbx cr approve             # review as a pull request; approval
 kbx work start STORY-… · kbx work submit   # branch + context pack, then a pull request
 kbx agent run STORY-… --submit             # or let an agent build it: tests + verify must pass
 kbx sync · kbx cr accept                   # merged → done; verified nodes → verified
+kbx export sync jira CR-…                  # mirror the CR's epic/stories/tasks in a tracker; state syncs both ways
 kbx docs --list                            # composed document templates
 kbx check                                  # validate against the spec
 kbx impact ENT-order                       # blast radius of changing Order
@@ -170,6 +171,38 @@ A change starts in the KB, not in the code. Everyone edits the same pages, and g
 | your own | `agent.builders.<name>: { command, args, stdin, local }`; `{promptFile}` and `{packFile}` are replaced (e.g. OpenHands, a team script) | you declare it |
 
 While `llm.localOnly` is true, builders that send code off the machine need `--allow-cloud` for each run. People can always take the same work item with `kbx work start`.
+
+## Issue trackers
+
+`kbx export sync [tracker] [ids…]` mirrors epics, stories, tasks and bugs in the team's tracker. Nothing is exported until a tracker is configured:
+
+```json
+{
+  "export": {
+    "trackers": {
+      "jira": { "kind": "jira", "url": "https://acme.atlassian.net", "project": "SHOP" },
+      "boards": { "kind": "azure", "url": "https://dev.azure.com/acme", "project": "Shop", "process": "agile" },
+      "linear": { "kind": "linear", "team": "ENG" },
+      "gh-issues": { "kind": "github" }
+    },
+    "body": "full"
+  }
+}
+```
+
+| Tracker | Hierarchy | State | Dependencies | Credentials (env) |
+|---|---|---|---|---|
+| Jira Cloud / Server / DC | epic → story (`parent`, or `epicLinkField` on Server) → sub-task | workflow transitions by status name, falling back to status category | `Blocks` issue links | `JIRA_EMAIL` + `JIRA_API_TOKEN` (Cloud), `JIRA_TOKEN` (Server PAT) |
+| Azure Boards | Epic → User Story / PBI / Issue / Requirement → Task (per `process`) | `System.State` per process template | Predecessor links | `AZURE_DEVOPS_TOKEN` or `AZURE_DEVOPS_EXT_PAT` |
+| Linear | parent / sub-issues | team workflow states, by name or state type | `blocks` relations | `LINEAR_API_KEY` |
+| GitHub Issues | sub-issues | open + `kbx:<state>` label; done / cancelled close as completed / not planned | "Depends on" line | `GITHUB_TOKEN` or `GH_TOKEN` (repo from the `origin` remote) |
+
+- **Content goes one way.** The KB is the spec, so titles and descriptions flow KB → tracker, with KB links rewritten to tracker items or to the page on the git host (`export.kbUrl`, derived from the remote). Each description ends with a note to edit the KB instead.
+- **State goes both ways.** It is merged three ways against the last sync: whichever side moved wins; if both moved, it is a conflict until you fix one side or pass `--prefer kb|tracker`. Map names with `statusMap` / `typeStatusMap` when your workflow differs.
+- **Assignees come back** into `attrs.assignee`.
+- The mapping is `kb/_meta/export/<tracker>.json` plus `external.<tracker>` on each page. Commit them so the team shares one mapping.
+- `--dry-run` reads the tracker and writes nothing. `kbx export status` works offline.
+- **Data:** a tracker receives what `export.body` allows: `full` pages, their `summary`, or `title` only. Self-hosted Jira and Azure DevOps Server keep it in-house.
 
 ## Principles
 

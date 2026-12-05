@@ -27,7 +27,8 @@
     "@kbx/verify": "workspace:*",
     "@kbx/planner": "workspace:*",
     "@kbx/flow": "workspace:*",
-    "@kbx/agent": "workspace:*"
+    "@kbx/agent": "workspace:*",
+    "@kbx/export": "workspace:*"
   },
   "bin": {
     "kbx": "dist/bin.js"

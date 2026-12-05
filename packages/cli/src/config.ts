@@ -67,6 +67,22 @@ export const ConfigSchema = z.object({
       verifyWith: z.array(z.string()).default(["static"]),
     })
     .default({ builder: "builtin", builders: {}, checks: [], maxAttempts: 3, maxTurns: 30, verifyWith: ["static"] }),
+  /** Issue trackers that mirror the KB's work items. Sending items there is opt-in: nothing is exported until a tracker is configured. */
+  export: z
+    .object({
+      /** Named trackers, e.g. { "jira": { "kind": "jira", "url": "https://acme.atlassian.net", "project": "SHOP" } }. */
+      trackers: z
+        .record(
+          z.string(),
+          z.object({ kind: z.enum(["jira", "azure", "linear", "github"]), tokenEnv: z.string().optional() }).loose(),
+        )
+        .default({}),
+      /** Web URL of the KB folder, for links back to the pages (default: derived from the git remote). */
+      kbUrl: z.string().optional(),
+      /** How much of each page to send: full page, its summary, or the title only. */
+      body: z.enum(["full", "summary", "title"]).default("full"),
+    })
+    .default({ trackers: {}, body: "full" }),
 });
 export type KbxConfig = z.infer<typeof ConfigSchema>;
 
