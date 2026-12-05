@@ -17,6 +17,9 @@
       "path": "packages/studio"
     },
     {
+      "path": "packages/verify"
+    },
+    {
       "path": "packages/cli"
     }
   ]

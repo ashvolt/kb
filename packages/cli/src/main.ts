@@ -4,9 +4,10 @@ import path from "node:path";
 import { Command } from "commander";
 import pc from "picocolors";
 import { KbIndex, KbStore, SPEC_VERSION, checkKb, checkSpecCompat, readManifest, writeManifest, type Manifest, type ReconcileReport } from "@kbx/spec";
-import { BUILTIN_PLUGINS, enrichSummaries, loadPlugin, runDiscovery } from "@kbx/discovery";
+import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, SOURCES_DIR, enrichSummaries, runtimeCrawlerAvailable, extractText, kindOf, loadPlugin, runDiscovery } from "@kbx/discovery";
 import { generateDocs, listTemplates } from "@kbx/docs";
 import { LLM_TASKS, LlmRouter } from "@kbx/llm";
+import { verifyKb } from "@kbx/verify";
 import { CONFIG_FILE, ConfigSchema, loadConfig, writeConfig, type ResolvedConfig } from "./config.js";
 
 const program = new Command();
@@ -45,27 +46,110 @@ program
     const cfg = await loadConfig();
     const manifest = await requireManifest(cfg);
     const store = new KbStore(cfg.kbAbs);
-    const plugins = await Promise.all((o.plugin ?? cfg.discovery.plugins).map((p) => loadPlugin(p, cfg.root)));
-    const runs = await runDiscovery({
-      plugins,
-      repo: cfg.repoAbs,
-      kb: store,
-      workDir: cfg.workAbs,
-      options: cfg.discovery.options,
-      llm: new LlmRouter(cfg.llm),
-      progress: tty((m) => m),
-    });
-    clearLine();
-    for (const r of runs) {
-      ok(`${pc.bold(r.plugin.id)} ${pc.dim(r.plugin.mode)} ${pc.dim(Object.entries(r.result.stats ?? {}).map(([k, v]) => `${k}=${v}`).join(" "))}`);
-      printReconcile(r.report);
-      for (const w of r.result.warnings.slice(0, 8)) console.log(pc.yellow(`    ⚠ ${w}`));
-      if (r.result.warnings.length > 8) console.log(pc.yellow(`    … ${r.result.warnings.length - 8} more`));
-    }
-
+    await runPlugins(cfg, store, o.plugin ?? cfg.discovery.plugins);
     if (o.enrich || o.forceEnrich) await enrich(cfg, store, !!o.forceEnrich);
     if (o.docs) await docs(store, manifest);
     await reportDangling(cfg);
+  });
+
+async function runPlugins(cfg: ResolvedConfig, store: KbStore, specs: string[]) {
+  const plugins = await Promise.all(specs.map((p) => loadPlugin(p, cfg.root)));
+  const runs = await runDiscovery({
+    plugins,
+    repo: cfg.repoAbs,
+    kb: store,
+    workDir: cfg.workAbs,
+    options: cfg.discovery.options,
+    llm: new LlmRouter(cfg.llm),
+    log: (m) => (clearLine(), console.log(pc.dim(`    ${m}`))),
+    progress: tty((m) => m),
+  });
+  clearLine();
+  for (const r of runs) {
+    ok(`${pc.bold(r.plugin.id)} ${pc.dim(r.plugin.mode)} ${pc.dim(Object.entries(r.result.stats ?? {}).map(([k, v]) => `${k}=${v}`).join(" "))}`);
+    printReconcile(r.report);
+    for (const w of r.result.warnings.slice(0, 8)) console.log(pc.yellow(`    ⚠ ${w}`));
+    if (r.result.warnings.length > 8) console.log(pc.yellow(`    … ${r.result.warnings.length - 8} more`));
+  }
+  return runs;
+}
+
+// ---------------------------------------------------------------- verify (discriminator)
+program
+  .command("verify")
+  .description("check every page against independent evidence; failures go to the review queue (never marks anything verified)")
+  .option("--probe [baseUrl]", "GET-probe parameter-free endpoints on the running app (default: discovery.options.runtime.baseUrl)")
+  .option("--critique", "have the 'critique' LLM route check machine-written summaries against the code")
+  .option("--dry-run", "report only, do not write the KB")
+  .option("--no-docs", "skip regenerating composed documents")
+  .action(async (o: { probe?: string | boolean; critique?: boolean; dryRun?: boolean; docs: boolean }) => {
+    const cfg = await loadConfig();
+    const manifest = await requireManifest(cfg);
+    const store = new KbStore(cfg.kbAbs);
+    const runtimeOpts = (cfg.discovery.options.runtime ?? {}) as { baseUrl?: string };
+    const baseUrl = typeof o.probe === "string" ? o.probe : o.probe ? runtimeOpts.baseUrl : undefined;
+    if (o.probe && !baseUrl) fail("--probe needs a URL, or discovery.options.runtime.baseUrl in kbx.config.json");
+    const r = await verifyKb({
+      kb: store,
+      repo: cfg.repoAbs,
+      workDir: cfg.workAbs,
+      probe: baseUrl ? { baseUrl } : undefined,
+      critique: o.critique,
+      llm: new LlmRouter(cfg.llm),
+      dryRun: o.dryRun,
+      progress: tty((m) => m),
+    });
+    clearLine();
+    for (const n of r.notes) warn(n);
+    ok(`checked ${r.results.length} pages: ${pc.green(`${r.counts.pass} passed`)} · ${pc.yellow(`${r.counts.warn} warnings`)} · ${pc.red(`${r.counts.fail} failed`)} · ${r.counts.info} notes`);
+    for (const res of r.results) {
+      const bad = res.checks.filter((c) => c.outcome === "fail" || c.outcome === "warn");
+      if (!bad.length) continue;
+      console.log(`  ${res.status.after !== res.status.before ? pc.yellow(`${res.status.before}→${res.status.after}`) : pc.dim(res.status.after)} ${res.id}`);
+      for (const c of bad) console.log(`      ${c.outcome === "fail" ? pc.red("✗") : pc.yellow("⚠")} ${c.check}: ${c.message}`);
+    }
+    if (r.flagged.length) console.log(pc.dim(`${r.flagged.length} page(s) moved to the review queue (kbx studio → Review queue).`));
+    if (o.dryRun) console.log(pc.dim("dry run: nothing written"));
+    else {
+      console.log(pc.dim(`${r.written} page(s) updated · report: ${rel(path.join(cfg.workAbs, "verify", "report.json"))}`));
+      if (o.docs) await docs(store, manifest);
+    }
+    if (r.counts.fail) process.exitCode = 1;
+  });
+
+// ---------------------------------------------------------------- intake (greenfield)
+program
+  .command("intake [files...]")
+  .description("add BRDs, PRDs, notes, meeting transcripts or recordings to kb/_assets/sources and propose business nodes from them")
+  .option("--no-docs", "skip regenerating composed documents")
+  .action(async (files: string[], o: { docs: boolean }) => {
+    const cfg = await loadConfig();
+    const manifest = await requireManifest(cfg);
+    const store = new KbStore(cfg.kbAbs);
+    const dir = store.abs(SOURCES_DIR);
+    await mkdir(dir, { recursive: true });
+    const intakeOpts = (cfg.discovery.options.intake ?? cfg.discovery.options[INTAKE_PLUGIN_ID] ?? {}) as { transcribe?: string };
+    for (const f of files) {
+      const abs = path.resolve(f);
+      const kind = kindOf(abs);
+      if (!existsSync(abs)) fail(`no such file: ${f}`);
+      if (!kind) fail(`${f}: unsupported type (md, txt, docx, vtt, srt, or audio with a transcribe command)`);
+      if (kind === "recording") {
+        // keep the transcript, not the audio: recordings are large and may hold more than the meeting's content
+        const text = await extractText(abs, { transcribe: intakeOpts.transcribe, cacheDir: path.join(cfg.workAbs, "transcripts") });
+        const out = path.join(dir, `${path.basename(abs, path.extname(abs))}.transcript.txt`);
+        await writeFile(out, text + "\n");
+        ok(`transcribed ${rel(abs)} -> ${rel(out)}`);
+      } else {
+        const out = path.join(dir, path.basename(abs));
+        await writeFile(out, await readFile(abs));
+        ok(`added ${rel(out)}`);
+      }
+    }
+    await runPlugins(cfg, store, ["intake"]);
+    if (o.docs) await docs(store, manifest);
+    await reportDangling(cfg);
+    console.log(pc.dim("Proposed items are waiting in the studio's review queue (kbx studio)."));
   });
 
 // ---------------------------------------------------------------- docs
@@ -203,6 +287,11 @@ program
     const m = await readManifest(cfg.kbAbs);
     console.log(`  kb:   ${cfg.kbAbs} ${m ? pc.dim(`(spec ${m.spec}, view ${m.view}, product ${m.product})`) : pc.red("(no kb.yaml: run kbx init)")}`);
     console.log(`  discovery plugins: ${cfg.discovery.plugins.join(", ")}`);
+    if (await runtimeCrawlerAvailable()) {
+      console.log(`  runtime crawler: ${pc.green("playwright-core available")} ${pc.dim("(uses an installed Edge/Chrome, or npx playwright install chromium)")}`);
+    } else {
+      console.log(`  runtime crawler: ${pc.dim("playwright-core not installed (npm i -D playwright-core) — needed for the runtime plugin only")}`);
+    }
     console.log(`  localOnly: ${cfg.llm.localOnly ? pc.green("true (code never leaves this machine)") : pc.yellow("false (cloud providers allowed)")}`);
     const router = new LlmRouter(cfg.llm);
     for (const task of LLM_TASKS) {

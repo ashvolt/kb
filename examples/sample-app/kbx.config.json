@@ -4,9 +4,22 @@
   "workDir": ".kbx",
   "discovery": {
     "plugins": [
-      "static"
+      "static",
+      "runtime"
     ],
-    "options": {}
+    "options": {
+      "static": {
+        "exclude": [
+          "runtime-demo.mjs",
+          "intake/**"
+        ]
+      },
+      "runtime": {
+        "baseUrl": "http://localhost:5179",
+        "start": "node runtime-demo.mjs",
+        "explore": true
+      }
+    }
   },
   "llm": {
     "providers": {

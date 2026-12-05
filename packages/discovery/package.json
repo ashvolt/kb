@@ -21,5 +21,16 @@
     "fast-glob": "^3.3.3",
     "tree-sitter-wasms": "0.1.13",
     "web-tree-sitter": "0.22.6"
+  },
+  "peerDependencies": {
+    "playwright-core": ">=1.40"
+  },
+  "peerDependenciesMeta": {
+    "playwright-core": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "playwright-core": "^1.57.0"
   }
 }

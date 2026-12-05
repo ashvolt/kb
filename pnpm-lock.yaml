@@ -190,6 +190,9 @@ importers:
       '@kbx/studio':
         specifier: workspace:*
         version: link:../studio
+      '@kbx/verify':
+        specifier: workspace:*
+        version: link:../verify
       commander:
         specifier: ^15.1.0
         version: 15.1.0
@@ -217,6 +220,10 @@ importers:
       web-tree-sitter:
         specifier: 0.22.6
         version: 0.22.6
+    devDependencies:
+      playwright-core:
+        specifier: ^1.57.0
+        version: 1.65.2
 
   packages/docs:
     dependencies:
@@ -305,6 +312,15 @@ importers:
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@22.20.7)(yaml@2.9.1)
+
+  packages/verify:
+    dependencies:
+      '@kbx/llm':
+        specifier: workspace:*
+        version: link:../llm
+      '@kbx/spec':
+        specifier: workspace:*
+        version: link:../spec
 
 packages:
 
@@ -2069,6 +2085,11 @@ packages:
   picomatch@4.0.7:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
+
+  playwright-core@1.65.2:
+    resolution: {integrity: sha512-aHu9F46Mx5ha9iiB+VLZMUUtex3PBw4am9MHptc0IXaJhz++6YXsH96eEyThwCwMkIUiB8TdZcwXqnb3xKDzmA==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   png-chunk-text@1.0.0:
     resolution: {integrity: sha512-DEROKU3SkkLGWNMzru3xPVgxyd48UGuMSZvioErCure6yhOc/pRH2ZV+SEn7nmaf7WNf3NdIpH+UTrRdKyq9Lw==}
@@ -4859,6 +4880,8 @@ snapshots:
   picomatch@2.3.2: {}
 
   picomatch@4.0.7: {}
+
+  playwright-core@1.65.2: {}
 
   png-chunk-text@1.0.0: {}
 

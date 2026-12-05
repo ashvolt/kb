@@ -35,9 +35,19 @@ export interface DiscoveryResult {
   warnings: string[];
   /** Free-form numbers for the CLI summary, e.g. { files: 15, endpoints: 12 } */
   stats?: Record<string, number | string>;
+  /**
+   * Binary artefacts for the KB (screenshots, exported diagrams). Written by the runner under
+   * `_assets/<plugin id>/<path>` and only when the bytes changed, so reruns stay quiet in git.
+   */
+  assets?: { path: string; data: Uint8Array }[];
 }
 
 /** Plugin authors: `export default definePlugin({...})` for type checking. */
 export function definePlugin(p: DiscoveryPlugin): DiscoveryPlugin {
   return p;
+}
+
+/** KB-relative path of a plugin asset, for links in generated blocks. */
+export function pluginAssetPath(pluginId: string, rel: string): string {
+  return `_assets/${pluginId}/${rel}`;
 }

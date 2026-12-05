@@ -32,10 +32,11 @@ Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/k
 | Package | Use it for | Status |
 |---|---|---|
 | [`@kbx/spec`](packages/spec) | Ontology, schemas, file store, graph index (impact analysis), reconciliation, validation | ✅ |
-| [`@kbx/discovery`](packages/discovery) | Pluggable discovery engine. Built-in `static` plugin (tree-sitter). Load your own plugins by package or path. | ✅ static · ⏳ crawler, discriminator, greenfield intake |
+| [`@kbx/discovery`](packages/discovery) | Pluggable discovery engine. Built-in plugins: `static` (tree-sitter), `runtime` (Playwright crawler), `intake` (greenfield: documents, transcripts, recordings). Load your own plugins by package or path. | ✅ |
+| [`@kbx/verify`](packages/verify) | The discriminator: code-evidence checks, code↔runtime corroboration, safe GET probes, second-model critique → confidence + review queue | ✅ |
 | [`@kbx/docs`](packages/docs) | Composed-document engine and 8 built-in templates (overridable per KB) | ✅ |
 | [`@kbx/llm`](packages/llm) | Model adapters (Ollama / LM Studio / vLLM / any OpenAI-compatible, Anthropic), per-task routing, local-only guard | ✅ |
-| `@kbx/studio` | Local editor: WYSIWYG, Mermaid, Excalidraw + whiteboard, graph, board, approvals | ⏳ next |
+| [`@kbx/studio`](packages/studio) | Local editor: WYSIWYG pages, live composed docs with Mermaid, Excalidraw whiteboards, graph, Kanban board, review queue | ✅ |
 | `@kbx/planner` | KB diff → epics/stories/tasks with context packs; exporters | ⏳ |
 | `@kbx/flow` | Spec-first workflow: proposals, approvals, git host adapters (GitHub, GitLab, Azure DevOps, Bitbucket, plain git) | ⏳ |
 | `@kbx/agent` | Build from context packs: built-in loop or delegate to Claude Code / Aider / OpenHands | ⏳ |
@@ -50,6 +51,10 @@ cd path/to/your/app
 node <kbx>/packages/cli/dist/bin.js init   # kbx.config.json + kb/kb.yaml
 kbx discover                               # run discovery plugins → reconcile → render documents
 kbx discover --enrich                      # + plain-language summaries from a local LLM
+kbx discover --plugin runtime              # crawl the running app (discovery.options.runtime.baseUrl)
+kbx intake brd.docx standup.vtt            # greenfield: propose capabilities, features, requirements, rules
+kbx verify --probe --critique              # discriminator: confidence + review queue
+kbx studio                                 # http://localhost:4321: edit, review, board, graph, whiteboards
 kbx docs --list                            # composed document templates
 kbx check                                  # validate against the spec
 kbx impact ENT-order                       # blast radius of changing Order
@@ -90,7 +95,37 @@ Add `"./my-plugin.js"` to `discovery.plugins` in `kbx.config.json`. The runner r
 | FE → BE | `fetch`, axios, `api.*`/`http.*` clients matched to endpoints |
 | Data | Mongoose, TypeORM, Prisma, SQLAlchemy, SQLModel, Django, JPA |
 
-The runtime crawler will cover what static analysis cannot see: runtime-built URLs, `window.open` downloads, role-gated UI, feature flags.
+## Runtime discovery (crawler)
+
+`kbx discover --plugin runtime` opens the running app in a real browser (playwright-core with an installed Edge/Chrome, or `npx playwright install chromium`) and records, per page: the route, a screenshot, the API calls made while loading, links, forms with their fields, and the actions offered. Results merge into the nodes static discovery made (same ids) and add what static analysis cannot see: runtime-built URLs, `window.open` downloads, menu-driven pages, endpoints outside the scanned code.
+
+It is **read-only by design**: it follows links, never submits forms, blocks every POST/PUT/PATCH/DELETE (recorded, not sent) unless `allowMutations` is set, and never clicks logout-like buttons. With `explore: true` it clicks each other button once on a fresh page to learn which endpoint each UI action calls.
+
+```jsonc
+"discovery": { "options": { "runtime": {
+  "baseUrl": "http://localhost:5173",
+  "start": "npm run dev",           // optional: started and stopped by kbx
+  "explore": true,
+  "auth": { "login": { "path": "/login", "fill": { "#email": "${KBX_USER}", "#password": "${KBX_PASS}" }, "submit": "button[type=submit]" } }
+} } }
+```
+
+## Greenfield intake
+
+`kbx intake <files…>` copies BRDs, PRDs, notes (`.md`, `.txt`, `.docx`) and meeting transcripts (`.vtt`, `.srt`) into `kb/_assets/sources/`, then the `generate` model proposes capabilities, features, user flows, requirements, business rules, acceptance criteria, NFRs, people, terms and integrations. Every item must quote its source: quotes that are not in the text are **rejected** and listed on the Source page with the model's open questions. Accepted items are `proposed` and link to their sources. Recordings are transcribed by a local command (`discovery.options.intake.transcribe`, e.g. whisper.cpp); only the transcript is kept.
+
+## Verification (the discriminator)
+
+`kbx verify` checks every page against independent evidence and writes a **Verification** section on it:
+
+| Check | Pass | Problem |
+|---|---|---|
+| code | `file#Lx-Ly` still exists | file gone, lines past end → fail |
+| corroboration | seen in code *and* in the running app | only at runtime → warn; never reached → note |
+| probe (`--probe`) | parameter-free GET answers (401/403 count as present) | 404/405 → fail |
+| critique (`--critique`) | a second model agrees the summary matches the code | partly → warn, unsupported → fail |
+
+Confidence is computed from those results. Drafts with problems move to `needs-review` (the studio's review queue); a failing `verified` page goes back to review. Verify never marks anything `verified`: that is a human decision.
 
 ## Principles
 

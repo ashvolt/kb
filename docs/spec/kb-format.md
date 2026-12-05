@@ -48,6 +48,10 @@ kb/
   _docs/                      generated composed documents (do not edit)
   _templates/                 custom composed-document templates (override defaults)
   _assets/                    images, .excalidraw drawings, attachments
+    sources/                  original input documents cited by Source nodes (BRDs, transcripts)
+    diagrams/                 whiteboards: <DGM-id>.excalidraw + <DGM-id>.svg export
+    images/                   images pasted into pages
+    <producer id>/            artefacts a producer writes (e.g. discovery.runtime/screenshots/)
   _meta/                      provenance ledgers (committed, machine-written)
 ```
 

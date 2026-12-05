@@ -1,13 +1,18 @@
 import { pathToFileURL } from "node:url";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { reconcile, type KbStore, type ReconcileReport } from "@kbx/spec";
 import type { LlmRouter } from "@kbx/llm";
-import type { DiscoveryPlugin, DiscoveryResult } from "./plugin.js";
+import { pluginAssetPath, type DiscoveryPlugin, type DiscoveryResult } from "./plugin.js";
 import { staticPlugin } from "./static/plugin.js";
+import { runtimePlugin } from "./runtime/plugin.js";
+import { intakePlugin } from "./intake/plugin.js";
 
 /** Plugins shipped with @kbx/discovery, addressable by short name. */
 export const BUILTIN_PLUGINS: Record<string, DiscoveryPlugin> = {
   static: staticPlugin,
+  runtime: runtimePlugin,
+  intake: intakePlugin,
 };
 
 /**
@@ -54,8 +59,22 @@ export async function runDiscovery(opts: {
       log: opts.log ?? (() => {}),
       progress: opts.progress,
     });
+    await writeAssets(opts.kb, plugin.id, result.assets ?? []);
     const report = await reconcile(opts.kb, plugin.id, result.drafts);
     runs.push({ plugin, result, report });
   }
   return runs;
+}
+
+
+async function writeAssets(kb: KbStore, pluginId: string, assets: { path: string; data: Uint8Array }[]) {
+  for (const a of assets) {
+    const norm = path.posix.normalize(a.path);
+    if (norm.startsWith("..") || path.posix.isAbsolute(norm)) throw new Error(`${pluginId}: asset path escapes _assets: ${a.path}`);
+    const abs = kb.abs(pluginAssetPath(pluginId, norm));
+    const old = await readFile(abs).catch(() => undefined);
+    if (old && Buffer.compare(old, Buffer.from(a.data)) === 0) continue;
+    await mkdir(path.dirname(abs), { recursive: true });
+    await writeFile(abs, a.data);
+  }
 }

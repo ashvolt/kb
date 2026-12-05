@@ -1,0 +1,22 @@
+{
+  "name": "@kbx/verify",
+  "version": "0.1.0",
+  "description": "Discriminator for KB content: evidence checks, cross-source corroboration, safe probes, second-model critique",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@kbx/llm": "workspace:*",
+    "@kbx/spec": "workspace:*"
+  }
+}
