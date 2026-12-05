@@ -9,6 +9,7 @@ import { generateDocs, listTemplates } from "@kbx/docs";
 import { LLM_TASKS, LlmRouter } from "@kbx/llm";
 import { verifyKb } from "@kbx/verify";
 import { CONFIG_FILE, ConfigSchema, loadConfig, writeConfig, type ResolvedConfig } from "./config.js";
+import { registerFlowCommands } from "./flow-cmds.js";
 
 const program = new Command();
 program.name("kbx").description("Knowledge base for your application: discover → document → plan → build").version("0.1.0");
@@ -308,6 +309,8 @@ program
       }
     }
   });
+
+registerFlowCommands(program);
 
 // ---------------------------------------------------------------- helpers
 

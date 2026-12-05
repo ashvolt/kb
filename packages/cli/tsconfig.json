@@ -25,6 +25,12 @@
     },
     {
       "path": "../verify"
+    },
+    {
+      "path": "../planner"
+    },
+    {
+      "path": "../flow"
     }
   ]
 }

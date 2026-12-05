@@ -20,6 +20,12 @@
       "path": "packages/verify"
     },
     {
+      "path": "packages/planner"
+    },
+    {
+      "path": "packages/flow"
+    },
+    {
       "path": "packages/cli"
     }
   ]

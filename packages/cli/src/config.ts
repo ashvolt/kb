@@ -23,6 +23,21 @@ export const ConfigSchema = z.object({
     })
     .default({ plugins: ["static"], options: {} }),
   llm: LlmConfigSchema.default(DEFAULT_LLM_CONFIG),
+  /** Spec-first workflow: where pull requests go. Tokens come from environment variables, never from this file. */
+  flow: z
+    .object({
+      host: z
+        .object({
+          kind: z.enum(["auto", "github", "gitlab", "azure", "bitbucket", "git"]).default("auto"),
+          apiUrl: z.string().optional(),
+          tokenEnv: z.string().optional(),
+          remote: z.string().default("origin"),
+        })
+        .default({ kind: "auto", remote: "origin" }),
+      /** Push branches and open pull requests (false: local commits only). */
+      push: z.boolean().default(true),
+    })
+    .default({ host: { kind: "auto", remote: "origin" }, push: true }),
 });
 export type KbxConfig = z.infer<typeof ConfigSchema>;
 

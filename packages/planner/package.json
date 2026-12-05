@@ -1,0 +1,21 @@
+{
+  "name": "@kbx/planner",
+  "version": "0.1.0",
+  "description": "Spec-first planning: KB diff to epics, stories and tasks; context packs for builders",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@kbx/spec": "workspace:*"
+  }
+}
