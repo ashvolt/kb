@@ -174,6 +174,30 @@ export function specChanges(diff: KbDiff): NodeChange[] {
 
 const fmt = (v: unknown) => (v === undefined || v === "" ? "—" : typeof v === "string" ? v : JSON.stringify(v));
 
+/**
+ * Lists (fields of an entity, form inputs, columns…): what was added, removed or changed, item by item.
+ * Items with a `name` are matched by it; others by value. undefined when not two lists.
+ */
+function listDiff(before: unknown, after: unknown): string | undefined {
+  if (!Array.isArray(before) || !Array.isArray(after)) return undefined;
+  const keyOf = (x: unknown) => (x && typeof x === "object" && typeof (x as { name?: unknown }).name === "string" ? `n:${(x as { name: string }).name}` : `v:${JSON.stringify(x)}`);
+  const label = (x: unknown) => {
+    if (!x || typeof x !== "object") return fmt(x);
+    const { name, type, ...rest } = x as Record<string, unknown>;
+    if (typeof name !== "string") return fmt(x);
+    const extra = Object.entries(rest).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${k} ${fmt(v)}`);
+    return `${name}${type !== undefined ? ` (${fmt(type)}${extra.length ? `, ${extra.join(", ")}` : ""})` : extra.length ? ` (${extra.join(", ")})` : ""}`;
+  };
+  const b = new Map(before.map((x) => [keyOf(x), x]));
+  const a = new Map(after.map((x) => [keyOf(x), x]));
+  const bits: string[] = [];
+  for (const [k, x] of a) if (!b.has(k)) bits.push(`+ ${label(x)}`);
+  for (const [k, x] of b) if (!a.has(k)) bits.push(`− ${label(x)}`);
+  for (const [k, x] of a) if (b.has(k) && JSON.stringify(b.get(k)) !== JSON.stringify(x)) bits.push(`~ ${label(b.get(k))} → ${label(x)}`);
+  if (!bits.length) return "order changed";
+  return bits.join("; ");
+}
+
 /** Plain-language lines describing one change (for PR bodies, CR pages, story pages). */
 export function describeChange(c: NodeChange): string[] {
   if (c.kind === "added") return [`added (${c.status.after ?? "draft"})`];
@@ -185,7 +209,7 @@ export function describeChange(c: NodeChange): string[] {
     if (f.added || f.removed) {
       const bits = [f.added?.length ? `+ ${f.added.join(", ")}` : "", f.removed?.length ? `− ${f.removed.join(", ")}` : ""].filter(Boolean);
       lines.push(`${name}: ${bits.join("; ")}`);
-    } else lines.push(`${name}: ${fmt(f.before)} → ${fmt(f.after)}`);
+    } else lines.push(`${name}: ${listDiff(f.before, f.after) ?? `${fmt(f.before)} → ${fmt(f.after)}`}`);
   }
   for (const s of c.sections.filter((x) => !x.generated)) {
     const where = s.heading ? `“${s.heading}”` : "intro";

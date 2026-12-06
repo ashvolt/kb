@@ -67,6 +67,13 @@ test("diffKb separates spec edits from tool output and status changes", () => {
   assert.deepEqual(describeChange(by["REQ-export-csv"]), ["status: verified → approved", "priority: should → must"]);
   assert.equal(by["FEAT-bulk-cancel"].kind, "added");
   assert.deepEqual(describeChange(by["TERM-sku"]), ["text changed in “Summary”"]);
+  // list fields: item-wise, named items matched by name
+  const listChange = (path, before, after) => ({ id: "ENT-x", type: "Entity", title: "X", kind: "modified", status: {}, fields: [{ path, before, after }], sections: [], generatedOnly: false, statusOnly: false });
+  assert.deepEqual(
+    describeChange(listChange("attrs.fields", [{ name: "a", type: "String" }, { name: "b", type: "Number" }], [{ name: "a", type: "Date" }, { name: "reference", type: "String" }])),
+    ["fields: + reference (String); − b (Number); ~ a (String) → a (Date)"],
+  );
+  assert.deepEqual(describeChange(listChange("attrs.tags", ["x", "y"], ["y", "x"])), ["tags: order changed"]);
   const spec = specChanges(diff).map((c) => c.id);
   assert.ok(!spec.includes("PAGE-orders"));
   assert.deepEqual(spec.sort(), ["AC-export-dates-iso", "API-get-export", "ENT-order", "FEAT-bulk-cancel", "REQ-export-csv", "TERM-sku"]);
