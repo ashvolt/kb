@@ -1,0 +1,407 @@
+# Getting started
+
+This guide walks through the whole kbx loop on the bundled sample app, on your own machine:
+
+1. **Describe** an existing app: scan its code, crawl it while it runs, and check the result.
+2. **Fill the gaps** a scan cannot see (who uses the app, what it is for) with a guided interview.
+3. **Change** the app spec-first: change the knowledge base (KB), get it approved, then build stories that were planned from it.
+4. **Close the loop**: the code is scanned again, checked against the spec, and the change is accepted.
+
+Steps 1 to 4 need no model and no accounts. Everything runs locally, and nothing leaves your machine. The steps that use a local model (summaries, documents → requirements, feature proposals, the coding agent) are covered [at the end](#with-a-local-model).
+
+Takes about 20 minutes.
+
+## What you need
+
+- **Node.js 22** and **pnpm**
+- **git**
+- Optional: **Edge or Chrome**, for the runtime crawl (`kbx doctor` tells you whether it can find one). Without it, skip the runtime part: everything else works.
+
+## 1. Install kbx
+
+```bash
+git clone <kbx repository> kbx
+cd kbx
+pnpm install && pnpm build
+```
+
+Make a `kbx` command for this shell:
+
+```bash
+# bash / zsh
+alias kbx="node $(pwd)/packages/cli/dist/bin.js"
+```
+
+```powershell
+# PowerShell
+$kbxBin = "$PWD\packages\cli\dist\bin.js"; function kbx { node $kbxBin @args }
+```
+
+## 2. Get a copy of the sample app
+
+The sample is a small shop: a React front end, an Express + Mongoose API, a FastAPI billing service and a Spring inventory service. `runtime-demo.mjs` is a dependency-free stand-in for the running app, so kbx has something to crawl.
+
+Work on a copy in its own git repository: kbx versions the KB with git, and the change-request flow creates branches.
+
+```bash
+cp -r examples/sample-app ~/shop       # PowerShell: Copy-Item -Recurse examples\sample-app ~\shop
+cd ~/shop
+rm -rf kb .kbx                         # left over if you ran `pnpm demo`; PowerShell: Remove-Item -Recurse -Force kb, .kbx -ErrorAction Ignore
+git init -b main
+git add -A && git commit -m "sample app"
+```
+
+The sample already has a `kbx.config.json`. For your own app you run `kbx init` instead (see [Your own app](#your-own-app)).
+
+## 3. Check the setup
+
+```bash
+kbx doctor
+```
+
+```
+✓ config: ~/shop/kbx.config.json
+  kb:   ~/shop/kb (no kb.yaml yet: the first kbx discover, intake or interview creates it)
+  discovery plugins: static, runtime
+  runtime crawler: playwright-core available (uses an installed Edge/Chrome, …)
+  localOnly: true (code never leaves this machine)
+  summarize  local (local) unreachable
+  …
+  → "local" (http://localhost:11434/v1, model qwen2.5-coder:7b) is not running: scanning, checks,
+    the interview and the studio work without it; summaries, intake, feature proposals, story
+    narratives and the agent wait for it.
+  git: ~/shop (branch main)
+  nodes: 0
+
+Next:
+  kbx discover           describe an existing app from its code
+  kbx intake <files…>    or start from BRDs, PRDs, notes or meeting transcripts
+  kbx interview          or answer guided questions about a new product
+```
+
+"unreachable" is expected without a local model. `kbx doctor` is worth rerunning whenever you are unsure what to do next: its **Next** list follows the state of your KB.
+
+## 4. Describe the app
+
+```bash
+kbx discover
+```
+
+```
+    starting app: node runtime-demo.mjs
+    browser: msedge
+✓ discovery.static brownfield files=15/15 endpoints=12 uiRoutes=3 components=6 apiCalls=6 entities=4
+    created 32 · updated 0 · unchanged 0 · stale 0
+✓ discovery.runtime brownfield pages=5 newPages=2 apiCalls=7 newEndpoints=1 blocked=2 forms=1 errors=0
+    created 4 · updated 9 · unchanged 0 · stale 0
+    ⚠ blocked 2 mutating request(s) during crawl (set allowMutations to permit): PATCH /api/users/u1 …
+✓ documents: 8 written, 0 unchanged (kb/_docs)
+```
+
+Two plugins ran:
+
+- **static** read the code: endpoints, pages and routes, components, API calls, data entities, across all four stacks.
+- **runtime** started `runtime-demo.mjs`, opened it in a headless browser and followed every link. It found two pages the code scan cannot see, because they only exist in the running app. It blocked the two requests that would have changed data: the crawl is read-only.
+
+Have a look at what was written:
+
+- `kb/index.md`: the entry point, with links to everything.
+- `kb/api/`, `kb/ux/pages/`, `kb/data/entities/`, …: one Markdown page per thing, with YAML front matter (type, status, links to other pages) and the evidence it was found from (`file#Lx-Ly`).
+- `kb/_docs/`: composed documents (BRD, functional spec, HLD, LLD, WBS, traceability, test strategy), rebuilt from the pages every time.
+
+Everything discovery writes is a `draft`: machine-written, not yet confirmed by a person.
+
+## 5. Check it and review
+
+```bash
+kbx verify
+```
+
+```
+✓ checked 36 pages, 50 checks: 40 passed · 3 warnings · 0 failed · 7 notes
+  draft→needs-review API-get-api-reports-summary
+      ⚠ corroboration: observed in the running app but not found in the scanned code
+  draft→needs-review PAGE-home
+      ⚠ corroboration: observed in the running app but not found in the scanned code
+  draft→needs-review PAGE-reports
+      ⚠ corroboration: observed in the running app but not found in the scanned code
+3 page(s) moved to the review queue.
+Review queue: 3 needs review → kbx review (or kbx studio)
+```
+
+`kbx verify` checks every page against independent evidence: is the cited code still there, was it seen both in the code and in the running app? It never marks anything `verified`; that is a person's decision. Here it flags the pages that exist only at runtime. In the sample that is deliberate (the reports page is menu-driven, not in the React router), so confirm them:
+
+```bash
+kbx review
+kbx review verify PAGE-home PAGE-reports API-get-api-reports-summary
+```
+
+Then commit the KB. It belongs in the repository, next to the code it describes:
+
+```bash
+git add kb && git commit -m "kb: discovered"
+```
+
+## 6. Browse it in the studio
+
+```bash
+kbx studio            # http://localhost:4321
+```
+
+The studio is a local web app on the same files: pages you can edit (WYSIWYG), the composed documents with diagrams, the graph of how things connect, the board, the review queue, change requests and the interview. Edits in the studio and edits in a text editor are the same thing: Markdown files in `kb/`.
+
+## 7. Fill the gaps with the interview
+
+Code says *what* the app does, not *who* it is for or *why*. The interview asks about exactly what the KB is missing:
+
+```bash
+kbx interview
+```
+
+```
+What is the product for? (6 open)
+> Lets a small shop take, track and bill its orders.
+  ~ PRD-sample-app
+Who uses the product? (5 open)
+› Store manager: runs the shop day to day
+› Customer: places and follows orders
+›
+  + ROLE-customer, ROLE-store-manager
+What must the business be able to do with it? (4 open)
+› Order management
+›
+  + CAP-order-management
+What can users do for "Order management"? (4 open)
+› Cancel an order
+›
+  + FEAT-cancel-an-order
+Who can use "Cancel an order"? (6 open)
+  1. Customer
+  2. Store manager
+› 2
+›
+How do we know "Cancel an order" works? (5 open)
+› Given an order that has not shipped, when the store manager cancels it, then it is marked cancelled
+›
+  + AC-cancel-an-order-given-an-order-that-has-not-shipped-when
+Are there rules or limits for "Cancel an order"? (4 open)
+› quit
+✓ 6 answer(s) saved in kb/_assets/interview/answers.md
+Review queue: 5 proposed → kbx review (or kbx studio)
+```
+
+Lists end with an empty line. An empty answer to a question that needs one skips it (`kbx interview` asks again next time); `quit` stops. Your answers are kept as a readable transcript, and every node built from them is `proposed`: it describes intent and waits for approval.
+
+```bash
+kbx review
+kbx review approve 'ROLE-*' 'CAP-*' 'FEAT-*' 'AC-*'
+git add kb && git commit -m "kb: interview"
+```
+
+`kbx review reject <id>` turns a proposal down instead; rejected proposals are not proposed again.
+
+## 8. Change the app, spec first
+
+A change starts in the KB, not in the code. Say store managers want to add a note to an order.
+
+**Open a change request.** This creates a branch and a CR page:
+
+```bash
+kbx cr new "Order notes"
+```
+
+```
+✓ CR-order-notes on branch cr/order-notes kb/delivery/crs/CR-order-notes.md
+  Edit the KB on this branch (kbx studio, or any editor), then: kbx cr submit
+```
+
+**Edit the spec.** In the studio, or in any editor:
+
+- In `kb/data/entities/ENT-order.md`, add a field to the list under `attrs.fields`:
+
+  ```yaml
+      - name: note
+        type: String
+  ```
+
+- Add a requirement, `kb/business/requirements/REQ-order-notes.md` (the studio's **New page** button does the same):
+
+  ```markdown
+  ---
+  id: REQ-order-notes
+  type: Requirement
+  title: Store managers can add a note to an order
+  status: draft
+  confidence: 1
+  origin: human
+  attrs:
+    priority: should
+  edges:
+    part_of:
+      - MOD-orders
+  ---
+
+  # Store managers can add a note to an order
+
+  ## Summary
+  A short free-text note on each order, for things like delivery instructions.
+  ```
+
+**Check the diff, submit it for review, approve it:**
+
+```bash
+kbx cr diff
+kbx cr submit
+kbx cr approve --by Ann
+```
+
+```
+  ~ ENT-order Entity fields: + note (String)
+  + REQ-order-notes Requirement added (draft)
+✓ 2 spec change(s) submitted; 2 node(s) now proposed
+✓ review: .kbx/flow/reviews/cr_order-notes.md
+✓ approved by Ann: 2 node(s) approved
+✓ EPIC-order-notes: Order notes
+  STORY-order-notes-mod-orders Technical changes: Orders
+    · Update Entity "Order"
+    · Test "Technical changes: Orders"
+  STORY-order-notes-req-order-notes Add "Store managers can add a note to an order"
+    · Implement "Store managers can add a note to an order"
+    · Test "Store managers can add a note to an order"
+⚠ STORY-order-notes-req-order-notes: no acceptance criteria in the KB for REQ-order-notes
+  Next: merge cr/order-notes into main (git switch main && git merge --no-ff cr/order-notes), then build each story: …
+```
+
+With a hosting service (GitHub, GitLab, Azure DevOps, Bitbucket), `submit` opens a pull request and approval comes from its reviewers. With plain git, as here, the review is a Markdown file and `--by` records who approved. Approval planned the work: an epic, a story per requirement (plus one for technical changes), and tasks, traced back to the spec. The warning is worth acting on in real work: a requirement without acceptance criteria cannot be tested.
+
+```bash
+git switch main && git merge --no-ff cr/order-notes
+```
+
+## 9. Build the stories
+
+Each story gets a branch and a **context pack**: everything a builder needs to know, taken from the KB.
+
+```bash
+kbx work start STORY-order-notes-mod-orders
+```
+
+```
+✓ STORY-order-notes-mod-orders in progress on work/story-order-notes-mod-orders
+✓ context pack: .kbx/packs/STORY-order-notes-mod-orders.md (1 spec node(s))
+```
+
+Read the pack: it says what changed (`fields: + note (String)`) and which spec to satisfy. Make the change in `backend/src/models/order.ts`:
+
+```ts
+  createdAt: Date,
+  note: String,
+```
+
+Commit it and submit the story:
+
+```bash
+git commit -am "Order: note field"
+kbx work submit STORY-order-notes-mod-orders
+git switch main && git merge --no-ff work/story-order-notes-mod-orders
+```
+
+Do the same for `STORY-order-notes-req-order-notes`: add a note input to `frontend/src/components/NewOrderForm.tsx` and send it with the order. Then let kbx catch up with what was merged:
+
+```bash
+kbx sync
+```
+
+```
+  STORY-order-notes-mod-orders in-review → done work/story-order-notes-mod-orders merged
+  …
+  EPIC-order-notes in-progress → done all stories done
+  CR-order-notes in-progress → done all epics done
+✓ 8 state change(s) committed
+  CR-order-notes is built: kbx verify, then kbx cr accept CR-order-notes
+```
+
+With a local model, `kbx agent run <story>` can do this step instead: it builds from the same context pack, runs your tests and `kbx verify`, and retries with the failures ([Agents](../README.md#agents)).
+
+## 10. Close the loop
+
+The code changed, so describe it again, check it, and accept the change:
+
+```bash
+kbx discover
+kbx verify
+kbx cr accept CR-order-notes
+```
+
+```
+✓ 2 node(s) verified
+  accepted on your review alone (nothing machine-checkable): REQ-order-notes
+```
+
+`accept` only marks a page `verified` when the code backs it up: the Order entity was found again *with* its new `note` field. A requirement has no code of its own, so it is accepted on your word, and kbx tells you so.
+
+That is the whole loop: the KB described the app, the change was made to the KB first, the work was planned from it, and the result was checked against it.
+
+## 11. Share it
+
+- **Documents.** `kb/_docs/` is regenerated as you go; `kbx docs` rebuilds them on demand.
+- **Confluence.** Add the space to `kbx.config.json` and preview what would be published:
+
+  ```json
+  "export": { "confluence": { "baseUrl": "https://your-company.atlassian.net/wiki", "space": "SHOP" } }
+  ```
+
+  ```bash
+  kbx export confluence --dry-run     # dry run for SHOP: 58 created, 0 updated, 0 unchanged of 58 pages
+  ```
+
+  Publishing for real needs `CONFLUENCE_API_TOKEN` (and `CONFLUENCE_EMAIL` for Atlassian Cloud) in the environment.
+- **Issue trackers.** Jira, Azure Boards, Linear and GitHub Issues can mirror a CR's epic, stories and tasks: `kbx export sync <tracker> CR-…` ([Issue trackers and Confluence](../README.md#issue-trackers-and-confluence)).
+
+Both send KB content to that service; nothing else in this guide leaves your machine.
+
+## With a local model
+
+kbx uses a model only where it helps, and only a local one unless you change `llm.localOnly`. With [Ollama](https://ollama.com):
+
+```bash
+ollama serve
+ollama pull qwen2.5-coder:7b
+kbx doctor            # the routes now show "reachable"
+```
+
+| Command | What the model does | Checked by |
+|---|---|---|
+| `kbx discover --enrich` | plain-language summaries of pages | `kbx verify --critique` (a second model compares them with the code) |
+| `kbx intake intake/orders-brd.md intake/2026-11-30-planning.vtt` | proposes capabilities, features, requirements, rules, people from documents and meeting transcripts | every item must quote its source; made-up quotes are rejected |
+| `kbx discover -p features` | groups pages, components and endpoints into features | members must exist, be connected, and match the cited code |
+| `kbx work narrate` | "As a …, I want …, so that …" for planned stories | grounded in the story's spec; hand edits are kept |
+| `kbx agent run <story>` | builds the story from its context pack | your tests and `kbx verify` must pass |
+
+Everything a model proposes lands as `proposed` or `draft` and goes through `kbx review` like the rest.
+
+## Your own app
+
+```bash
+cd path/to/your/app
+kbx init              # kbx.config.json + kb/kb.yaml
+kbx doctor
+kbx discover
+```
+
+Then adjust `kbx.config.json`:
+
+- `discovery.plugins`: add `"runtime"` and set `discovery.options.runtime` (`baseUrl`, optionally `start` and a login) to crawl the running app ([Runtime discovery](../README.md#runtime-discovery-crawler)).
+- `llm`: providers and which one each task uses.
+- `flow.host`: only needed to override what the `origin` remote implies. Tokens come from environment variables ([Spec-first delivery](../README.md#spec-first-delivery-change-requests)).
+
+## When something is off
+
+| You see | What to do |
+|---|---|
+| `git ignores the KB folder (kb)` | Remove `kb/` from `.gitignore`: the KB is meant to be committed. |
+| `"local" … is not running` | Start the local model (above), or ignore it: only the model steps wait for it. |
+| `runtime crawler: playwright-core not installed` | `npm i -D playwright-core` in your app, with Edge or Chrome installed; or drop `"runtime"` from `discovery.plugins`. |
+| `no CR for branch main` | Pass the CR id (`kbx cr approve CR-…`), or switch to the CR's branch. |
+| `the spec changed since CR-… was submitted` | Run `kbx cr submit` again so reviewers see the final version. |
+| A page stays in `needs-review` | `kbx show <id>` and the page's **Verification** section say why; fix the page or the code, or `kbx review verify <id>` if it is right. |

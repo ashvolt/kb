@@ -45,6 +45,8 @@ Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/k
 
 ## Quick start
 
+New to kbx? [Getting started](docs/getting-started.md) walks through the whole loop on the sample app (describe → interview → change spec-first → build → verify → accept), locally, in about 20 minutes.
+
 ```bash
 pnpm install && pnpm build && pnpm test
 
