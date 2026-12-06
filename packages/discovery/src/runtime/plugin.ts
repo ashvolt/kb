@@ -2,7 +2,9 @@
 /// <reference lib="dom.iterable" />
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type { Browser, BrowserContext, Page, Request } from "playwright-core";
 import { makeId, stableHash, type EdgeType, type KbNode, type NodeDraft } from "@kbx/spec";
 import { definePlugin, pluginAssetPath, type DiscoveryContext } from "../plugin.js";
@@ -91,13 +93,15 @@ export const runtimePlugin = definePlugin({
       .filter((n) => n.fm.type === "Endpoint" && typeof n.fm.attrs.path === "string")
       .map((n) => ({ id: n.fm.id, template: n.fm.attrs.path as string, method: String(n.fm.attrs.method ?? "").toUpperCase() || undefined, node: n }));
 
+    // fail before starting the app when there is nothing to crawl it with
+    if (!(await loadPlaywright([ctx.repo]))) throw new Error(NEEDS_PLAYWRIGHT);
     const app = o.start ? await startApp(o.start, ctx.repo, base, o.startTimeoutMs ?? 120_000, ctx.log) : undefined;
     let browser: Browser | undefined;
     try {
       if (!app) await waitForUrl(base, 5_000).catch(() => {
         throw new Error(`${RUNTIME_PLUGIN_ID}: nothing answers at ${base.href}. Start the app first, or set "start" (e.g. "npm run dev").`);
       });
-      browser = await launch(o, ctx.log);
+      browser = await launch(o, ctx.log, ctx.repo);
       const context = await browser.newContext({
         viewport: { width: 1280, height: 800 },
         storageState: o.auth?.storageState ? path.resolve(ctx.repo, o.auth.storageState) : undefined,
@@ -465,13 +469,39 @@ const escapeMd = (s: string) => s.replace(/[|*_`[\]<>]/g, (c) => `\\${c}`);
 
 // ---------------------------------------------------------------- browser & app process
 
-async function launch(o: RuntimeOptions, log: (m: string) => void): Promise<Browser> {
-  let pw: typeof import("playwright-core");
-  try {
-    pw = await import("playwright-core");
-  } catch {
-    throw new Error(`${RUNTIME_PLUGIN_ID} needs Playwright: npm i -D playwright-core (uses an installed Edge/Chrome), or playwright + npx playwright install chromium`);
+type Playwright = typeof import("playwright-core");
+
+const NEEDS_PLAYWRIGHT = `${RUNTIME_PLUGIN_ID} needs Playwright: npm i -D playwright-core in the app, or npm i -g playwright-core next to a global kbx (it uses an installed Edge/Chrome; or playwright + npx playwright install chromium)`;
+
+/**
+ * Playwright is optional, so it may be installed next to kbx, in the app being crawled, or in the
+ * folder kbx runs from (a global kbx cannot see the app's node_modules otherwise). "playwright" works
+ * as well as "playwright-core".
+ */
+async function loadPlaywright(dirs: string[] = []): Promise<Playwright | undefined> {
+  for (const name of ["playwright-core", "playwright"]) {
+    try {
+      return (await import(name)) as Playwright;
+    } catch {
+      /* not next to kbx */
+    }
+    for (const dir of [...new Set([...dirs, process.cwd()])]) {
+      try {
+        const file = createRequire(path.join(path.resolve(dir), "noop.js")).resolve(name);
+        // require.resolve finds the CommonJS entry: its API sits under `default` when imported
+        const m = (await import(pathToFileURL(file).href)) as Playwright & { default?: Playwright };
+        return m.chromium ? m : m.default;
+      } catch {
+        /* not there either */
+      }
+    }
   }
+  return undefined;
+}
+
+async function launch(o: RuntimeOptions, log: (m: string) => void, repo: string): Promise<Browser> {
+  const pw = await loadPlaywright([repo]);
+  if (!pw) throw new Error(NEEDS_PLAYWRIGHT);
   const order = o.browser ? [o.browser] : ["chromium", "msedge", "chrome"];
   const errors: string[] = [];
   for (const b of order) {
@@ -539,11 +569,6 @@ async function writeRawObservations(workDir: string, obs: unknown) {
 }
 
 /** True when playwright-core can be loaded (the runtime plugin's only extra requirement). */
-export async function runtimeCrawlerAvailable(): Promise<boolean> {
-  try {
-    await import("playwright-core");
-    return true;
-  } catch {
-    return false;
-  }
+export async function runtimeCrawlerAvailable(repo?: string): Promise<boolean> {
+  return !!(await loadPlaywright(repo ? [repo] : []));
 }

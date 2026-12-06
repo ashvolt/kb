@@ -50,19 +50,31 @@ export async function runDiscovery(opts: {
   llm?: LlmRouter;
   log?: (msg: string) => void;
   progress?: (msg: string) => void;
+  /**
+   * Called when a plugin fails; the others still run. The failed plugin reconciles nothing, so the
+   * nodes it made before stay as they are (not stale). Without it, the first failure throws.
+   */
+  onError?: (plugin: DiscoveryPlugin, error: Error) => void;
 }): Promise<DiscoveryRun[]> {
   const runs: DiscoveryRun[] = [];
   for (const plugin of opts.plugins) {
     const short = Object.entries(BUILTIN_PLUGINS).find(([, p]) => p === plugin)?.[0];
-    const result = await plugin.discover({
-      repo: opts.repo,
-      kb: opts.kb,
-      workDir: path.join(opts.workDir, plugin.id),
-      options: opts.options?.[plugin.id] ?? (short ? opts.options?.[short] : undefined) ?? {},
-      llm: opts.llm,
-      log: opts.log ?? (() => {}),
-      progress: opts.progress,
-    });
+    let result: Awaited<ReturnType<DiscoveryPlugin["discover"]>>;
+    try {
+      result = await plugin.discover({
+        repo: opts.repo,
+        kb: opts.kb,
+        workDir: path.join(opts.workDir, plugin.id),
+        options: opts.options?.[plugin.id] ?? (short ? opts.options?.[short] : undefined) ?? {},
+        llm: opts.llm,
+        log: opts.log ?? (() => {}),
+        progress: opts.progress,
+      });
+    } catch (e) {
+      if (!opts.onError) throw e;
+      opts.onError(plugin, e instanceof Error ? e : new Error(String(e)));
+      continue;
+    }
     await writeAssets(opts.kb, plugin.id, result.assets ?? []);
     const report = await reconcile(opts.kb, plugin.id, result.drafts);
     runs.push({ plugin, result, report });
