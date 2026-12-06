@@ -24,7 +24,7 @@ export const STATUS_LEGEND = NODE_STATUS.map((s) => `${STATUS_ICON[s]} ${s}`).jo
 /** Render one ```kbx block. Throws with a readable message on bad input; the caller inlines it. */
 export function renderDirective(spec: Spec, ctx: DirectiveCtx): string {
   const empty = (spec.empty as string | undefined) ?? "_None yet._";
-  const kind = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats"].find((k) => k in spec);
+  const kind = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions"].find((k) => k in spec);
   switch (kind) {
     case "list":
       return list(ctx, spec.list as Filter, empty);
@@ -42,8 +42,10 @@ export function renderDirective(spec: Spec, ctx: DirectiveCtx): string {
       return coverage(ctx, spec.coverage as { type: string; rel: EdgeType });
     case "stats":
       return stats(ctx);
+    case "questions":
+      return questions(ctx, spec.questions as Filter | true, empty);
     default:
-      throw new Error(`unknown directive; expected one of list, table, sections, tree, diagram, matrix, coverage, stats`);
+      throw new Error(`unknown directive; expected one of list, table, sections, tree, diagram, matrix, coverage, stats, questions`);
   }
 }
 
@@ -56,6 +58,18 @@ function list({ g, link }: DirectiveCtx, f: Filter, empty: string) {
       return `- ${STATUS_ICON[n.fm.status] ?? ""} ${link(n)}${s ? ` — ${s}` : ""}`;
     })
     .join("\n");
+}
+
+/** Open questions recorded on pages (`attrs.openQuestions`, e.g. by document intake), each with where it came from. */
+function questions(ctx: DirectiveCtx, f: Filter | true, empty: string) {
+  const seen = new Map<string, KbNode[]>();
+  for (const n of ctx.g.select(f === true ? undefined : f)) {
+    const qs = n.fm.attrs.openQuestions;
+    if (!Array.isArray(qs)) continue;
+    for (const q of qs) if (typeof q === "string" && q.trim()) seen.set(q.trim(), [...(seen.get(q.trim()) ?? []), n]);
+  }
+  if (!seen.size) return empty;
+  return [...seen].map(([q, ns]) => `- ${escapeMd(q)} _(from ${ns.map(ctx.link).join(", ")})_`).join("\n");
 }
 
 function cell(ctx: DirectiveCtx, n: KbNode, col: string): string {

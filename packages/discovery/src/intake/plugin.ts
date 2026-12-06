@@ -5,7 +5,7 @@ import fg from "fast-glob";
 import { findByTitle } from "../titles.js";
 import { makeId, nodePath, slugify, stableHash, type EdgeType, type NodeDraft, type NodeType } from "@kbx/spec";
 import { definePlugin } from "../plugin.js";
-import { extractChunk, quoteSupport, repairQuotes, type ExtractedItem, type IntakeType } from "./extract.js";
+import { extractChunk, cleanQuestion, isOpenDecision, questionGrounded, quoteSupport, repairQuotes, type ExtractedItem, type IntakeType } from "./extract.js";
 import { chunkText, extractText, kindOf } from "./text.js";
 
 export const INTAKE_PLUGIN_ID = "discovery.intake";
@@ -30,6 +30,9 @@ interface Collected {
   quotes: { source: string; quote: string; support: number }[];
 }
 
+/** When one title comes back as several kinds, the first kind in this list wins. */
+const TYPE_RANK: IntakeType[] = ["Capability", "Feature", "UserFlow", "BusinessRule", "NFR", "Requirement", "AcceptanceCriteria", "Integration", "Role", "Stakeholder", "Persona", "Term"];
+
 /**
  * Greenfield intake: BRDs, PRDs, notes, meeting transcripts and recordings -> proposed business nodes.
  * Generator: an LLM extracts candidate capabilities, features, requirements, rules, people, terms.
@@ -46,6 +49,7 @@ export const intakePlugin = definePlugin({
     if (!llm) throw new Error(`${INTAKE_PLUGIN_ID} needs a model: set llm.routes.generate in kbx.config.json (a local model is fine)`);
     const minSupport = o.minSupport ?? 0.8;
     const warnings: string[] = [];
+    const failures: string[] = [];
 
     const kbFiles = await fg(`${SOURCES_DIR}/**/*`, { cwd: ctx.kb.root, onlyFiles: true });
     const repoFiles = o.sources?.length ? await fg(o.sources, { cwd: ctx.repo, onlyFiles: true, ignore: ["**/node_modules/**"] }) : [];
@@ -63,7 +67,7 @@ export const intakePlugin = definePlugin({
     const { nodes } = await ctx.kb.loadAll();
     const collected = new Map<string, Collected>();
     const sources: NodeDraft[] = [];
-    const perSource = new Map<string, { accepted: string[]; rejected: { item: ExtractedItem; support: number }[]; questions: string[] }>();
+    const perSource = new Map<string, { accepted: string[]; rejected: { item: ExtractedItem; support: number }[]; questions: string[]; droppedQuestions: string[] }>();
     let chunksTotal = 0;
 
     for (const f of files) {
@@ -75,18 +79,26 @@ export const intakePlugin = definePlugin({
         warnings.push(`${f.shown}: ${(e as Error).message}`);
         continue;
       }
-      const rec = { accepted: [] as string[], rejected: [] as { item: ExtractedItem; support: number }[], questions: [] as string[] };
+      const rec = { accepted: [] as string[], rejected: [] as { item: ExtractedItem; support: number }[], questions: [] as string[], droppedQuestions: [] as string[] };
       perSource.set(srcId, rec);
       const chunks = chunkText(text, o.chunkChars ?? 8000);
       for (const [i, chunk] of chunks.entries()) {
         chunksTotal++;
         ctx.progress?.(`intake ${f.shown} ${i + 1}/${chunks.length}`);
         const cacheDir = path.join(ctx.workDir, "extractions");
-        const ex = await extractChunk(llm, chunk, { source: f.shown, cacheDir });
-        rec.questions.push(...ex.questions);
+        let ex: Awaited<ReturnType<typeof extractChunk>>;
+        try {
+          ex = await extractChunk(llm, chunk, { source: f.shown, cacheDir });
+        } catch (e) {
+          // keep going so the other answers are cached; the step fails at the end and changes nothing
+          failures.push(`${f.shown} part ${i + 1}/${chunks.length}: ${(e as Error).message}`);
+          continue;
+        }
+        // a question must be about this text; models also ask about things it never mentions
+        for (const q of ex.questions) (questionGrounded(q, chunk) ? rec.questions : rec.droppedQuestions).push(cleanQuestion(q));
         // one repair round for quotes that are missing or not in the text; the answer is checked again
         const weak = ex.items.filter((item) => quoteSupport(item.quote, chunk) < minSupport);
-        const repaired = await repairQuotes(llm, chunk, weak, { cacheDir });
+        const repaired = await repairQuotes(llm, chunk, weak, { cacheDir }).catch(() => weak.map(() => undefined));
         const fixed = new Map(weak.map((item, i) => [item, repaired[i]]));
         for (const item0 of ex.items) {
           const again = fixed.get(item0);
@@ -94,6 +106,11 @@ export const intakePlugin = definePlugin({
           const support = quoteSupport(item.quote, chunk);
           if (support < minSupport) {
             rec.rejected.push({ item, support });
+            continue;
+          }
+          if (isOpenDecision(item)) {
+            // an open decision is a question for the business, not something the product must do
+            rec.questions.push(cleanQuestion(item.quote));
             continue;
           }
           const key = `${item.type}:${slugify(item.title)}`;
@@ -113,12 +130,19 @@ export const intakePlugin = definePlugin({
           path: f.kbRel ?? f.shown,
           sha1: createHash("sha1").update(text).digest("hex").slice(0, 12),
           chunks: chunks.length,
+          // decisions the source leaves open; documents list them so they are answered before building
+          ...(rec.questions.length ? { openQuestions: [...new Set(rec.questions)] } : {}),
         },
         evidence: { sources: [f.kbRel ?? f.shown] },
         status: "verified", // a source document is a fact: it exists and says what it says
         confidence: 1,
       });
     }
+
+    if (failures.length)
+      throw new Error(
+        `${failures.length} model call(s) failed, so nothing was changed (answers that worked are cached; run again, or try another model):\n  ${failures.join("\n  ")}`,
+      );
 
     // ---- groupings (capabilities, features, user flows) are often not stated in one sentence: one is
     // grounded when accepted items name it as their parent, and its evidence is their quotes
@@ -141,6 +165,23 @@ export const intakePlugin = definePlugin({
         }
       }
     }
+
+    // ---- one title, one item: a model often returns "Export orders to CSV" as Feature, Requirement and
+    // acceptance criterion at once. Keep the most specific kind and merge the evidence into it.
+    const bySlug = new Map<string, Collected[]>();
+    for (const c of collected.values()) bySlug.set(slugify(c.title), [...(bySlug.get(slugify(c.title)) ?? []), c]);
+    const renamed = new Map<string, string>();
+    for (const same of bySlug.values()) {
+      if (same.length < 2) continue;
+      const [keep, ...drop] = same.sort((a, b) => TYPE_RANK.indexOf(a.type) - TYPE_RANK.indexOf(b.type));
+      for (const d of drop) {
+        for (const p of d.parents) if (slugify(p) !== slugify(keep!.title)) keep!.parents.add(p);
+        for (const q of d.quotes) if (!keep!.quotes.some((x) => x.quote === q.quote)) keep!.quotes.push(q);
+        collected.delete(`${d.type}:${slugify(d.title)}`);
+        renamed.set(makeId(d.type, d.title), makeId(keep!.type, keep!.title));
+      }
+    }
+    for (const rec of perSource.values()) rec.accepted = [...new Set(rec.accepted.map((id) => renamed.get(id) ?? id))];
 
     // ---- resolve parents to node ids (extracted items first, then existing KB nodes)
     const titleIndex = new Map<string, { id: string; type: NodeType }>();
@@ -234,7 +275,7 @@ function renderQuotes(quotes: Collected["quotes"], type: NodeType, id: string): 
     .join("\n\n");
 }
 
-function renderSourceReport(rec: { accepted: string[]; rejected: { item: ExtractedItem; support: number }[]; questions: string[] }, drafts: Map<string, NodeDraft>): string {
+function renderSourceReport(rec: { accepted: string[]; rejected: { item: ExtractedItem; support: number }[]; questions: string[]; droppedQuestions?: string[] }, drafts: Map<string, NodeDraft>): string {
   const lines: string[] = [];
   const accepted = [...new Set(rec.accepted)].sort();
   if (accepted.length) {
@@ -250,5 +291,7 @@ function renderSourceReport(rec: { accepted: string[]; rejected: { item: Extract
     lines.push("", "**Rejected** (the model claimed it, but the quoted text is not in the source):", "");
     for (const r of rec.rejected) lines.push(`- ${r.item.type}: ${r.item.title} — support ${Math.round(r.support * 100)}%`);
   }
+  const dropped = [...new Set(rec.droppedQuestions ?? [])];
+  if (dropped.length) lines.push("", "**Questions dropped** (the model asked about things this text does not mention):", "", ...dropped.map((q) => `- ${q}`));
   return lines.join("\n");
 }

@@ -11,7 +11,10 @@ Rules:
 - Mention permissions, roles, validation or confirmations ONLY if the code shown contains them. If none are shown, say nothing about them.
 - Do not guess who uses the item (no "business analysts use…"). Do not attribute facts from one item to another.
 - If something looks incomplete or inconsistent in the code (e.g. a stub returning null, a form sending empty data), state it plainly; that is valuable.
-- Use the product's own terms (page names, field names) rather than technical identifiers where possible.`;
+- When no code is shown (areas, groupings), describe the item only from the facts. Never call it incomplete because code is not shown.
+- Use the product's own terms (page names, field names) rather than technical identifiers where possible.
+- No guessing words ("likely", "probably", "presumably"): if the code does not show it, leave it out.
+- Start directly with the summary: no preamble, no links.`;
 
 const MAX_SNIPPET_LINES = 120;
 
@@ -37,6 +40,10 @@ export async function enrichSummaries(opts: {
   const report: EnrichReport = { enriched: [], skipped: [], failed: [] };
   const targets = nodes.filter((n) => {
     if (opts.only && !opts.only.includes(n.fm.id)) return false;
+    // a source document is not part of the app: the writer would only see its file name and guess
+    if (n.fm.type === "Source") return false;
+    // the product's vision is the business's to write; from the code a model can only list modules
+    if (n.fm.type === "Product") return false;
     const s = getAutoBlock(n.body, "summary");
     if (s === undefined) return false; // human owns it
     return opts.force || s === SUMMARY_PLACEHOLDER;
@@ -47,9 +54,14 @@ export async function enrichSummaries(opts: {
     opts.onProgress?.(n.fm.id, ++i, targets.length);
     try {
       const prompt = await buildPrompt(n, opts.repo);
-      const text = await opts.llm.complete({ system: SYSTEM, prompt, maxTokens: 1024 });
+      const text = cleanSummary(await opts.llm.complete({ system: SYSTEM, prompt, maxTokens: 1024 }));
       if (!text) {
         report.skipped.push(n.fm.id);
+        continue;
+      }
+      const problem = summaryProblem(text);
+      if (problem) {
+        report.failed.push({ id: n.fm.id, error: `answer not used: ${problem}` });
         continue;
       }
       n.body = setAutoBlock(n.body, "summary", text);
@@ -60,6 +72,29 @@ export async function enrichSummaries(opts: {
     }
   }
   return report;
+}
+
+/** Drop what small models wrap around the summary: a label or preamble, markdown links (kept as plain text). */
+export function cleanSummary(text: string): string {
+  return text
+    .trim()
+    .replace(/^(here is|here's|below is)\b[^:\n]{0,80}:\s*/i, "")
+    .replace(/^\**\s*summary\s*\**\s*:?\**\s*/i, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .trim();
+}
+
+/** Deterministic shape check of a generated summary: junk never replaces the placeholder. */
+export function summaryProblem(text: string): string | undefined {
+  const words = text.split(/\s+/).filter(Boolean).length;
+  if (/```|^\s*[{[<]/.test(text)) return "code or JSON instead of prose";
+  if (/^\s*#|^\s*[-*•]\s|^\s*\d+\.\s/m.test(text)) return "headings or a list instead of 2 to 4 sentences";
+  if (/\b(as an ai|i cannot|i can't|i'm sorry|i am unable|language model)\b/i.test(text)) return "a refusal or a note about the model";
+  const guess = text.match(/\b(likely|probably|presumably|possibly|perhaps|typically|it seems|appears to be)\b/i);
+  if (guess) return `guesses ("${guess[0]}") instead of stating what the code shows`;
+  if (words < 8) return `too short (${words} words)`;
+  if (words > 220) return `too long (${words} words)`;
+  return undefined;
 }
 
 async function buildPrompt(n: KbNode, repo: string): Promise<string> {

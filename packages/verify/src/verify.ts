@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  EDGE_LABELS,
   LEDGER_DIR,
   SUMMARY_PLACEHOLDER,
   appendAutoBlock,
@@ -11,11 +12,12 @@ import {
   hasAutoBlock,
   serialize,
   setAutoBlock,
+  type EdgeType,
   type KbNode,
   type KbStore,
   type NodeStatus,
 } from "@kbx/spec";
-import type { LlmProvider, LlmRouter } from "@kbx/llm";
+import { cacheId, type LlmProvider, type LlmRouter } from "@kbx/llm";
 
 export type Outcome = "pass" | "info" | "warn" | "fail";
 
@@ -52,6 +54,12 @@ export interface VerifyOptions {
   probe?: { baseUrl: string; timeoutMs?: number };
   /** Second-model critique of machine-written summaries (llm route "critique"). */
   critique?: boolean;
+  /**
+   * Which critic verdict sends a page to review. Default "unsupported": a "partly" verdict is kept on the
+   * page as an advisory note, because small local critics report many true statements as unsupported.
+   * "partly" also sends those pages to review (use with a strong critic).
+   */
+  critiqueGate?: "partly" | "unsupported";
   llm?: LlmRouter;
   /** Compute only; do not write the KB. */
   dryRun?: boolean;
@@ -134,7 +142,7 @@ export async function verifyKb(o: VerifyOptions): Promise<VerifyReport> {
       const summary = getAutoBlock(n.body, "summary");
       if (summary && summary !== SUMMARY_PLACEHOLDER && !hasAutoBlock(n.body, "sources")) {
         const snippet = await codeSnippet(o.repo, code, fileCache);
-        if (snippet) checks.push(await critiqueSummary(critic, n, summary, snippet, path.join(o.workDir, "critique")));
+        if (snippet) checks.push(await critiqueSummary(critic, n, nodes, summary, snippet, path.join(o.workDir, "critique"), o.critiqueGate ?? "unsupported"));
       }
     }
 
@@ -254,7 +262,7 @@ async function probe(p: NonNullable<VerifyOptions["probe"]>, apiPath: string): P
   }
 }
 
-export const CRITIQUE_VERSION = "critique-2";
+export const CRITIQUE_VERSION = "critique-3";
 
 const CRITIC = `You are a strict reviewer checking documentation against source code.
 You get facts about one part of a software system, the code it came from, and a short plain-language summary someone wrote.
@@ -270,24 +278,51 @@ Answer with JSON only: {"verdict":"supported|partly|unsupported","problems":["â€
 /** Complaints about what a summary leaves out: small models report them despite being told not to. */
 const OMISSION = /\b(does not|doesn't|do not|fails to|not) (mention|include|cover|describe|specify|say|state|explain)|\bomits?\b|\bis missing\b|\bmissing (the |any )?(mention|detail|information)/i;
 
-async function critiqueSummary(llm: LlmProvider, n: KbNode, summary: string, snippet: string, cacheDir: string): Promise<Check> {
-  const facts = { type: n.fm.type, title: n.fm.title, attrs: n.fm.attrs, edges: n.fm.edges };
-  const prompt = `Facts:\n${JSON.stringify(facts, null, 2)}\n\nCode:\n${snippet}\n\nSummary to check:\n${summary}`;
-  const key = createHash("sha1").update(`${CRITIQUE_VERSION}\n${llm.name}\n${prompt}`).digest("hex").slice(0, 20);
+/**
+ * The facts for the critic: attributes and relationships in both directions, with page names instead of
+ * ids. A critic that only gets ids ("MOD-users", and no incoming links) reports true statements such as
+ * "part of the Users area" or "used by the order detail page" as unsupported.
+ */
+export function criticFacts(n: KbNode, all: KbNode[]): string {
+  const title = new Map(all.map((x) => [x.fm.id, x.fm.title]));
+  const name = (id: string) => title.get(id) ?? id;
+  const relationships: Record<string, string[]> = {};
+  const add = (label: string, t: string) => (relationships[label] = [...new Set([...(relationships[label] ?? []), t])]);
+  for (const [rel, ids] of Object.entries(n.fm.edges)) for (const id of ids ?? []) add(EDGE_LABELS[rel as EdgeType]?.out ?? rel, name(id));
+  for (const x of all)
+    for (const [rel, ids] of Object.entries(x.fm.edges)) if ((ids ?? []).includes(n.fm.id)) add(EDGE_LABELS[rel as EdgeType]?.in ?? `${rel} (from)`, x.fm.title);
+  return JSON.stringify({ type: n.fm.type, title: n.fm.title, attrs: n.fm.attrs, relationships }, null, 2);
+}
+
+/** A problem that only repeats one of the facts ("Reads: Order", "Implements Cancel an order"): not a problem. */
+const FACT_ECHO = /^\s*(reads|writes|implements|used by|called by|calls|part of|contains|renders|rendered by|navigates to|realizes|satisfies)\b\s*:?\s*[^.;,]{0,60}\.?\s*$/i;
+
+async function critiqueSummary(llm: LlmProvider, n: KbNode, all: KbNode[], summary: string, snippet: string, cacheDir: string, gate: "partly" | "unsupported" = "unsupported"): Promise<Check> {
+  const prompt = `Facts:\n${criticFacts(n, all)}\n\nCode:\n${snippet}\n\nSummary to check:\n${summary}`;
+  const key = createHash("sha1").update(`${CRITIQUE_VERSION}\n${cacheId(llm)}\n${prompt}`).digest("hex").slice(0, 20);
   const file = path.join(cacheDir, `${key}.json`);
   let parsed = await readFile(file, "utf8").then((t) => JSON.parse(t) as { verdict: string; problems: string[] }, () => undefined);
   if (!parsed) {
-    const raw = await llm.complete({ system: CRITIC, prompt, maxTokens: 1500 });
+    let raw: string;
+    try {
+      raw = await llm.complete({ system: CRITIC, prompt, maxTokens: 1500 });
+    } catch (e) {
+      // a failed critic call is no verdict, not a failure of the page (and not cached: next run asks again)
+      return { check: "critique", outcome: "info", message: `critic gave no verdict (${(e as Error).message})` };
+    }
     parsed = parseVerdict(raw);
     await mkdir(cacheDir, { recursive: true });
     await writeFile(file, JSON.stringify(parsed, null, 2));
   }
-  const real = parsed.problems.filter((p) => !OMISSION.test(p));
+  const real = parsed.problems.filter((p) => !OMISSION.test(p) && !FACT_ECHO.test(p));
   // only omissions were reported: nothing in the summary is wrong
   const verdict = parsed.verdict !== "supported" && parsed.problems.length && !real.length ? "supported" : parsed.verdict;
   const problems = real.length ? `: ${real.join("; ")}` : "";
   if (verdict === "supported") return { check: "critique", outcome: "pass", message: `summary is supported by the code (${llm.name})` };
-  if (verdict === "partly") return { check: "critique", outcome: "warn", message: `summary is only partly supported${problems}` };
+  if (verdict === "partly")
+    return gate === "partly"
+      ? { check: "critique", outcome: "warn", message: `summary is only partly supported${problems}` }
+      : { check: "critique", outcome: "info", message: `critic note (advisory): summary may be partly unsupported${problems}` };
   if (verdict === "unsupported") return { check: "critique", outcome: "fail", message: `summary is not supported by the code${problems}` };
   return { check: "critique", outcome: "info", message: "critic gave no usable verdict" };
 }

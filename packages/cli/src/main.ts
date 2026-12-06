@@ -116,9 +116,10 @@ program
   .description("check every page against independent evidence; failures go to the review queue (never marks anything verified)")
   .option("--probe [baseUrl]", "GET-probe parameter-free endpoints on the running app (default: discovery.options.runtime.baseUrl)")
   .option("--critique", "have the 'critique' LLM route check machine-written summaries against the code")
+  .option("--strict-critique", "with --critique: also send pages the critic finds only partly supported to review (default: advisory note)")
   .option("--dry-run", "report only, do not write the KB")
   .option("--no-docs", "skip regenerating composed documents")
-  .action(async (o: { probe?: string | boolean; critique?: boolean; dryRun?: boolean; docs: boolean }) => {
+  .action(async (o: { probe?: string | boolean; critique?: boolean; strictCritique?: boolean; dryRun?: boolean; docs: boolean }) => {
     const cfg = await loadConfig();
     const manifest = await requireManifest(cfg);
     const store = new KbStore(cfg.kbAbs);
@@ -130,7 +131,8 @@ program
       repo: cfg.repoAbs,
       workDir: cfg.workAbs,
       probe: baseUrl ? { baseUrl } : undefined,
-      critique: o.critique,
+      critique: o.critique || o.strictCritique,
+      critiqueGate: o.strictCritique ? "partly" : "unsupported",
       llm: new LlmRouter(cfg.llm),
       dryRun: o.dryRun,
       progress: tty((m) => m),

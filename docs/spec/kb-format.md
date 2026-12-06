@@ -429,6 +429,7 @@ The renderer replaces each block with Markdown. The output is written to `_docs/
 | `matrix: { rows: <filter>, cols: [Type...], via: [step...], depth: n }` | Traceability matrix: one column per type, listing the nodes of that type reachable from the row node (⚠️ when none). A step `rel` follows the edge forwards (source → target); `^rel` follows it backwards. Direction matters: undirected traversal links unrelated items through shared neighbours. |
 | `coverage: { type: X, rel: verifies }` | How many X nodes have at least one incoming `rel` edge, listing the uncovered ones |
 | `stats` | Node counts by type and status |
+| `questions: true` (or a filter) | Open questions recorded on pages (`attrs.openQuestions`, written by document intake on Source pages), each with links to where it came from |
 
 **Filters** use these keys: `type` (one or a list), `status`, `tag`, `part_of` (id), `where` (`attrs.key: value`). All keys must match.
 

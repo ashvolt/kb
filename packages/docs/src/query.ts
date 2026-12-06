@@ -31,7 +31,8 @@ export class Graph {
     const statuses = flt.status ? new Set(([] as string[]).concat(flt.status)) : undefined;
     return this.nodes
       .filter((n) => !types || types.has(n.fm.type))
-      .filter((n) => !statuses || statuses.has(n.fm.status))
+      // rejected and retired pages stay in the KB but not in documents, unless a template asks for them
+      .filter((n) => (statuses ? statuses.has(n.fm.status) : n.fm.status !== "deprecated"))
       .filter((n) => !flt.tag || n.fm.tags.includes(flt.tag))
       .filter((n) => !flt.part_of || (n.fm.edges.part_of ?? []).includes(flt.part_of))
       .filter((n) => !flt.where || Object.entries(flt.where).every(([k, v]) => getPath(n, k) === v))

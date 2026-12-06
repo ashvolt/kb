@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { LlmProvider } from "@kbx/llm";
+import { cacheId, type LlmProvider } from "@kbx/llm";
 
 /** Node types intake may propose. Everything else (pages, APIs, code) comes from brownfield discovery. */
 export const INTAKE_TYPES = [
@@ -36,7 +36,23 @@ export interface Extraction {
 }
 
 /** Bump when the prompt changes: invalidates the extraction cache. */
-export const PROMPT_VERSION = "intake-1";
+export const PROMPT_VERSION = "intake-2";
+
+/** Item types that state what the product must do; an undecided point must never become one. */
+const DECIDED_TYPES = new Set<IntakeType>(["Feature", "UserFlow", "Requirement", "BusinessRule", "AcceptanceCriteria", "NFR"]);
+
+/**
+ * True when the supporting sentence is an open question or an undecided point ("We still need to decide
+ * who approves refunds."), so the item is not a requirement. Deterministic, applied after the model.
+ */
+export function isOpenDecision(item: Pick<ExtractedItem, "type" | "quote">): boolean {
+  if (!DECIDED_TYPES.has(item.type)) return false;
+  const q = item.quote.trim();
+  return (
+    /\?["'”’)]*$/.test(q) ||
+    /\b(need to (decide|agree|confirm|clarify|check)|have to (decide|agree)|not (yet )?(decided|agreed|confirmed)|undecided|to be (decided|confirmed|defined|agreed)|tbd|tbc|open question|yet to (decide|agree)|haven'?t (decided|agreed)|unclear (who|whether|if|how|what))\b/i.test(q)
+  );
+}
 
 const SYSTEM = `You turn business documents and meeting transcripts into a structured knowledge base for a software product.
 Extract ONLY what the text states. Never invent features, rules, numbers, roles or systems.
@@ -50,7 +66,9 @@ Item types:
 - BusinessRule: a constraint or policy ("Orders over 1000 EUR need approval"). parent = Feature title.
 - AcceptanceCriteria: a testable condition ("Given…when…then", "it is done when…"). parent = Feature or Requirement title.
 - NFR: performance, availability, security, compliance, usability targets.
-- Persona / Role / Stakeholder: people or groups (users, admins, finance team, sponsors).
+- Role: a kind of user of the product (customers, administrators, warehouse staff, operations manager).
+- Stakeholder: a person or group with an interest who may not use the product (finance team, sponsors).
+- Persona: a described archetype of a user, only when the text describes one.
 - Term: domain vocabulary that needs a definition.
 - Integration: an external system the product talks to.
 
@@ -58,19 +76,20 @@ Rules:
 - Titles: short, plain language, sentence case, no IDs. Features start with a verb ("Export orders to CSV").
 - description: 1-3 plain sentences a business reader understands, faithful to the text.
 - parent must be the exact title of another item you return (or omit it).
-- questions: things the text leaves open or contradicts (decisions not made, missing numbers, conflicts).
+- People: return EVERY person, role or group the text names as its own Role or Stakeholder item, even when they also appear inside a feature or rule. Title = the role in plural or as named ("Customers", "Finance team").
+- questions: things the text leaves open or contradicts (decisions not made, missing numbers, conflicts). A decision that is still open ("we still need to decide who…") goes ONLY in questions, never as a Requirement, BusinessRule or Feature.
 - If the text has nothing relevant, return {"items": [], "questions": []}.
 
 Answer with JSON only:
 {"items":[{"type":"Feature","title":"…","description":"…","parent":"…","quote":"…"}],"questions":["…"]}`;
 
 export async function extractChunk(llm: LlmProvider, chunk: string, ctx: { source: string; cacheDir: string }): Promise<Extraction> {
-  const key = createHash("sha1").update(`${PROMPT_VERSION}\n${llm.name}\n${chunk}`).digest("hex").slice(0, 20);
+  const key = createHash("sha1").update(`${PROMPT_VERSION}\n${cacheId(llm)}\n${chunk}`).digest("hex").slice(0, 20);
   const cacheFile = path.join(ctx.cacheDir, `${key}.json`);
   const cached = await readFile(cacheFile, "utf8").catch(() => undefined);
   if (cached) return JSON.parse(cached) as Extraction;
 
-  const raw = await llm.complete({ system: SYSTEM, prompt: `Source: ${ctx.source}\n\n<text>\n${chunk}\n</text>`, maxTokens: 8000 });
+  const raw = await llm.complete({ system: SYSTEM, prompt: `Source: ${ctx.source}\n\n<text>\n${chunk}\n</text>`, maxTokens: 4000 }); // a full extraction needs far less; caps a rambling model
   const parsed = parseExtraction(raw);
   await mkdir(ctx.cacheDir, { recursive: true });
   await writeFile(cacheFile, JSON.stringify(parsed, null, 2));
@@ -89,7 +108,7 @@ Answer with JSON only, one entry per item, in order: {"quotes":["…", null]}`;
 export async function repairQuotes(llm: LlmProvider, chunk: string, items: ExtractedItem[], ctx: { cacheDir: string }): Promise<(string | undefined)[]> {
   if (!items.length) return [];
   const list = items.map((x, i) => `${i + 1}. ${x.type}: ${x.title}${x.description ? ` (${x.description})` : ""}`).join("\n");
-  const key = createHash("sha1").update(`repair-1\n${llm.name}\n${chunk}\n${list}`).digest("hex").slice(0, 20);
+  const key = createHash("sha1").update(`repair-1\n${cacheId(llm)}\n${chunk}\n${list}`).digest("hex").slice(0, 20);
   const cacheFile = path.join(ctx.cacheDir, `repair-${key}.json`);
   const cached = await readFile(cacheFile, "utf8").catch(() => undefined);
   let quotes: unknown;
@@ -110,33 +129,105 @@ export async function repairQuotes(llm: LlmProvider, chunk: string, items: Extra
   return items.map((_, i) => (typeof arr[i] === "string" && arr[i].trim() ? (arr[i] as string).trim() : undefined));
 }
 
+/** "Capability: Capability: Order management" -> "Order management" (small models repeat the type in the title). */
+const TYPE_PREFIX = new RegExp(`^(?:\\s*(?:${INTAKE_TYPES.join("|")})\\s*:)+`, "i");
+
 /** Lenient JSON parsing: models wrap JSON in prose or code fences. Malformed items are dropped. */
 export function parseExtraction(raw: string): Extraction {
-  const start = raw.indexOf("{");
-  const end = raw.lastIndexOf("}");
-  if (start < 0 || end < start) return { items: [], questions: [] };
-  let j: { items?: unknown; questions?: unknown };
-  try {
-    j = JSON.parse(raw.slice(start, end + 1)) as typeof j;
-  } catch {
-    return { items: [], questions: [] };
-  }
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-  const items = (Array.isArray(j.items) ? j.items : [])
+  const items = jsonList(raw, "items")
+    .filter((x) => x && typeof x === "object")
     .map((x) => x as Record<string, unknown>)
     .map((x) => ({
       type: str(x.type) as IntakeType,
-      title: str(x.title),
+      title: str(x.title).replace(TYPE_PREFIX, "").trim(),
       description: str(x.description),
       parent: str(x.parent) || undefined,
       quote: str(x.quote),
     }))
     .filter((x) => (INTAKE_TYPES as readonly string[]).includes(x.type) && x.title);
-  const questions = (Array.isArray(j.questions) ? j.questions : []).map(str).filter(Boolean);
-  return { items, questions };
+  const questions = jsonList(raw, "questions").map(str).filter(Boolean);
+  return { items, questions: [...new Set(questions)] };
+}
+
+/**
+ * The list under `key` in a model's JSON answer, tolerating what small models do: prose or code fences
+ * around the JSON, the key repeated ({"items":[…],"items":[]}, where JSON.parse would keep only the last,
+ * empty one), or a broken object around a list that is itself fine.
+ */
+export function jsonList(raw: string, key: string): unknown[] {
+  const text = raw.replace(/<think>[\s\S]*?<\/think>/g, "");
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end < start) return [];
+  const body = text.slice(start, end + 1);
+  const found = arraysUnder(body, key);
+  let parsed: unknown;
+  try {
+    parsed = (JSON.parse(body) as Record<string, unknown>)[key];
+  } catch {
+    return found.flat();
+  }
+  if (found.length > 1) return found.flat();
+  return Array.isArray(parsed) ? parsed : [];
+}
+
+/** Every JSON array that follows `"key":` in the text, parsed; arrays that do not parse are skipped. */
+function arraysUnder(text: string, key: string): unknown[][] {
+  const out: unknown[][] = [];
+  const re = new RegExp(`"${key}"\\s*:\\s*\\[`, "g");
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    const open = m.index + m[0].length - 1;
+    let depth = 0;
+    let inStr = false;
+    for (let i = open; i < text.length; i++) {
+      const ch = text[i];
+      if (inStr) {
+        if (ch === "\\") i++;
+        else if (ch === '"') inStr = false;
+      } else if (ch === '"') inStr = true;
+      else if (ch === "[" || ch === "{") depth++;
+      else if (ch === "]" || ch === "}") {
+        if (--depth === 0) {
+          try {
+            const v = JSON.parse(text.slice(open, i + 1)) as unknown;
+            if (Array.isArray(v)) out.push(v);
+          } catch {
+            /* skip */
+          }
+          re.lastIndex = i + 1;
+          break;
+        }
+      }
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- discriminator: is it grounded?
+
+/** Words that carry no topic in a question ("Who will decide…?"). */
+const QUESTION_FILLER = new Set(
+  "what which when where whom whose will would should could must need needs still decide decided decision responsible about there their they this that with from have does into been being whether clarify confirm".split(" "),
+);
+
+/** "Priya (Product): We still need to decide…" -> "We still need to decide…" (transcript speaker labels). */
+export function cleanQuestion(q: string): string {
+  return q.replace(/^\s*[A-Z][\w .'-]{0,30}(\([^)]{0,30}\))?\s*:\s+/, "").trim();
+}
+
+/**
+ * A question is about the text when most of its topic words (4+ letters, not filler) occur in it.
+ * Models also ask about things the text never mentions; those questions are dropped.
+ */
+export function questionGrounded(question: string, source: string): boolean {
+  const words = [...new Set(norm(question).split(" ").filter((w) => w.length >= 4 && !QUESTION_FILLER.has(w)))];
+  if (!words.length) return false;
+  const text = ` ${norm(source)} `;
+  // "refunds" matches "refund", "approves" matches "approve"
+  const found = words.filter((w) => text.includes(` ${w}`) || text.includes(` ${w.replace(/(es|s)$/, "")}`));
+  return found.length / words.length >= 0.6;
+}
 
 const norm = (s: string) =>
   s

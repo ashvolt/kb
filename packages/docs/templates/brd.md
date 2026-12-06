@@ -20,6 +20,14 @@ columns: [title, attrs.kind, summary, in.owned_by]
 empty: "_No stakeholders recorded yet. Add them in the studio or import them from meeting notes._"
 ```
 
+Users and roles of the product:
+
+```kbx
+table: Role
+columns: [title, summary, status]
+empty: "_No user roles recorded yet. Run the guided interview (kbx interview) or import a BRD._"
+```
+
 ## 3. Business capabilities
 
 What the business must be able to do, and the functional areas that support each capability.
@@ -43,7 +51,16 @@ columns: [title, attrs.priority, attrs.kind, status, in.satisfies]
 empty: "_No requirements captured yet. Add them in the studio, or import a BRD or meeting transcript with greenfield discovery._"
 ```
 
-## 5. Glossary
+## 5. Open questions
+
+Decisions the sources leave open. Answer them before the affected features are built.
+
+```kbx
+questions: true
+empty: "_No open questions recorded._"
+```
+
+## 6. Glossary
 
 ```kbx
 table: Term

@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getAutoBlock, makeId, nodePath, slugify, stableHash, SUMMARY_PLACEHOLDER, type EdgeType, type KbNode, type NodeDraft } from "@kbx/spec";
-import type { LlmProvider } from "@kbx/llm";
+import { cacheId, type LlmProvider } from "@kbx/llm";
 import { definePlugin } from "../plugin.js";
 import { findByTitle } from "../titles.js";
+import { jsonList } from "../intake/extract.js";
 
 export const FEATURES_PLUGIN_ID = "discovery.features";
 
@@ -77,6 +78,7 @@ export const featuresPlugin = definePlugin({
     const others = features.filter((f) => f.fm.status !== "deprecated" && f.fm.origin !== FEATURES_PLUGIN_ID);
     const existingByTitle = new Map(others.map((f) => [slugify(f.fm.title), f]));
     const warnings: string[] = [];
+    const failures: string[] = [];
 
     const facts = new Map<string, string>();
     for (const n of live) if (MEMBER_TYPES.has(n.fm.type) || CONTEXT_TYPES.has(n.fm.type)) facts.set(n.fm.id, await factsOf(n, byId, ctx.repo, o.codeLines ?? 40));
@@ -113,7 +115,7 @@ export const featuresPlugin = definePlugin({
           `Facts:\n\n${batch.map((n) => facts.get(n.fm.id)).join("\n\n")}`,
         ].join("\n\n");
         calls++;
-        const out = await cached(llm, prompt, path.join(ctx.workDir, "proposals"));
+        const out = await cached(llm, prompt, path.join(ctx.workDir, "proposals")).catch((e: Error) => (failures.push(`${modTitle}: ${e.message}`), [] as FeatureCandidate[]));
         const inBatch = new Set(batch.map((n) => n.fm.id));
         for (const c of out) consider(c, inBatch, mod);
 
@@ -130,7 +132,7 @@ export const featuresPlugin = definePlugin({
             `Facts:\n\n${open.map((n) => facts.get(n.fm.id)).join("\n\n")}`,
           ].join("\n\n");
           calls++;
-          const more = await cached(llm, again, path.join(ctx.workDir, "proposals"));
+          const more = await cached(llm, again, path.join(ctx.workDir, "proposals")).catch((e: Error) => (warnings.push(`${modTitle}: second round skipped (${e.message})`), [] as FeatureCandidate[])); // optional: the first round stands
           const openIds = new Set(open.map((n) => n.fm.id));
           for (const c of more) consider(c, openIds, mod);
         }
@@ -164,6 +166,11 @@ export const featuresPlugin = definePlugin({
       acceptedByTitle.set(slugify(c.title), id);
       acceptedByModule.set(mod, [...(acceptedByModule.get(mod) ?? []), id]);
     }
+
+    if (failures.length)
+      throw new Error(
+        `${failures.length} model call(s) failed, so nothing was changed (answers that worked are cached; run again, or try another model):\n  ${failures.join("\n  ")}`,
+      );
 
     // features approved earlier keep their links even if this run's model output differs
     for (const f of features) {
@@ -228,7 +235,7 @@ export const featuresPlugin = definePlugin({
 // ---------------------------------------------------------------------------- generator
 
 async function cached(llm: LlmProvider, prompt: string, dir: string): Promise<FeatureCandidate[]> {
-  const key = createHash("sha1").update(`${FEATURES_PROMPT_VERSION}\n${llm.name}\n${prompt}`).digest("hex").slice(0, 20);
+  const key = createHash("sha1").update(`${FEATURES_PROMPT_VERSION}\n${cacheId(llm)}\n${prompt}`).digest("hex").slice(0, 20);
   const file = path.join(dir, `${key}.json`);
   const hit = await readFile(file, "utf8").catch(() => undefined);
   if (hit) return JSON.parse(hit) as FeatureCandidate[];
@@ -240,19 +247,10 @@ async function cached(llm: LlmProvider, prompt: string, dir: string): Promise<Fe
 
 /** Lenient: models wrap JSON in prose or fences. Malformed entries are dropped. */
 export function parseFeatures(raw: string): FeatureCandidate[] {
-  const text = raw.replace(/<think>[\s\S]*?<\/think>/g, "");
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start < 0 || end < start) return [];
-  let j: { features?: unknown };
-  try {
-    j = JSON.parse(text.slice(start, end + 1)) as typeof j;
-  } catch {
-    return [];
-  }
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const strs = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
-  return (Array.isArray(j.features) ? j.features : [])
+  return jsonList(raw, "features")
+    .filter((x) => x && typeof x === "object")
     .map((x) => x as Record<string, unknown>)
     .map((x) => ({ title: str(x.title), description: str(x.description), members: strs(x.members), evidence: strs(x.evidence), existing: str(x.existing) || undefined }))
     .filter((x) => x.title);
