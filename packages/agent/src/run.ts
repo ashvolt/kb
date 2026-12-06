@@ -81,7 +81,10 @@ export async function runAgent(o: AgentRunOptions): Promise<AgentRunResult> {
 
   for (let attempt = 1; attempt <= max; attempt++) {
     log(`attempt ${attempt}/${max} with ${o.builder.id}`);
-    const outcome = await o.builder.build({ id: o.id, cwd: f.git.cwd, pack, packFile: start.pack, feedback, attempt, scratchDir, log });
+    // a builder that fails (model timeout, crash) ends the run like a give-up: the report is still recorded
+    const outcome = await o.builder
+      .build({ id: o.id, cwd: f.git.cwd, pack, packFile: start.pack, feedback, attempt, scratchDir, log })
+      .catch((e: unknown) => ({ summary: `builder failed: ${e instanceof Error ? e.message : String(e)}`, gaveUp: true }));
     const changedAll = await f.git.dirty();
     const reverted = changedAll.filter(inKb);
     if (reverted.length) {
@@ -120,6 +123,12 @@ export async function runAgent(o: AgentRunOptions): Promise<AgentRunResult> {
       break;
     }
     feedback = problems.join("\n\n").slice(-FEEDBACK_MAX);
+    // the spec check rediscovered into the KB: undo that, so the next attempt (and the failure report)
+    // start from the approved spec and only the builder's own KB edits count as edits
+    if (f.kbRel) {
+      await f.git.run(["checkout", "HEAD", "--", f.kbRel]).catch(() => undefined);
+      await f.git.run(["clean", "-fdq", "--", f.kbRel]).catch(() => undefined);
+    }
   }
 
   // record the run on the work item (tool-owned block), then commit

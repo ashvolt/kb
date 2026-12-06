@@ -131,6 +131,29 @@ test("runAgent: a failing run commits nothing but the report; cloud builders nee
   }
 });
 
+test("runAgent: a builder that fails (model timeout) ends the run with a report, no crash", async () => {
+  const { root, f, done } = await repo();
+  try {
+    const builder = {
+      id: "slow",
+      isLocal: true,
+      build: async (t) => {
+        await writeFile(path.join(t.cwd, "src/export.mjs"), "export const header = 'half';\n");
+        throw new Error("request failed: The operation was aborted due to timeout");
+      },
+    };
+    const r = await runAgent({ flow: f, id: "STORY-iso", builder, maxAttempts: 3 });
+    assert.equal(r.ok, false);
+    assert.equal(r.gaveUp, true);
+    assert.equal(r.attempts.length, 1, "no retries after a builder failure");
+    assert.match(r.attempts[0].summary, /builder failed: .*timeout/);
+    assert.match(sh(root, "status", "--porcelain"), /src\/export\.mjs/, "partial work left for a human");
+    assert.match(sh(root, "log", "--format=%s", "-1"), /did not pass/);
+  } finally {
+    await done();
+  }
+});
+
 test("built-in loop: reads, edits, runs only allowed commands, cannot touch the KB", async () => {
   const { root, f, done } = await repo();
   try {
@@ -174,4 +197,12 @@ test("command builder: any CLI agent gets the prompt file", async () => {
   } finally {
     await done();
   }
+});
+
+test("builtin builder: a write that throws away most of an existing file is refused (use edit)", async () => {
+  const { droppedLines } = await import("../dist/builtin.js");
+  const file = Array.from({ length: 10 }, (_, i) => `line ${i}`).join("\n");
+  assert.equal(droppedLines("a\nb\n", "c\n"), undefined, "small files may be rewritten");
+  assert.deepEqual(droppedLines(file, "line 0\nline 1\nnew"), { dropped: 8, total: 10 });
+  assert.deepEqual(droppedLines(file, `${file}\nextra`), { dropped: 0, total: 10 });
 });

@@ -25,14 +25,36 @@ function makeBuilder(cfg: ResolvedConfig, name: string, kbRel: string): Builder 
   return new CommandBuilder({ ...(preset ?? {}), ...(custom ?? {}), id: name, kbRel } as ConstructorParameters<typeof CommandBuilder>[0]);
 }
 
-/** Rediscover (static by default) and verify; fails when a spec node of the work item has a failing check. */
-function specVerifier(cfg: ResolvedConfig, store: KbStore, plugins: string[]) {
+/** Node types discovery finds in code: a spec node of these types must be found there once built. */
+const IN_CODE = new Set(["Endpoint", "Entity", "Page", "Component"]);
+
+/**
+ * Rediscover (static by default) and verify. Fails when
+ * - a spec node of the work item has a failing check,
+ * - a spec node that lives in code (endpoint, entity, page, component) is not found in the code,
+ * - something that was found in the code before this work started is gone (unless the work removes it).
+ */
+export function specVerifier(cfg: Pick<ResolvedConfig, "root" | "repoAbs" | "workAbs" | "discovery">, store: KbStore, plugins: string[]) {
+  let before: Set<string> | undefined; // found in code when the work started (first call: the builder's KB edits are reverted by then)
   return async (spec: string[]): Promise<CheckResult> => {
+    before ??= new Set((await store.loadAll()).nodes.filter((n) => n.fm.evidence.code.length).map((n) => n.fm.id));
     const loaded = await Promise.all(plugins.map((p) => loadPlugin(p, cfg.root)));
     await runDiscovery({ plugins: loaded, repo: cfg.repoAbs, kb: store, workDir: cfg.workAbs, options: cfg.discovery.options });
     const r = await verifyKb({ kb: store, repo: cfg.repoAbs, workDir: cfg.workAbs });
+    const byId = new Map((await store.loadAll()).nodes.map((n) => [n.fm.id, n]));
     const want = new Set(spec);
     const failed = r.results.filter((x) => want.has(x.id)).flatMap((x) => x.checks.filter((c) => c.outcome === "fail").map((c) => `${x.id}: ${c.check}: ${c.message}`));
+    for (const id of spec) {
+      const n = byId.get(id);
+      if (!n || !IN_CODE.has(n.fm.type) || n.fm.status === "deprecated" || n.fm.evidence.code.length) continue;
+      const where = typeof n.fm.attrs.rawPath === "string" ? ` (${n.fm.attrs.method ?? ""} ${n.fm.attrs.rawPath})`.replace("( ", "(") : "";
+      failed.push(`${id}: not found in the code${where}: build it as the spec describes`);
+    }
+    for (const id of before) {
+      const n = byId.get(id);
+      if (!n || n.fm.evidence.code.length || (want.has(id) && n.fm.status === "deprecated")) continue;
+      failed.push(`${id}: ${n.fm.type} "${n.fm.title}" was in the code before this work and is gone now: keep existing behaviour`);
+    }
     return { name: "kbx verify (spec nodes)", ok: failed.length === 0, output: failed.join("\n") || "no failures" };
   };
 }

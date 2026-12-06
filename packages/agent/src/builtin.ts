@@ -33,7 +33,7 @@ export const BUILTIN_PROTOCOL = `Work with these actions. Put one or more in eac
 </edit>                                  replace text that occurs exactly once
 <write path="src/new.ts">
 full file content
-</write>                                 create or overwrite a whole file
+</write>                                 create a new file (change existing files with edit)
 <run>npm test</run>                      run an allowed command
 <done>what you changed and why</done>    finish (only when the work is complete)
 <giveup>why</giveup>                     stop: the spec is unclear or wrong
@@ -176,6 +176,10 @@ export class BuiltinBuilder implements Builder {
         }
         case "write": {
           const file = safePath(task.cwd, a.path ?? "", deny);
+          const old = await readFile(file, "utf8").catch(() => undefined);
+          const lost = old === undefined ? undefined : droppedLines(old, a.content ?? "");
+          if (lost && lost.dropped > lost.total / 2)
+            return `${head} refused: this drops ${lost.dropped} of the ${lost.total} existing lines of ${a.path}. Use <edit> to change part of an existing file and keep what is there.`;
           await mkdir(path.dirname(file), { recursive: true });
           await writeFile(file, a.content ?? "", "utf8");
           return `${head} ok (${(a.content ?? "").split("\n").length - 1} lines)`;
@@ -192,6 +196,15 @@ export class BuiltinBuilder implements Builder {
       return `${head} error: ${e instanceof Error ? e.message : String(e)}`;
     }
   }
+}
+
+/** Overwriting a file of some size while losing most of its lines: small models do this instead of an edit. */
+export function droppedLines(before: string, after: string): { dropped: number; total: number } | undefined {
+  const lines = (t: string) => t.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const old = lines(before);
+  if (old.length < 8) return undefined;
+  const kept = new Set(lines(after));
+  return { dropped: old.filter((l) => !kept.has(l)).length, total: old.length };
 }
 
 async function listRepo(cwd: string, deny: string[]): Promise<string[]> {
