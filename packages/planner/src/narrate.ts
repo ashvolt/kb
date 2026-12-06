@@ -17,7 +17,7 @@ As a <who>, I want <what>, so that <why>.
 
 Rules:
 - Use ONLY the facts below. Never invent roles, screens, fields, numbers or reasons.
-- <who>: a role named in the facts; if none is named, write "user".
+- <who>: the people the facts name as doing it, in the singular ("Customers must be able to…" gives "customer"); if nobody is named, write "user".
 - <why>: the reason given in the change request; if none is given, state the outcome the facts describe, without inventing a business reason.
 - No headings, lists, links, code, ids, or markdown. Do not restate the acceptance criteria one by one.`;
 

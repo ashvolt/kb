@@ -130,6 +130,25 @@ test("critique: a second model rejecting a machine summary sends it to review (c
   }
 });
 
+test("critique: complaints that the summary leaves something out do not count", async () => {
+  const { root, store, done } = await setup();
+  try {
+    const n = await get(store, "API-delete-orders-by-id");
+    await store.write({ ...n, body: setAutoBlock(n.body, "summary", "Deletes an order. Only admins can do this.") });
+    const critic = {
+      name: "critic",
+      isLocal: true,
+      ping: async () => true,
+      complete: async () => '{"verdict":"partly","problems":["The summary does not mention the 204 response.","It omits the route path."]}',
+    };
+    const r = await verifyKb({ kb: store, repo: root, workDir: path.join(root, ".kbx"), critique: true, llm: { for: () => critic } });
+    const c = r.results.find((x) => x.id === "API-delete-orders-by-id").checks.find((x) => x.check === "critique");
+    assert.equal(c.outcome, "pass");
+  } finally {
+    await done();
+  }
+});
+
 test("parseVerdict is lenient", () => {
   assert.deepEqual(parseVerdict('ok: {"verdict":"Supported","problems":[]}'), { verdict: "supported", problems: [] });
   assert.deepEqual(parseVerdict("nope"), { verdict: "", problems: [] });

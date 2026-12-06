@@ -63,10 +63,13 @@ export async function enrichSummaries(opts: {
 }
 
 async function buildPrompt(n: KbNode, repo: string): Promise<string> {
+  // endpoints: show the path as the code writes it (/orders/:id), not the normalised id form (/orders/:param)
+  const { path: norm, rawPath } = n.fm.attrs as { path?: unknown; rawPath?: unknown };
+  const asWritten = (s: string) => (typeof norm === "string" && typeof rawPath === "string" && norm ? s.split(norm).join(rawPath) : s);
   const parts = [
     `Item type: ${n.fm.type}`,
-    `Title: ${n.fm.title}`,
-    `Facts:\n${getAutoBlock(n.body, "details") ?? ""}`,
+    `Title: ${asWritten(n.fm.title)}`,
+    `Facts:\n${asWritten(getAutoBlock(n.body, "details") ?? "")}`,
   ];
   for (const ref of n.fm.evidence.code.slice(0, 3)) {
     const m = ref.match(/^(.*)#L(\d+)-L(\d+)$/);

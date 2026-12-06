@@ -254,16 +254,21 @@ async function probe(p: NonNullable<VerifyOptions["probe"]>, apiPath: string): P
   }
 }
 
-export const CRITIQUE_VERSION = "critique-1";
+export const CRITIQUE_VERSION = "critique-2";
 
 const CRITIC = `You are a strict reviewer checking documentation against source code.
-You get facts about one part of a software system, the code it came from, and a plain-language summary someone wrote.
-Decide whether EVERY statement in the summary is supported by the code and facts.
-- "supported": everything in the summary follows from the code/facts.
-- "partly": mostly right, but something is unsupported, vague or missing an important caveat.
-- "unsupported": the summary claims things the code does not show, or contradicts it.
-List each problem as one short sentence. Do not suggest rewrites.
+You get facts about one part of a software system, the code it came from, and a short plain-language summary someone wrote.
+Check every statement in the summary. Report ONLY statements that are false, or that the code and facts do not show.
+A summary is short on purpose: never report something the summary leaves out.
+A statement that something is absent ("no validation is shown") is correct when the code indeed has none.
+- "supported": no false or unshown statements.
+- "partly": one minor statement is false or not shown.
+- "unsupported": a main statement is false, or several are.
+List each problem as one short sentence naming the wrong statement. Do not suggest rewrites.
 Answer with JSON only: {"verdict":"supported|partly|unsupported","problems":["…"]}`;
+
+/** Complaints about what a summary leaves out: small models report them despite being told not to. */
+const OMISSION = /\b(does not|doesn't|do not|fails to|not) (mention|include|cover|describe|specify|say|state|explain)|\bomits?\b|\bis missing\b|\bmissing (the |any )?(mention|detail|information)/i;
 
 async function critiqueSummary(llm: LlmProvider, n: KbNode, summary: string, snippet: string, cacheDir: string): Promise<Check> {
   const facts = { type: n.fm.type, title: n.fm.title, attrs: n.fm.attrs, edges: n.fm.edges };
@@ -277,10 +282,13 @@ async function critiqueSummary(llm: LlmProvider, n: KbNode, summary: string, sni
     await mkdir(cacheDir, { recursive: true });
     await writeFile(file, JSON.stringify(parsed, null, 2));
   }
-  const problems = parsed.problems.length ? `: ${parsed.problems.join("; ")}` : "";
-  if (parsed.verdict === "supported") return { check: "critique", outcome: "pass", message: `summary is supported by the code (${llm.name})` };
-  if (parsed.verdict === "partly") return { check: "critique", outcome: "warn", message: `summary is only partly supported${problems}` };
-  if (parsed.verdict === "unsupported") return { check: "critique", outcome: "fail", message: `summary is not supported by the code${problems}` };
+  const real = parsed.problems.filter((p) => !OMISSION.test(p));
+  // only omissions were reported: nothing in the summary is wrong
+  const verdict = parsed.verdict !== "supported" && parsed.problems.length && !real.length ? "supported" : parsed.verdict;
+  const problems = real.length ? `: ${real.join("; ")}` : "";
+  if (verdict === "supported") return { check: "critique", outcome: "pass", message: `summary is supported by the code (${llm.name})` };
+  if (verdict === "partly") return { check: "critique", outcome: "warn", message: `summary is only partly supported${problems}` };
+  if (verdict === "unsupported") return { check: "critique", outcome: "fail", message: `summary is not supported by the code${problems}` };
   return { check: "critique", outcome: "info", message: "critic gave no usable verdict" };
 }
 
