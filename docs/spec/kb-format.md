@@ -306,7 +306,7 @@ There are two independent dimensions. Mixing them is the most common modelling e
 | `verified` | Reviewed and matches the running system | validators + human review |
 | `changed` | Was `verified`; the code it describes has changed since | reconciliation |
 | `stale` | The code it describes no longer exists | reconciliation |
-| `proposed` | A spec change not yet approved: describes the system as it *should* be | humans (CR edits), greenfield intake, feature proposals from code |
+| `proposed` | A spec change not yet approved: describes the system as it *should* be | humans (CR edits), greenfield intake and interview, feature proposals from code |
 | `approved` | Spec change approved, not yet implemented | flow / approvers |
 | `deprecated` | Approved for removal | flow / approvers |
 

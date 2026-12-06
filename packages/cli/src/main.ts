@@ -1,10 +1,11 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import pc from "picocolors";
 import { KbIndex, KbStore, SPEC_VERSION, checkKb, checkSpecCompat, readManifest, writeManifest, type Manifest, type ReconcileReport } from "@kbx/spec";
-import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, SOURCES_DIR, enrichSummaries, runtimeCrawlerAvailable, extractText, kindOf, loadPlugin, runDiscovery } from "@kbx/discovery";
+import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeCrawlerAvailable, extractText, kindOf, loadPlugin, runDiscovery } from "@kbx/discovery";
 import { generateDocs, listTemplates } from "@kbx/docs";
 import { LLM_TASKS, LlmRouter } from "@kbx/llm";
 import { verifyKb } from "@kbx/verify";
@@ -154,6 +155,93 @@ program
     await reportDangling(cfg);
     console.log(pc.dim("Proposed items are waiting in the studio's review queue (kbx studio)."));
   });
+
+// ---------------------------------------------------------------- interview
+program
+  .command("interview")
+  .description("guided questions about what the KB is still missing (roles, capabilities, features, acceptance criteria, rules…); answers become proposed nodes")
+  .option("--list", "print the open questions and exit")
+  .option("--section <name>", "only this section: product, people, capabilities, features, quality, context")
+  .option("--no-docs", "skip regenerating composed documents")
+  .action(async (o: { list?: boolean; section?: string; docs: boolean }) => {
+    const cfg = await loadConfig();
+    const manifest = await requireManifest(cfg);
+    const store = new KbStore(cfg.kbAbs);
+    const skipped = new Set<string>();
+    const open = async () =>
+      openQuestions((await store.loadAll()).nodes, await readAnswers(store)).filter((q) => !skipped.has(q.key) && (!o.section || q.section === o.section));
+
+    if (o.list) {
+      const qs = await open();
+      if (!qs.length) return ok("no open questions");
+      for (const q of qs) console.log(`${pc.dim(q.section.padEnd(13))} ${q.text}`);
+      return;
+    }
+    // the name given to `kbx init` answers the first question
+    const { nodes } = await store.loadAll();
+    if (!nodes.some((n) => n.fm.type === "Product") && !(await readAnswers(store)).some((a) => a.key === "product-name"))
+      await recordAnswer(store, { key: "product-name", text: "What is the product called?" }, manifest.product);
+
+    // answers may also be piped in (one per line, empty line ends a list); end of input = quit
+    const tty = !!process.stdin.isTTY;
+    const queue = tty ? [] : (await readStdin()).split(/\r?\n/);
+    const rl = tty ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
+    const closed = new Promise<null>((resolve) => rl?.once("close", () => resolve(null)));
+    const ask = async (prompt: string): Promise<string | null> => {
+      if (rl) return Promise.race([rl.question(prompt), closed]);
+      const line = queue.shift();
+      if (line !== undefined) console.log(prompt + line);
+      return line ?? null;
+    };
+    console.log(pc.dim("Answer in plain words. Lists: one item per line, empty line to finish. 'skip' to come back later, 'quit' to stop. Nothing leaves this machine."));
+    let answered = 0;
+    try {
+      for (;;) {
+        const qs = await open();
+        const q = qs[0];
+        if (!q) break;
+        console.log(`\n${pc.bold(q.text)} ${pc.dim(`(${qs.length} open)`)}\n${pc.dim(q.help)}`);
+        if (q.choices?.length) console.log(q.choices.map((c, i) => `  ${pc.cyan(String(i + 1))}. ${c}`).join("\n"));
+        const lines: string[] = [];
+        for (;;) {
+          const line = await ask(pc.cyan(q.list ? "› " : "> "));
+          if (line === null) {
+            if (!lines.length) lines.push("quit");
+            break;
+          }
+          if (!lines.length && /^(skip|quit|q)$/i.test(line.trim())) {
+            lines.push(line.trim().toLowerCase());
+            break;
+          }
+          if (!line.trim()) break;
+          lines.push(line);
+          if (!q.list) break;
+        }
+        if (lines[0] === "quit" || lines[0] === "q") break;
+        if (lines[0] === "skip" || (!lines.length && !q.optional)) {
+          skipped.add(q.key);
+          continue;
+        }
+        await recordAnswer(store, q, resolveChoices(q, lines.join("\n")));
+        const r = await applyInterview(store);
+        answered++;
+        if (r.created.length) console.log(pc.green(`  + ${r.created.filter((id) => id !== "SRC-interview").join(", ")}`));
+      }
+    } finally {
+      rl?.close();
+    }
+    if (!answered) return;
+    ok(`${answered} answer(s) saved in ${rel(store.abs(INTERVIEW_FILE))}`);
+    if (o.docs) await docs(store, manifest);
+    const left = (await open()).length;
+    console.log(pc.dim(`${left ? `${left} question(s) still open (kbx interview to continue). ` : ""}New items are proposed: review them in the studio (kbx studio).`));
+  });
+
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const c of process.stdin) chunks.push(c as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
 
 // ---------------------------------------------------------------- docs
 program

@@ -54,6 +54,7 @@ kbx discover                               # run discovery plugins → reconcile
 kbx discover --enrich                      # + plain-language summaries from a local LLM
 kbx discover --plugin runtime              # crawl the running app (discovery.options.runtime.baseUrl)
 kbx intake brd.docx standup.vtt            # greenfield: propose capabilities, features, requirements, rules
+kbx interview                              # greenfield without documents: guided questions → proposed nodes
 kbx verify --probe --critique              # discriminator: confidence + review queue
 kbx studio                                 # http://localhost:4321: edit, review, change requests, board, graph, whiteboards
 kbx cr new "Export orders as CSV"          # spec-first change: branch + CR page, then edit the KB
@@ -120,6 +121,16 @@ It is **read-only by design**: it follows links, never submits forms, blocks eve
 ## Greenfield intake
 
 `kbx intake <files…>` copies BRDs, PRDs, notes (`.md`, `.txt`, `.docx`) and meeting transcripts (`.vtt`, `.srt`) into `kb/_assets/sources/`, then the `generate` model proposes capabilities, features, user flows, requirements, business rules, acceptance criteria, NFRs, people, terms and integrations. Every item must quote its source: quotes that are not in the text are **rejected** and listed on the Source page with the model's open questions. Accepted items are `proposed` and link to their sources. Recordings are transcribed by a local command (`discovery.options.intake.transcribe`, e.g. whisper.cpp); only the transcript is kept.
+
+## Guided interview
+
+No documents yet? `kbx interview` asks what the KB is still missing and turns each answer into `proposed` nodes, without a model:
+
+- the product's purpose, who uses it (roles), what the business must be able to do (capabilities);
+- for each capability without features: what users can do; for each feature: who can do it, how we know it works (acceptance criteria, `Given … when … then …` is understood), and its rules or limits;
+- performance and security targets (NFRs), other systems (integrations), and words that need a definition.
+
+Questions follow the gaps, wherever the nodes came from: a feature found by intake or in the code that has no acceptance criteria gets that question too. Answer a list one item per line (`Title: description` adds a description); `skip` comes back later, `quit` stops, and `kbx interview` picks up where you left off (`--list` shows what is open). The answers are kept as a readable transcript in `kb/_assets/interview/answers.md`; every run rebuilds the nodes from it, so editing an answer there (or answering again) updates the KB. Nodes that intake or a person created are only linked, never rewritten. Answers can also be piped in for scripted setups.
 
 ## Features from code
 
