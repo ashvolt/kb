@@ -3,11 +3,12 @@ import path from "node:path";
 import type { Command } from "commander";
 import pc from "picocolors";
 import { KbStore, type KbNode } from "@kbx/spec";
-import { applyPlan, buildContextPack, describeChange, diffKb, planChanges, specChanges } from "@kbx/planner";
+import { applyPlan, describeChange, diffKb, planChanges, specChanges } from "@kbx/planner";
 import {
   Git,
   acceptCr,
   approveCr,
+  contextPack,
   createHost,
   crChanges,
   kbPathInRepo,
@@ -187,14 +188,14 @@ export function registerFlowCommands(program: Command) {
     .command("pack <id>")
     .description("print (or write) the context pack for a work item")
     .option("-o, --out <file>", "write to a file")
-    .action(async (id: string, o: { out?: string }) => {
-      const { cfg } = await context();
-      const { nodes } = await new KbStore(cfg.kbAbs).loadAll();
-      const pack = await buildContextPack({ nodes, id, repo: cfg.repoAbs });
+    .option("--base <rev>", "show what changed since this revision (default: the revision its CR was approved against)")
+    .action(async (id: string, o: { out?: string; base?: string }) => {
+      const { f } = await context();
+      const pack = await contextPack(f, id, { base: o.base });
       if (!o.out) return void process.stdout.write(pack.markdown);
       await mkdir(path.dirname(path.resolve(o.out)), { recursive: true });
       await writeFile(o.out, pack.markdown, "utf8");
-      ok(`wrote ${o.out}`);
+      ok(`wrote ${o.out}${pack.baseRev ? pc.dim(` (changes since ${pack.baseRev.slice(0, 10)})`) : ""}`);
     });
 
   program

@@ -9,7 +9,7 @@ import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, appendAutoBlock, reconcile } from "@kbx/spec";
-import { Git, PlainGitHost, acceptCr, approveCr, kbPathInRepo, listCrs, loadKbAt, openCr, startWork, submitCr, submitWork, syncWork } from "../dist/index.js";
+import { Git, PlainGitHost, acceptCr, approveCr, contextPack, kbPathInRepo, listCrs, loadKbAt, openCr, startWork, submitCr, submitWork, syncWork } from "../dist/index.js";
 
 const sh = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" });
 
@@ -109,6 +109,13 @@ test("CR lifecycle with plain git", async () => {
     assert.match(pack, /Spec to satisfy/);
     assert.match(pack, /`REQ-export-csv`: Export orders as CSV/);
     assert.match(pack, /\*\*What changed:\*\* new in this change/);
+    // `kbx work pack` uses the same base as start (the CR's baseRev), or an explicit one
+    const again = await contextPack(f, story.fm.id);
+    assert.equal(again.baseRev, approvedCr.fm.attrs.baseRev);
+    assert.match(again.markdown, /\*\*What changed:\*\* new in this change/);
+    const sinceMain = await contextPack(f, story.fm.id, { base: "main" });
+    assert.doesNotMatch(sinceMain.markdown, /What changed/, "nothing changed since main (the CR is merged)");
+    await assert.rejects(contextPack(f, story.fm.id, { base: "no-such-rev" }));
     assert.equal((await get(store, story.fm.id)).fm.attrs.state, "in-progress");
     assert.equal((await get(store, story.fm.id)).fm.attrs.assignee, "Pat");
     assert.equal((await get(store, "EPIC-export-orders-as-csv")).fm.attrs.state, "in-progress");

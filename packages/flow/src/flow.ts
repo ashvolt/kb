@@ -13,7 +13,7 @@ import {
   type ReconcileReport,
   type WorkItemState,
 } from "@kbx/spec";
-import { TASK_TYPES, applyPlan, buildContextPack, describeChange, diffKb, planChanges, specChanges, type NodeChange, type Plan } from "@kbx/planner";
+import { TASK_TYPES, applyPlan, buildContextPack, describeChange, diffKb, planChanges, specChanges, type ContextPack, type NodeChange, type Plan } from "@kbx/planner";
 import type { Git } from "./git.js";
 import type { GitHost, PullRequest } from "./hosts.js";
 import { loadKbAt } from "./snapshot.js";
@@ -386,6 +386,29 @@ function ancestors(n: KbNode, byId: Map<string, KbNode>): KbNode[] {
   return out;
 }
 
+/**
+ * The context pack for a work item, with "what changed" against the KB before the change:
+ * `o.base` when given, else the revision its CR was approved against (`baseRev`).
+ * Without either (no CR, not approved yet) the pack has no "what changed" lines.
+ */
+export async function contextPack(f: FlowOptions, id: string, o: { base?: string } = {}): Promise<ContextPack & { baseRev?: string }> {
+  const { nodes, byId } = await load(f);
+  const item = byId.get(id);
+  if (!item) throw new Error(`no node ${id}`);
+  const cr = ancestors(item, byId).find((n) => n.fm.type === "CR");
+  const baseRev = o.base ?? (cr && attr(cr, "baseRev"));
+  let base: KbNode[] | undefined;
+  if (baseRev) {
+    try {
+      base = (await loadKbAt(f.git, baseRev, f.kbRel)).nodes;
+    } catch (e) {
+      // an explicit base must exist; a recorded one may have been garbage-collected after a squash merge
+      if (o.base) throw e;
+    }
+  }
+  return { ...(await buildContextPack({ nodes, id, repo: f.repo, base })), baseRev: base ? baseRev : undefined };
+}
+
 export interface StartResult {
   branch: string;
   pack: string;
@@ -416,10 +439,7 @@ export async function startWork(f: FlowOptions, id: string, o: { branch?: boolea
     if (n === item ? st !== "in-progress" : st === "backlog" || st === "todo" || !st) await save(f, n, { attrs: { state: "in-progress", ...(n === item && f.user && !attr(n, "assignee") ? { assignee: f.user } : {}) } });
   }
 
-  const cr = ancestors(item, byId).find((n) => n.fm.type === "CR");
-  const baseRev = cr && attr(cr, "baseRev");
-  const base = baseRev ? (await loadKbAt(f.git, baseRev, f.kbRel).catch(() => ({ nodes: undefined }))).nodes : undefined;
-  const pack = await buildContextPack({ nodes: (await f.store.loadAll()).nodes, id, repo: f.repo, base });
+  const pack = await contextPack(f, id);
   const file = path.join(f.workDir, "packs", `${id}.md`);
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, pack.markdown, "utf8");
