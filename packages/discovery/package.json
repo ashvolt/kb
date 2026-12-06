@@ -19,21 +19,11 @@
     "node": ">=22.12"
   },
   "dependencies": {
-    "@kbx/spec": "workspace:*",
     "@kbx/llm": "workspace:*",
+    "@kbx/spec": "workspace:*",
     "fast-glob": "^3.3.3",
+    "playwright-core": "^1.65.2",
     "tree-sitter-wasms": "0.1.13",
     "web-tree-sitter": "0.22.6"
-  },
-  "peerDependencies": {
-    "playwright-core": ">=1.40"
-  },
-  "peerDependenciesMeta": {
-    "playwright-core": {
-      "optional": true
-    }
-  },
-  "devDependencies": {
-    "playwright-core": "^1.57.0"
   }
 }

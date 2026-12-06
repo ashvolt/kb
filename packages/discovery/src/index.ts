@@ -1,7 +1,7 @@
 export * from "./plugin.js";
 export * from "./run.js";
 export { staticPlugin } from "./static/plugin.js";
-export { runtimePlugin, runtimeCrawlerAvailable, RUNTIME_PLUGIN_ID, type RuntimeOptions } from "./runtime/plugin.js";
+export { runtimePlugin, runtimeCrawlerAvailable, runtimeBrowser, RUNTIME_PLUGIN_ID, type RuntimeOptions } from "./runtime/plugin.js";
 export * from "./runtime/routes.js";
 export { scanRepo, type ScanOptions } from "./static/scan.js";
 export type { Fact, ScanResult, Loc } from "./static/facts.js";

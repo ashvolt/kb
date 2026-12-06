@@ -471,7 +471,9 @@ const escapeMd = (s: string) => s.replace(/[|*_`[\]<>]/g, (c) => `\\${c}`);
 
 type Playwright = typeof import("playwright-core");
 
-const NEEDS_PLAYWRIGHT = `${RUNTIME_PLUGIN_ID} needs Playwright: npm i -D playwright-core in the app, or npm i -g playwright-core next to a global kbx (it uses an installed Edge/Chrome; or playwright + npx playwright install chromium)`;
+const BROWSERS = ["chromium", "msedge", "chrome"];
+
+const NEEDS_PLAYWRIGHT = `${RUNTIME_PLUGIN_ID}: playwright-core could not be loaded; it ships with kbx, so reinstall kbx (or npm i playwright-core in the app)`;
 
 /**
  * Playwright is optional, so it may be installed next to kbx, in the app being crawled, or in the
@@ -502,7 +504,7 @@ async function loadPlaywright(dirs: string[] = []): Promise<Playwright | undefin
 async function launch(o: RuntimeOptions, log: (m: string) => void, repo: string): Promise<Browser> {
   const pw = await loadPlaywright([repo]);
   if (!pw) throw new Error(NEEDS_PLAYWRIGHT);
-  const order = o.browser ? [o.browser] : ["chromium", "msedge", "chrome"];
+  const order = o.browser ? [o.browser] : BROWSERS;
   const errors: string[] = [];
   for (const b of order) {
     try {
@@ -568,7 +570,27 @@ async function writeRawObservations(workDir: string, obs: unknown) {
   await writeFile(path.join(workDir, "crawl.json"), JSON.stringify(obs, null, 2));
 }
 
-/** True when playwright-core can be loaded (the runtime plugin's only extra requirement). */
+/** True when playwright-core can be loaded (it ships with kbx; a browser is needed as well, see runtimeBrowser). */
 export async function runtimeCrawlerAvailable(repo?: string): Promise<boolean> {
   return !!(await loadPlaywright(repo ? [repo] : []));
+}
+
+/**
+ * Which browser the crawler can start ("chromium", "msedge", "chrome"), or the reasons none could:
+ * it is started headless and closed again.
+ */
+export async function runtimeBrowser(o: { repo?: string; browser?: string } = {}): Promise<{ browser?: string; errors: string[] }> {
+  const pw = await loadPlaywright(o.repo ? [o.repo] : []);
+  if (!pw) return { errors: [NEEDS_PLAYWRIGHT] };
+  const errors: string[] = [];
+  for (const b of o.browser ? [o.browser] : BROWSERS) {
+    try {
+      const browser = await pw.chromium.launch({ headless: true, channel: b === "chromium" ? undefined : b });
+      await browser.close();
+      return { browser: b, errors };
+    } catch (e) {
+      errors.push(`${b}: ${(e as Error).message.split("\n")[0]}`);
+    }
+  }
+  return { errors };
 }

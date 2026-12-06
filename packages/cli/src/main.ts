@@ -5,7 +5,7 @@ import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import pc from "picocolors";
 import { KbIndex, KbStore, SPEC_VERSION, checkKb, checkSpecCompat, readManifest, writeManifest, type Manifest, type ReconcileReport } from "@kbx/spec";
-import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeCrawlerAvailable, extractText, kindOf, loadPlugin, runDiscovery } from "@kbx/discovery";
+import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery } from "@kbx/discovery";
 import { generateDocs, listTemplates } from "@kbx/docs";
 import { LLM_TASKS, LlmRouter } from "@kbx/llm";
 import { verifyKb } from "@kbx/verify";
@@ -420,10 +420,14 @@ program
     const m = await readManifest(cfg.kbAbs);
     console.log(`  kb:   ${cfg.kbAbs} ${m ? pc.dim(`(spec ${m.spec}, view ${m.view}, product ${m.product})`) : pc.dim("(no kb.yaml yet: the first kbx discover, intake or interview creates it)")}`);
     console.log(`  discovery plugins: ${cfg.discovery.plugins.join(", ")}`);
-    if (await runtimeCrawlerAvailable(cfg.repoAbs)) {
-      console.log(`  runtime crawler: ${pc.green("playwright-core available")} ${pc.dim("(uses an installed Edge/Chrome, or npx playwright install chromium)")}`);
-    } else {
-      console.log(`  runtime crawler: ${pc.dim("playwright-core not found (npm i -D playwright-core in the app, or npm i -g playwright-core next to a global kbx) — needed for the runtime plugin only")}`);
+    // the crawl is half of brownfield discovery: check it can really start a browser
+    const runtimeOpts = (cfg.discovery.options.runtime ?? cfg.discovery.options["discovery.runtime"] ?? {}) as { browser?: string };
+    const br = await runtimeBrowser({ repo: cfg.repoAbs, browser: runtimeOpts.browser });
+    const crawls = cfg.discovery.plugins.includes("runtime");
+    if (br.browser) console.log(`  runtime crawler: ${pc.green(`ready (${br.browser})`)}${crawls ? "" : pc.dim(" — add \"runtime\" to discovery.plugins to crawl the running app")}`);
+    else {
+      console.log(`  runtime crawler: ${(crawls ? pc.red : pc.dim)("no browser could be started")} ${pc.dim("— install Edge or Chrome, or run: npx playwright install chromium")}`);
+      for (const e of br.errors) console.log(pc.dim(`    ${e.slice(0, 160)}`));
     }
     console.log(`  localOnly: ${cfg.llm.localOnly ? pc.green("true (code never leaves this machine)") : pc.yellow("false (cloud providers allowed)")}`);
     const router = new LlmRouter(cfg.llm);

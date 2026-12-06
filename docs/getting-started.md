@@ -15,7 +15,7 @@ Takes about 20 minutes.
 
 - **Node.js 22** and **pnpm**
 - **git**
-- Optional, for the runtime crawl: **Edge or Chrome**, and `npm i -g playwright-core` if you install kbx globally (a checkout already has it). `kbx doctor` tells you whether it can find them. Without them the crawl is skipped; everything else works, and step 5 flags fewer pages.
+- **Edge or Chrome**, for the runtime crawl (kbx drives the browser you have; `kbx doctor` checks it can start one). No browser? `npx playwright install chromium`, or skip the crawl: everything else works, and step 5 flags fewer pages.
 
 ## 1. Install kbx
 
@@ -66,7 +66,7 @@ kbx doctor
 ✓ config: ~/shop/kbx.config.json
   kb:   ~/shop/kb (no kb.yaml yet: the first kbx discover, intake or interview creates it)
   discovery plugins: static, runtime
-  runtime crawler: playwright-core available (uses an installed Edge/Chrome, …)
+  runtime crawler: ready (msedge)
   localOnly: true (code never leaves this machine)
   summarize  local (local) unreachable
   …
@@ -404,7 +404,7 @@ Then adjust `kbx.config.json`:
 |---|---|
 | `git ignores the KB folder (kb)` | Remove `kb/` from `.gitignore`: the KB is meant to be committed. |
 | `"local" … is not running` | Start the local model (above), or ignore it: only the model steps wait for it. |
-| `runtime crawler: playwright-core not found` | `npm i -D playwright-core` in your app (or `npm i -g playwright-core` next to a global kbx), with Edge or Chrome installed; or drop `"runtime"` from `discovery.plugins`. |
+| `runtime crawler: no browser could be started` | Install Edge or Chrome, or run `npx playwright install chromium`; set `discovery.options.runtime.browser` to pick one. Or drop `"runtime"` from `discovery.plugins`. |
 | `no CR for branch main` | Pass the CR id (`kbx cr approve CR-…`), or switch to the CR's branch. |
 | `the spec changed since CR-… was submitted` | Run `kbx cr submit` again so reviewers see the final version. |
 | A page stays in `needs-review` | `kbx show <id>` and the page's **Verification** section say why; fix the page or the code, or `kbx review verify <id>` if it is right. |

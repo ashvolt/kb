@@ -110,7 +110,7 @@ Add `"./my-plugin.js"` to `discovery.plugins` in `kbx.config.json`. The runner r
 
 ## Runtime discovery (crawler)
 
-`kbx discover --plugin runtime` opens the running app in a real browser (playwright-core with an installed Edge/Chrome, or `npx playwright install chromium`) and records, per page: the route, a screenshot, the API calls made while loading, links, forms with their fields, and the actions offered. Results merge into the nodes static discovery made (same ids) and add what static analysis cannot see: runtime-built URLs, `window.open` downloads, menu-driven pages, endpoints outside the scanned code.
+`kbx discover --plugin runtime` opens the running app in a real browser (playwright-core ships with kbx and drives an installed Edge/Chrome, or `npx playwright install chromium`; `kbx doctor` checks it can start one) and records, per page: the route, a screenshot, the API calls made while loading, links, forms with their fields, and the actions offered. Results merge into the nodes static discovery made (same ids) and add what static analysis cannot see: runtime-built URLs, `window.open` downloads, menu-driven pages, endpoints outside the scanned code.
 
 It is **read-only by design**: it follows links, never submits forms, blocks every POST/PUT/PATCH/DELETE (recorded, not sent) unless `allowMutations` is set, and never clicks logout-like buttons. With `explore: true` it clicks each other button once on a fresh page to learn which endpoint each UI action calls.
 
