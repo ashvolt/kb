@@ -17,6 +17,10 @@ export class AnthropicProvider implements LlmProvider {
     private readonly opts: { model: string; effort: Effort },
   ) {}
 
+  get model() {
+    return this.opts.model;
+  }
+
   private get api() {
     return (this.client ??= new Anthropic());
   }

@@ -12,6 +12,8 @@ export function createProvider(name: string, cfg: ProviderConfig): LlmProvider {
         apiKey: cfg.apiKeyEnv ? process.env[cfg.apiKeyEnv] : undefined,
         contextLength: cfg.contextLength,
         timeoutMs: cfg.timeoutMs,
+        think: cfg.think,
+        temperature: cfg.temperature,
       });
     case "anthropic":
       return new AnthropicProvider(name, { model: cfg.model, effort: cfg.effort });

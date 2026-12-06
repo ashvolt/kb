@@ -6,11 +6,18 @@ export interface LlmRequest {
 
 export interface LlmProvider {
   readonly name: string;
+  /** The model behind the provider; part of every cache key, so switching models never reuses old answers. */
+  readonly model?: string;
   /** True when data never leaves this machine (loopback endpoint). */
   readonly isLocal: boolean;
   complete(req: LlmRequest): Promise<string>;
   /** Cheap reachability check so pipelines can skip LLM steps gracefully. */
   ping(): Promise<boolean>;
+}
+
+/** Identity for caches: provider name plus model. */
+export function cacheId(llm: Pick<LlmProvider, "name" | "model">): string {
+  return llm.model ? `${llm.name}:${llm.model}` : llm.name;
 }
 
 export class LlmError extends Error {

@@ -16,9 +16,13 @@ export class OpenAICompatibleProvider implements LlmProvider {
 
   constructor(
     readonly name: string,
-    private readonly opts: { baseUrl: string; model: string; apiKey?: string; timeoutMs?: number; contextLength?: number },
+    private readonly opts: { baseUrl: string; model: string; apiKey?: string; timeoutMs?: number; contextLength?: number; think?: boolean; temperature?: number },
   ) {
     this.isLocal = isLoopback(opts.baseUrl);
+  }
+
+  get model() {
+    return this.opts.model;
   }
 
   private url(p: string) {
@@ -63,24 +67,45 @@ export class OpenAICompatibleProvider implements LlmProvider {
       { role: "user", content: req.prompt },
     ];
     const maxTokens = req.maxTokens ?? 4096;
+    const temperature = this.opts.temperature ?? 0;
     const ollama = await this.isOllama();
     const [url, body] = ollama
       ? [
           `${this.root()}/api/chat`,
-          { model: this.opts.model, messages, stream: true, options: { num_ctx: this.opts.contextLength ?? DEFAULT_OLLAMA_CONTEXT, num_predict: maxTokens } },
+          { model: this.opts.model, messages, stream: true, ...(this.opts.think === undefined ? {} : { think: this.opts.think }), options: { num_ctx: this.opts.contextLength ?? DEFAULT_OLLAMA_CONTEXT, num_predict: maxTokens, temperature, seed: 0 } },
         ]
-      : [this.url("/chat/completions"), { model: this.opts.model, messages, max_tokens: maxTokens, stream: true }];
+      : [this.url("/chat/completions"), { model: this.opts.model, messages, max_tokens: maxTokens, temperature, seed: 0, stream: true }];
+    const stop = new AbortController();
     let res: Response;
     try {
-      res = await fetch(url, { method: "POST", headers: this.headers(), body: JSON.stringify(body), signal: AbortSignal.timeout(this.timeout) });
+      res = await fetch(url, { method: "POST", headers: this.headers(), body: JSON.stringify(body), signal: AbortSignal.any([AbortSignal.timeout(this.timeout), stop.signal]) });
     } catch (e) {
       throw new LlmError(`request failed: ${(e as Error).message}`, this.name);
     }
     if (!res.ok) throw new LlmError(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`, this.name);
-    let raw: string;
+    // read as it streams, so a model stuck in a loop is stopped early instead of running to the token limit
+    let raw = "";
+    let lines = 0;
     try {
-      raw = await res.text();
+      const reader = res.body!.getReader();
+      const dec = new TextDecoder();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        raw += dec.decode(value, { stream: true });
+        const n = raw.length >> 11; // check about every 2 KB
+        if (n > lines) {
+          lines = n;
+          const sofar = streamedText(raw.slice(0, raw.lastIndexOf("\n") + 1)) ?? "";
+          if (isLooping(sofar)) {
+            stop.abort();
+            throw new LlmError(`the model started repeating itself after ${sofar.length} characters; answer discarded`, this.name);
+          }
+        }
+      }
+      raw += dec.decode();
     } catch (e) {
+      if (e instanceof LlmError) throw e;
       throw new LlmError(`request failed: ${(e as Error).message}`, this.name);
     }
     const text = streamedText(raw);
@@ -88,6 +113,20 @@ export class OpenAICompatibleProvider implements LlmProvider {
     // Some local reasoning models inline their chain of thought; strip it.
     return text.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
   }
+}
+
+/**
+ * A degenerate answer: the same stretch of text over and over (small models do this, until the token limit).
+ * True when the last 80 characters occur at least 5 times in the last 2,400.
+ */
+export function isLooping(text: string): boolean {
+  if (text.length < 1200) return false;
+  const tail = text.slice(-80);
+  if (!tail.trim()) return false;
+  const win = text.slice(-2400);
+  let count = 0;
+  for (let i = win.indexOf(tail); i >= 0; i = win.indexOf(tail, i + 1)) if (++count >= 5) return true;
+  return false;
 }
 
 type Chunk = { choices?: { message?: { content?: string }; delta?: { content?: string } }[]; message?: { content?: string } };

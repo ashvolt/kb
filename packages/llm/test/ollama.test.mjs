@@ -38,7 +38,7 @@ test("Ollama is spoken to natively with a real context window; other servers get
     const pa = new OpenAICompatibleProvider("a", { baseUrl: `http://127.0.0.1:${a.address().port}/v1`, model: "m" });
     assert.equal(await pa.complete({ system: "s", prompt: "p", maxTokens: 100 }), "native");
     const chat = seen.find((x) => x.url === "/api/chat");
-    assert.deepEqual(chat.body.options, { num_ctx: DEFAULT_OLLAMA_CONTEXT, num_predict: 100 });
+    assert.deepEqual(chat.body.options, { num_ctx: DEFAULT_OLLAMA_CONTEXT, num_predict: 100, temperature: 0, seed: 0 }, "deterministic by default");
     const pc = new OpenAICompatibleProvider("c", { baseUrl: `http://127.0.0.1:${a.address().port}/v1`, model: "m", contextLength: 32768 });
     await pc.complete({ prompt: "p" });
     assert.equal(seen.filter((x) => x.url === "/api/chat").at(-1).body.options.num_ctx, 32768);
@@ -58,4 +58,36 @@ test("streamed replies: Ollama NDJSON, OpenAI SSE, or a plain JSON body", async 
   assert.equal(streamedText(sse), "Hi there");
   assert.equal(streamedText(JSON.stringify({ choices: [{ message: { content: "whole" } }] }, null, 2)), "whole");
   assert.equal(streamedText("not json"), undefined);
+});
+
+test("cache identity includes the model: switching models never reuses old answers", async () => {
+  const { cacheId, OpenAICompatibleProvider } = await import("../dist/index.js");
+  const a = new OpenAICompatibleProvider("local", { baseUrl: "http://localhost:11434/v1", model: "qwen2.5:7b" });
+  const b = new OpenAICompatibleProvider("local", { baseUrl: "http://localhost:11434/v1", model: "qwen3:4b" });
+  assert.notEqual(cacheId(a), cacheId(b));
+  assert.equal(cacheId({ name: "fake" }), "fake");
+});
+
+test("privacy: while localOnly is true a cloud provider is refused for every task", async () => {
+  const { LlmRouter } = await import("../dist/index.js");
+  const cfg = {
+    providers: { local: { kind: "openai-compatible", baseUrl: "http://127.0.0.1:11434/v1", model: "m" }, cloud: { kind: "anthropic", model: "claude-opus-5-5", effort: "high" }, remote: { kind: "openai-compatible", baseUrl: "https://llm.example.com/v1", model: "m" } },
+    routes: { summarize: "local", generate: "cloud", critique: "remote" },
+    localOnly: true,
+  };
+  const r = new LlmRouter(cfg);
+  assert.equal(r.for("summarize").isLocal, true);
+  assert.throws(() => r.for("generate"), /localOnly/);
+  assert.throws(() => r.for("critique"), /localOnly/);
+  assert.equal(r.for("code"), undefined, "unrouted task: step skipped");
+  assert.doesNotThrow(() => new LlmRouter({ ...cfg, localOnly: false }).for("generate"));
+});
+
+test("loop detection: a model repeating itself is stopped; normal long answers are not", async () => {
+  const { isLooping } = await import("../dist/index.js");
+  const loop = '{"items":[' + '{"type":"Feature","title":"Place an order","quote":"Customers must be able to place an order online."},'.repeat(30);
+  assert.equal(isLooping(loop), true);
+  const varied = Array.from({ length: 40 }, (_, i) => `{"type":"Requirement","title":"Requirement number ${i} about topic ${i * 7}","quote":"Sentence ${i} of the source."}`).join(",");
+  assert.equal(isLooping(varied), false);
+  assert.equal(isLooping("short"), false);
 });

@@ -11,6 +11,10 @@ export const ProviderSchema = z.discriminatedUnion("kind", [
     contextLength: z.number().int().positive().optional(),
     /** Per request. Local models on a CPU can take minutes for long prompts. */
     timeoutMs: z.number().int().positive().optional(),
+    /** Thinking models (qwen3, deepseek-r1) on Ollama: false skips the hidden reasoning, much faster on a CPU. */
+    think: z.boolean().optional(),
+    /** Sampling temperature. Default 0: the same input gives the same answer, so reruns do not change the KB. */
+    temperature: z.number().min(0).max(2).optional(),
   }),
   z.object({
     kind: z.literal("anthropic"),
