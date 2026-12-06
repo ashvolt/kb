@@ -2,11 +2,11 @@
 // Run: pnpm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore } from "@kbx/spec";
-import { createTracker, mdToHtml, mdToJira, readSyncFile, selectItems, syncTracker } from "../dist/index.js";
+import { buildPages, createConfluence, createTracker, mdToHtml, mdToJira, publishConfluence, readPublishFile, readSyncFile, selectItems, syncTracker } from "../dist/index.js";
 
 test("markdown → Jira wiki and HTML", () => {
   const md = [
@@ -332,4 +332,116 @@ test("GitHub Issues: labels carry open states, close reasons carry done/cancelle
   assert.equal(t.fromNative("Story", "open:"), "todo", "reopened without a state label");
   assert.equal(await t.setState(ref, item(), "open:todo"), "open:todo");
   assert.equal(calls.at(-1).body.state_reason, "reopened");
+});
+
+/** In-memory Confluence: content API with versions, titles unique per space, labels. */
+function fakeConfluence() {
+  const pages = new Map();
+  const calls = [];
+  let next = 100;
+  const f = async (url, init = {}) => {
+    const u = new URL(url);
+    const method = init.method ?? "GET";
+    calls.push(`${method} ${u.pathname}${u.search}`);
+    const json = (v, status = 200) => new Response(JSON.stringify(v), { status });
+    const view = (p) => ({ ...p, _links: { webui: `/spaces/KB/pages/${p.id}` }, metadata: { labels: { results: p.labels.map((name) => ({ name })) } } });
+    const m = u.pathname.match(/^\/wiki\/rest\/api\/content(?:\/(\d+))?$/);
+    if (!m) return new Response("no route", { status: 404 });
+    if (method === "GET" && m[1]) return pages.has(m[1]) ? json(view(pages.get(m[1]))) : new Response("gone", { status: 404 });
+    if (method === "GET") return json({ results: [...pages.values()].filter((p) => p.title === u.searchParams.get("title")).map(view) });
+    const b = JSON.parse(init.body);
+    if (method === "POST") {
+      if ([...pages.values()].some((p) => p.title === b.title)) return new Response("A page with this title already exists", { status: 400 });
+      const p = { id: String(next++), title: b.title, parent: b.ancestors?.[0]?.id, body: b.body.storage.value, version: { number: 1 }, labels: b.metadata.labels.map((l) => l.name) };
+      pages.set(p.id, p);
+      return json(view(p));
+    }
+    const p = pages.get(m[1]);
+    if (b.version.number !== p.version.number + 1) return new Response("version conflict", { status: 409 });
+    Object.assign(p, { title: b.title, parent: b.ancestors?.[0]?.id, body: b.body.storage.value, version: { number: b.version.number } });
+    return json(view(p));
+  };
+  return { f, pages, calls, byTitle: (t) => [...pages.values()].find((p) => p.title === t) };
+}
+
+test("Confluence: page tree, page links, conflicts on Confluence edits, orphans", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-confluence-"));
+  try {
+    const store = new KbStore(root);
+    const fm = (id, type, title, extra = {}) => ({ id, type, title, status: "verified", confidence: 1, origin: "human", tags: [], attrs: {}, edges: {}, evidence: { code: [], runtime: [], sources: [] }, ...extra });
+    await store.write({ fm: fm("REQ-export", "Requirement", "Export orders"), body: "# Export orders\n\n## Summary\nManagers export orders. Uses [Order](../data/entities/ENT-order.md) and ![flow](../_assets/x.svg).\n\n## Empty\n\n## Flow\n```mermaid\nflowchart LR\n  a --> b\n```\n" });
+    await store.write({ fm: fm("ENT-order", "Entity", "Order"), body: "# Order\n\n## Summary\n<!-- kbx:auto:summary -->\nAn order.<br>Placed by a customer.\n<!-- /kbx:auto:summary -->\n" });
+    await store.write({ fm: fm("STORY-x", "Story", "Some story"), body: "# Some story\n" });
+    await mkdir(store.abs("_docs"), { recursive: true });
+    await writeFile(store.abs("_docs/hld.md"), "<!-- generated -->\n# High-Level Design: Shop\n\nSee [Export orders](../requirements/REQ-export.md).\n");
+    const config = { baseUrl: "https://acme.atlassian.net/wiki", space: "KB", parentId: "1" };
+
+    // pages: tree order, work items left to trackers, page links by title
+    const pages = buildPages({ nodes: (await store.loadAll()).nodes, docs: [{ name: "hld", path: "_docs/hld.md", markdown: await readFile(store.abs("_docs/hld.md"), "utf8") }], product: "shop", config });
+    assert.deepEqual(pages.map((p) => [p.key, p.parent ?? "-"]), [["root", "-"], ["dir:_docs", "root"], ["doc:hld", "dir:_docs"], ["dir:data", "root"], ["ENT-order", "dir:data"], ["dir:requirements", "root"], ["REQ-export", "dir:requirements"]]);
+    const req = pages.find((p) => p.key === "REQ-export").storage;
+    assert.match(req, /<ac:link><ri:page ri:content-title="Order" \/><ac:link-body>Order<\/ac:link-body><\/ac:link>/);
+    assert.match(req, /<ac:structured-macro ac:name="code"><ac:parameter ac:name="title">Diagram \(Mermaid\)<\/ac:parameter><ac:plain-text-body><!\[CDATA\[flowchart LR\n  a --> b\]\]>/);
+    assert.match(req, /<em>flow \(image in the KB: _assets\/x\.svg\)<\/em>/);
+    assert.doesNotMatch(req, /Empty|kbx:auto|<br>/);
+    assert.match(pages.find((p) => p.key === "ENT-order").storage, /An order\.<br\/>Placed by a customer\./);
+    assert.match(pages.find((p) => p.key === "doc:hld").storage, /ri:content-title="Export orders"/);
+    assert.equal(pages.find((p) => p.key === "doc:hld").title, "High-Level Design: Shop");
+
+    // dry run: no client, no network, nothing written
+    const dry = await publishConfluence({ store, config, product: "shop", dryRun: true });
+    assert.equal(dry.changes.filter((c) => c.action === "create").length, 7);
+    assert.equal(await readPublishFile(store), undefined);
+
+    // publish
+    const cf = fakeConfluence();
+    const client = createConfluence({ config, env: { CONFLUENCE_API_TOKEN: "t", CONFLUENCE_EMAIL: "me@acme.test" }, fetch: cf.f });
+    const r1 = await publishConfluence({ store, client, config, product: "shop", now: () => "2026-12-06" });
+    assert.deepEqual(r1.changes.map((c) => c.action), Array(7).fill("create"));
+    assert.equal(cf.byTitle("shop knowledge base").parent, "1");
+    assert.equal(cf.byTitle("Order").parent, cf.byTitle("shop · Data").id);
+    assert.deepEqual(cf.byTitle("Order").labels, ["kbx"]);
+    const file = await readPublishFile(store);
+    assert.equal(file.pages["ENT-order"].url, `https://acme.atlassian.net/wiki/spaces/KB/pages/${cf.byTitle("Order").id}`);
+
+    // nothing changed: no requests at all
+    cf.calls.length = 0;
+    const r2 = await publishConfluence({ store, client, config, product: "shop" });
+    assert.deepEqual([r2.changes.length, r2.unchanged, cf.calls.length], [0, 7, 0]);
+
+    // KB edit → update; someone edited the Order page in Confluence → conflict until --force
+    const ent = (await store.loadAll()).nodes.find((n) => n.fm.id === "ENT-order");
+    await store.write({ ...ent, body: ent.body.replace("An order.", "A customer order.") });
+    const reqN = (await store.loadAll()).nodes.find((n) => n.fm.id === "REQ-export");
+    await store.write({ ...reqN, body: reqN.body.replace("Managers export orders.", "Managers export orders as CSV.") });
+    cf.byTitle("Order").version.number = 5;
+    const r3 = await publishConfluence({ store, client, config, product: "shop" });
+    assert.deepEqual(r3.changes.map((c) => [c.key, c.action]), [["ENT-order", "conflict"], ["REQ-export", "update"]]);
+    assert.match(cf.byTitle("Export orders").body, /as CSV/);
+    assert.doesNotMatch(cf.byTitle("Order").body, /customer order/);
+    const r4 = await publishConfluence({ store, client, config, product: "shop", force: true });
+    assert.equal(r4.changes.find((c) => c.key === "ENT-order").action, "update");
+    assert.match(cf.byTitle("Order").body, /customer order/);
+    assert.equal((await readPublishFile(store)).pages["ENT-order"].version, 6);
+
+    // a page kbx did not create already has a new node's title; a removed node is reported, not deleted
+    cf.pages.set("9", { id: "9", title: "Invoice", body: "theirs", version: { number: 3 }, labels: [] });
+    await store.write({ fm: fm("ENT-invoice", "Entity", "Invoice"), body: "# Invoice\n" });
+    await store.remove(reqN.path);
+    const r5 = await publishConfluence({ store, client, config, product: "shop" });
+    const by = Object.fromEntries(r5.changes.map((c) => [c.key, c.action]));
+    assert.equal(by["ENT-invoice"], "conflict");
+    assert.equal(by["REQ-export"], "orphan");
+    assert.equal(cf.pages.get("9").body, "theirs");
+    assert.ok(cf.byTitle("Export orders"), "orphans are left in Confluence");
+
+    // credentials: required; Data Center PAT is a bearer token
+    assert.throws(() => createConfluence({ config, env: {} }), /CONFLUENCE_API_TOKEN/);
+    let auth;
+    const dc = createConfluence({ config: { ...config, baseUrl: "https://wiki.acme.test" }, env: { CONFLUENCE_API_TOKEN: "pat" }, fetch: async (_u, i) => ((auth = i.headers.Authorization), new Response("{}", { status: 404 })) });
+    assert.equal(await dc.get("1"), undefined);
+    assert.equal(auth, "Bearer pat");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

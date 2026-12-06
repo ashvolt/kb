@@ -81,6 +81,20 @@ export const ConfigSchema = z.object({
       kbUrl: z.string().optional(),
       /** How much of each page to send: full page, its summary, or the title only. */
       body: z.enum(["full", "summary", "title"]).default("full"),
+      /** Publish the KB's pages and composed documents to Confluence (`kbx export confluence`). Opt-in. */
+      confluence: z
+        .object({
+          baseUrl: z.string(),
+          space: z.string(),
+          parentId: z.string().optional(),
+          rootTitle: z.string().optional(),
+          docs: z.boolean().optional(),
+          work: z.boolean().optional(),
+          types: z.array(z.string()).optional(),
+          tokenEnv: z.string().optional(),
+          userEnv: z.string().optional(),
+        })
+        .optional(),
     })
     .default({ trackers: {}, body: "full" }),
 });

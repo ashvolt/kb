@@ -39,7 +39,7 @@ Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/k
 | [`@kbx/studio`](packages/studio) | Local editor: WYSIWYG pages, live composed docs with Mermaid, Excalidraw whiteboards, graph, Kanban board, review queue, change requests (diff, approve, planned work) | ✅ |
 | [`@kbx/planner`](packages/planner) | KB diff → epic, stories and tasks (through the graph, with acceptance criteria); context packs for builders | ✅ |
 | [`@kbx/flow`](packages/flow) | Spec-first workflow: change requests, approvals, work branches, pull requests on GitHub, GitLab, Azure DevOps, Bitbucket or plain git | ✅ |
-| [`@kbx/export`](packages/export) | Work items mirrored in Jira, Azure Boards, Linear, GitHub Issues (Confluence pages: later) | ✅ |
+| [`@kbx/export`](packages/export) | Work items mirrored in Jira, Azure Boards, Linear, GitHub Issues; KB pages and documents published to Confluence | ✅ |
 | [`@kbx/agent`](packages/agent) | Build work items from context packs: built-in local loop, or Claude Code / Aider / any CLI agent, supervised by your tests and `kbx verify` | ✅ |
 | [`kbx`](packages/cli) | CLI plus a re-export of every module as an SDK | ✅ |
 
@@ -178,7 +178,7 @@ A change starts in the KB, not in the code. Everyone edits the same pages, and g
 
 While `llm.localOnly` is true, builders that send code off the machine need `--allow-cloud` for each run. People can always take the same work item with `kbx work start`.
 
-## Issue trackers
+## Issue trackers and Confluence
 
 `kbx export sync [tracker] [ids…]` mirrors epics, stories, tasks and bugs in the team's tracker. Nothing is exported until a tracker is configured:
 
@@ -209,6 +209,21 @@ While `llm.localOnly` is true, builders that send code off the machine need `--a
 - The mapping is `kb/_meta/export/<tracker>.json` plus `external.<tracker>` on each page. Commit them so the team shares one mapping.
 - `--dry-run` reads the tracker and writes nothing. `kbx export status` works offline.
 - **Data:** a tracker receives what `export.body` allows: `full` pages, their `summary`, or `title` only. Self-hosted Jira and Azure DevOps Server keep it in-house.
+
+### Confluence
+
+`kbx export confluence` publishes the KB's pages and composed documents (BRD, HLD, LLD, test strategy…) to a Confluence space, one way:
+
+```jsonc
+// kbx.config.json
+"export": { "confluence": { "baseUrl": "https://acme.atlassian.net/wiki", "space": "SHOP", "parentId": "123456" } }
+```
+
+- **Page tree:** *<product> knowledge base* → *<product> · Documents* and one page per KB folder (*Business*, *Requirements*, *API*…) → a page per node. Work items stay in the trackers (`"work": true` adds them); `"types"` limits the node types, `"docs": false` skips the documents.
+- **Links between KB pages become Confluence page links.** Mermaid diagrams appear as code blocks (Confluence has no built-in Mermaid); images and whiteboards are not uploaded, the page names the KB file instead.
+- **Edits belong in the KB.** A page edited in Confluence since the last publish is reported as a conflict and left alone; `--force` replaces it. Pages of nodes removed from the KB are reported, not deleted. Titles are unique per space: a page kbx did not create with the same title is a conflict, never overwritten.
+- Only changed pages are sent. The mapping is `kb/_meta/publish/confluence.json`; commit it. `--dry-run` lists the pages without reading or sending anything (no token needed). The KB's git remote, when there is one, adds "view source" links.
+- **Credentials:** Cloud uses `CONFLUENCE_EMAIL` + `CONFLUENCE_API_TOKEN` (or the `ATLASSIAN_*` names); Data Center uses a personal access token in `CONFLUENCE_API_TOKEN` alone. **Data:** the space receives the full text of every published page; a self-hosted Data Center keeps it in-house.
 
 ## Principles
 

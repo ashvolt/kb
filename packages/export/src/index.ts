@@ -10,6 +10,7 @@ export * from "./markup.js";
 export * from "./render.js";
 export * from "./states.js";
 export * from "./sync.js";
+export * from "./confluence.js";
 export { Http } from "./http.js";
 export { JiraTracker, type JiraConfig } from "./jira.js";
 export { AzureTracker, type AzureConfig, type AzureProcess } from "./azure.js";

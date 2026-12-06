@@ -353,6 +353,8 @@ Work items (Epic, Story, Task, Bug) MAY be mirrored in issue trackers. A mirror 
 
 Title and body are owned by the KB and only ever sent to the tracker. `attrs.state` is merged three ways against `state` / `native`: a change on one side is applied to the other; changes on both sides are a conflict that tools MUST NOT resolve silently. `attrs.assignee` is owned by the tracker while a mirror exists.
 
+Pages MAY also be published to a wiki (Confluence). Publishing is one way; the mapping is `_meta/publish/confluence.json`: `{ version: 1, space, pages: { <key>: { id, title, version, hash, url, publishedAt } } }`, keyed by node id, `doc:<name>` for composed documents, `dir:<folder>` for section pages and `root`. `version` is the wiki page version the last publish wrote; a higher version on the wiki means someone edited the page there, and tools MUST NOT overwrite it silently.
+
 ---
 
 ## 5. Ownership and reconciliation

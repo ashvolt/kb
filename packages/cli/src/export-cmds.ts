@@ -1,9 +1,11 @@
 import type { Command } from "commander";
 import pc from "picocolors";
-import { createTracker, readSyncFile, syncTracker, type BodyMode, type ExportChange, type TrackerConfig } from "@kbx/export";
+import path from "node:path";
+import { KbStore, readManifest } from "@kbx/spec";
+import { createConfluence, createTracker, publishConfluence, readPublishFile, readSyncFile, syncTracker, type BodyMode, type ExportChange, type TrackerConfig } from "@kbx/export";
 import { parseRemote } from "@kbx/flow";
 import { context } from "./flow-cmds.js";
-import type { ResolvedConfig } from "./config.js";
+import { loadConfig, type ResolvedConfig } from "./config.js";
 
 const ok = (m: string) => console.log(`${pc.green("✓")} ${m}`);
 const warn = (m: string) => console.log(`${pc.yellow("⚠")} ${m}`);
@@ -60,7 +62,7 @@ const ICON: Record<ExportChange["action"], string> = {
 };
 
 export function registerExportCommands(program: Command) {
-  const exp = program.command("export").description("mirror epics, stories, tasks and bugs in Jira, Azure Boards, Linear or GitHub Issues");
+  const exp = program.command("export").description("mirror work items in Jira, Azure Boards, Linear or GitHub Issues; publish pages to Confluence");
 
   exp
     .command("sync [tracker] [ids...]")
@@ -107,6 +109,46 @@ export function registerExportCommands(program: Command) {
         process.exitCode = 1;
       }
       if (!o.dryRun && r.changes.length) note(`commit ${f.kbRel ? `${f.kbRel}/` : ""}_meta/export/${name}.json and the updated pages so the team shares the mapping`);
+    });
+
+  exp
+    .command("confluence")
+    .description("publish the KB's pages and composed documents to a Confluence space (one way: KB → Confluence)")
+    .option("--dry-run", "list the pages that would be created or updated; reads and sends nothing")
+    .option("--force", "replace pages that were edited in Confluence since the last publish")
+    .action(async (o: { dryRun?: boolean; force?: boolean }) => {
+      // git is optional here: it only gives the KB's web URL for "view source" links
+      const cfg = await loadConfig();
+      const store = new KbStore(cfg.kbAbs);
+      const c = cfg.export.confluence;
+      if (!c)
+        throw new Error('Confluence is not configured. Add "export.confluence" to kbx.config.json, e.g. { "baseUrl": "https://acme.atlassian.net/wiki", "space": "SHOP" }');
+      const product = (await readManifest(store.root))?.product ?? path.basename(cfg.root);
+      const client = o.dryRun ? undefined : createConfluence({ config: c });
+      if (!o.dryRun && !(await readPublishFile(store))) warn(`first publish to Confluence space ${c.space}: KB pages and documents will be stored there`);
+      const r = await publishConfluence({
+        store,
+        client,
+        config: c,
+        product,
+        kbUrl: cfg.export.kbUrl ?? (await context().then(kbUrl).catch(() => undefined)),
+        dryRun: o.dryRun,
+        force: o.force,
+        log: process.stdout.isTTY ? (m) => process.stdout.write(`\r\x1b[K  ${pc.dim(m.slice(0, 100))}`) : undefined,
+      });
+      if (process.stdout.isTTY) process.stdout.write("\r\x1b[K");
+      const icon = { create: pc.green("+"), update: pc.cyan("~"), conflict: pc.yellow("!"), orphan: pc.dim("?"), error: pc.red("✗") } as const;
+      for (const x of r.changes) console.log(`  ${icon[x.action]} ${pc.bold(x.title)}${x.action === "create" || x.action === "update" ? "" : `  ${x.detail}`}`);
+      const n = (a: string) => r.changes.filter((x) => x.action === a).length;
+      const summary = `${n("create")} created, ${n("update")} updated, ${r.unchanged} unchanged of ${r.pages} pages`;
+      if (o.dryRun) note(`dry run for ${c.space}: ${summary}`);
+      else ok(`Confluence ${c.space}: ${summary}`);
+      if (n("conflict")) warn(`${n("conflict")} conflict(s): edits made in Confluence are not overwritten without --force`);
+      if (n("error")) {
+        warn(`${n("error")} error(s)`);
+        process.exitCode = 1;
+      }
+      if (!o.dryRun && (n("create") || n("update"))) note(`commit ${path.relative(cfg.root, store.abs("_meta/publish/confluence.json")).replace(/\\/g, "/")} so the team shares the page mapping`);
     });
 
   exp

@@ -184,24 +184,48 @@ export function mdToJira(md: string): string {
 
 // ---------------------------------------------------------------------------- HTML
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+export const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const esc = escHtml;
 
-function htmlInline(s: string): string {
+export interface HtmlOptions {
+  /** Well-formed XHTML (`<br/>`, `<hr/>`), as Confluence storage format requires. */
+  xhtml?: boolean;
+  /** Markup for a link; `label` is already HTML. Default: `<a>` for http(s)/mailto, else the label. */
+  link?: (label: string, url: string) => string;
+  /** Markup for an image. Default: the alt text. */
+  image?: (alt: string, url: string) => string;
+  /** Markup for a fenced code block. Default: `<pre><code>`. */
+  code?: (lang: string, text: string) => string;
+}
+
+const defaultLink = (label: string, url: string) => (/^(https?:|mailto:)/i.test(url) ? `<a href="${esc(url)}">${label}</a>` : label);
+
+const emphasis = (h: string) =>
+  h.replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, (_, a, b) => `<strong>${a ?? b}</strong>`).replace(/(^|[^\w*])[*_]([^*_\s][^*_]*)[*_](?!\w)/g, "$1<em>$2</em>");
+
+function inlineHtml(s: string, o: HtmlOptions): string {
+  const br = o.xhtml ? "<br/>" : "<br>";
   return inline(
     s,
     (c) => `<code>${esc(c)}</code>`,
-    (t) =>
-      esc(t)
-        .replace(/&lt;br\s*\/?&gt;/gi, "<br>")
-        .replace(/\[([^\]]*)\]\(([^)\s]+)\)/g, (_, label: string, url: string) => (/^(https?:|mailto:)/i.test(url) ? `<a href="${url}">${label}</a>` : label))
-        .replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, (_, a, b) => `<strong>${a ?? b}</strong>`)
-        .replace(/(^|[^\w*])[*_]([^*_\s][^*_]*)[*_](?!\w)/g, "$1<em>$2</em>")
-        .replace(/\n/g, "<br>"),
+    (t) => {
+      // links and images first, parked so emphasis rules never touch their URLs
+      const parked: string[] = [];
+      t = t.replace(/(!?)\[([^\]]*)\]\(([^)\s]+)\)/g, (_, bang: string, label: string, url: string) => {
+        parked.push(bang ? (o.image ?? ((alt: string) => esc(alt)))(label, url) : (o.link ?? defaultLink)(emphasis(esc(label)), url));
+        return `\u0000${parked.length - 1}\u0000`;
+      });
+      return emphasis(esc(t))
+        .replace(/&lt;br\s*\/?&gt;/gi, br)
+        .replace(/\n/g, br)
+        .replace(/\u0000(\d+)\u0000/g, (_, n) => parked[Number(n)]!);
+    },
   );
 }
 
-export function mdToHtml(md: string): string {
+export function mdToHtml(md: string, o: HtmlOptions = {}): string {
   const out: string[] = [];
+  const htmlInline = (s: string) => inlineHtml(s, o);
   for (const b of parseBlocks(md)) {
     switch (b.t) {
       case "h":
@@ -211,13 +235,13 @@ export function mdToHtml(md: string): string {
         out.push(`<p>${htmlInline(b.text)}</p>`);
         break;
       case "code":
-        out.push(`<pre><code>${esc(b.text)}</code></pre>`);
+        out.push(o.code ? o.code(b.lang, b.text) : `<pre><code>${esc(b.text)}</code></pre>`);
         break;
       case "quote":
         out.push(`<blockquote>${htmlInline(b.text)}</blockquote>`);
         break;
       case "hr":
-        out.push("<hr>");
+        out.push(o.xhtml ? "<hr/>" : "<hr>");
         break;
       case "list": {
         let html = "";
