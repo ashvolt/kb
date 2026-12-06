@@ -1,6 +1,6 @@
 import type { KbNode } from "@kbx/spec";
 import { describeChange, diffKb, planChanges, specChanges, type NodeChange } from "@kbx/planner";
-import { acceptCr, approveCr, loadKbAt, openCr, planCr, specFingerprint, submitCr, syncWork, type FlowOptions } from "@kbx/flow";
+import { acceptCr, approveCr, inCrScope, loadKbAt, openCr, planCr, specFingerprint, submitCr, syncWork, type FlowOptions } from "@kbx/flow";
 import type { CrAction, CrDetail, CrListItem, CrWorkItem, StudioFlow } from "@kbx/studio";
 
 const attr = (n: KbNode, k: string) => n.fm.attrs[k] as string | undefined;
@@ -42,7 +42,7 @@ export function studioFlow(f: FlowOptions): StudioFlow {
     const head = l.here ? "HEAD" : attr(l.cr, "branch")!;
     const baseRev = attr(l.cr, "baseRev") ?? (await f.git.mergeBase(attr(l.cr, "base") ?? (await f.git.defaultBranch(f.remote)), head));
     const base = (await loadKbAt(f.git, baseRev, f.kbRel)).nodes;
-    return { changes: specChanges(diffKb(base, l.nodes)), baseRev };
+    return { changes: inCrScope(l.cr, specChanges(diffKb(base, l.nodes))), baseRev };
   }
 
   function workOf(l: Located, changes: NodeChange[]): { work: CrWorkItem[]; warnings: string[] } {

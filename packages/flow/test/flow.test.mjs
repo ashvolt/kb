@@ -9,7 +9,7 @@ import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, appendAutoBlock, reconcile } from "@kbx/spec";
-import { Git, PlainGitHost, acceptCr, approveCr, contextPack, kbPathInRepo, listCrs, loadKbAt, openCr, startWork, submitCr, submitWork, syncWork } from "../dist/index.js";
+import { Git, PlainGitHost, acceptCr, approveCr, contextPack, crChanges, planCr, kbPathInRepo, listCrs, loadKbAt, openCr, startWork, submitCr, submitWork, syncWork } from "../dist/index.js";
 
 const sh = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" });
 
@@ -101,6 +101,18 @@ test("CR lifecycle with plain git", async () => {
     sh(work, "switch", "-q", "main");
     sh(work, "merge", "-q", "--no-ff", "-m", "merge CR", branch);
     assert.ok((await loadKbAt(git, "main", "kb")).nodes.some((n) => n.fm.id === "REQ-export-csv"));
+
+    // later edits on main (another change, interview answers…) are not part of the approved CR
+    await store.write({
+      fm: { id: "TERM-sku", type: "Term", title: "SKU", status: "draft", confidence: 1, origin: "human", tags: [], attrs: {}, edges: {}, evidence: { code: [], runtime: [], sources: [] } },
+      body: "# SKU\n\n## Summary\nStock keeping unit.\n",
+    });
+    sh(work, "add", "-A");
+    sh(work, "commit", "-q", "-m", "unrelated");
+    const scoped = await crChanges(f, await get(store, id));
+    assert.deepEqual(scoped.changes.map((c) => c.id).sort(), ["AC-export-header", "PAGE-orders", "REQ-export-csv"]);
+    const replan = await planCr(f, id);
+    assert.ok(!replan.plan.stories.some((s) => s.id.includes("term-sku")), "re-plan stays in scope");
 
     // 6. start work: branch, states, context pack
     const sw = await startWork(f, story.fm.id);

@@ -142,7 +142,18 @@ export async function crChanges(f: FlowOptions, cr: KbNode): Promise<CrChanges> 
   const baseRev = attr(cr, "baseRev") ?? (await f.git.mergeBase(attr(cr, "base") ?? (await f.git.defaultBranch(f.remote)), "HEAD"));
   const base = (await loadKbAt(f.git, baseRev, f.kbRel)).nodes;
   const { nodes: head } = await f.store.loadAll();
-  return { baseRev, base, head, changes: specChanges(diffKb(base, head)) };
+  return { baseRev, base, head, changes: inCrScope(cr, specChanges(diffKb(base, head))) };
+}
+
+/**
+ * Once a CR is approved its scope is fixed (the nodes it was submitted with): later edits on the
+ * same branch (other CRs merged, interview answers, discovery) are not part of it.
+ */
+export function inCrScope(cr: KbNode, changes: NodeChange[]): NodeChange[] {
+  const scope = cr.fm.edges.changes ?? [];
+  if (cr.fm.status === "proposed" || !scope.length) return changes;
+  const ids = new Set(scope);
+  return changes.filter((c) => ids.has(c.id));
 }
 
 const AUTO_BLOCKS = /<!-- kbx:auto:([\w.-]+) -->[\s\S]*?<!-- \/kbx:auto:\1 -->/g;
