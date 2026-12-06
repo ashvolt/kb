@@ -32,7 +32,7 @@ Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/k
 | Package | Use it for | Status |
 |---|---|---|
 | [`@kbx/spec`](packages/spec) | Ontology, schemas, file store, graph index (impact analysis), reconciliation, validation | ✅ |
-| [`@kbx/discovery`](packages/discovery) | Pluggable discovery engine. Built-in plugins: `static` (tree-sitter), `runtime` (Playwright crawler), `intake` (greenfield: documents, transcripts, recordings). Load your own plugins by package or path. | ✅ |
+| [`@kbx/discovery`](packages/discovery) | Pluggable discovery engine. Built-in plugins: `static` (tree-sitter), `runtime` (Playwright crawler), `intake` (greenfield: documents, transcripts, recordings), `features` (brownfield: feature proposals from code). Load your own plugins by package or path. | ✅ |
 | [`@kbx/verify`](packages/verify) | The discriminator: code-evidence checks, code↔runtime corroboration, safe GET probes, second-model critique → confidence + review queue | ✅ |
 | [`@kbx/docs`](packages/docs) | Composed-document engine and 8 built-in templates (overridable per KB) | ✅ |
 | [`@kbx/llm`](packages/llm) | Model adapters (Ollama / LM Studio / vLLM / any OpenAI-compatible, Anthropic), per-task routing, local-only guard | ✅ |
@@ -120,6 +120,17 @@ It is **read-only by design**: it follows links, never submits forms, blocks eve
 ## Greenfield intake
 
 `kbx intake <files…>` copies BRDs, PRDs, notes (`.md`, `.txt`, `.docx`) and meeting transcripts (`.vtt`, `.srt`) into `kb/_assets/sources/`, then the `generate` model proposes capabilities, features, user flows, requirements, business rules, acceptance criteria, NFRs, people, terms and integrations. Every item must quote its source: quotes that are not in the text are **rejected** and listed on the Source page with the model's open questions. Accepted items are `proposed` and link to their sources. Recordings are transcribed by a local command (`discovery.options.intake.transcribe`, e.g. whisper.cpp); only the transcript is kept.
+
+## Features from code
+
+A scanned codebase has pages, components and endpoints, but nothing says which **features** they add up to. `kbx discover -p features` asks the `generate` model (local by default) to group each module's parts into user-facing features ("Export orders to CSV"), and checks every suggestion against the KB before it is proposed:
+
+- it must cite pages, components, forms or endpoints of that module (unknown ids are dropped);
+- its evidence (a route, a field, a label) must appear word for word in those parts' facts or code;
+- its parts must be connected in the graph (a page that calls the endpoint, a component it renders);
+- its title must use words found there.
+
+Accepted features are `proposed`, with an `implements` link from each part, and wait in the studio's review queue. When the code implements a feature the KB already has (from intake or a person), the parts are linked to it instead of creating a duplicate. Suggestions that fail a check are listed with the reason on the module page. A rejected proposal (deprecated) is not suggested again; approved features keep their links on later runs. Answers are cached, so rerunning on unchanged code changes nothing. Add `"features"` to `discovery.plugins` to run it with every `kbx discover`.
 
 ## Verification (the discriminator)
 

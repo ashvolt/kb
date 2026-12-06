@@ -1,0 +1,149 @@
+// Feature proposals from a code-only KB: model output (fake) is checked against the KB before anything is proposed.
+// Run: pnpm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { KbStore, getAutoBlock, reconcile } from "@kbx/spec";
+import { featuresPlugin, parseFeatures, runDiscovery } from "../dist/index.js";
+
+const ORDERS_PAGE = `export function OrdersPage() {
+  const orders = useOrders("/api/orders");
+  return <div><OrderTable rows={orders} /><button onClick={() => download("/api/orders/export/csv")}>Export CSV</button></div>;
+}
+`;
+
+async function kb() {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-features-"));
+  await mkdir(path.join(root, "src"), { recursive: true });
+  await writeFile(path.join(root, "src/OrdersPage.tsx"), ORDERS_PAGE);
+  const store = new KbStore(path.join(root, "kb"));
+  await reconcile(
+    store,
+    "discovery.static",
+    [
+      { id: "MOD-orders", type: "Module", title: "Orders" },
+      { id: "MOD-health", type: "Module", title: "Health" },
+      { id: "PAGE-orders", type: "Page", title: "Orders Page", attrs: { route: "/orders" }, edges: { part_of: ["MOD-orders"], calls: ["API-get-orders", "API-export-csv"] }, evidence: { code: ["src/OrdersPage.tsx#L1-L4"] } },
+      { id: "API-get-orders", type: "Endpoint", title: "GET /api/orders", attrs: { method: "GET", path: "/api/orders" }, edges: { part_of: ["MOD-orders"], reads: ["ENT-order"] } },
+      { id: "API-export-csv", type: "Endpoint", title: "GET /api/orders/export/csv", attrs: { method: "GET", path: "/api/orders/export/csv" }, edges: { part_of: ["MOD-orders"], reads: ["ENT-order"] } },
+      { id: "API-unused", type: "Endpoint", title: "POST /api/orders/legacy", attrs: { method: "POST", path: "/api/orders/legacy" }, edges: { part_of: ["MOD-orders"] } },
+      { id: "ENT-order", type: "Entity", title: "Order", edges: { part_of: ["MOD-orders"] } },
+      { id: "API-health", type: "Endpoint", title: "GET /health", attrs: { method: "GET", path: "/health" }, edges: { part_of: ["MOD-health"] } },
+    ],
+    { today: "2026-12-06" },
+  );
+  await reconcile(store, "discovery.intake", [{ id: "FEAT-manage-orders-online", type: "Feature", title: "Manage orders online", status: "proposed" }], { today: "2026-12-06" });
+  await reconcile(store, "discovery.features", [{ id: "FEAT-old-thing", type: "Feature", title: "Old thing", status: "proposed" }], { today: "2026-12-06" });
+  const old = (await store.loadAll()).nodes.find((n) => n.fm.id === "FEAT-old-thing");
+  await store.write({ ...old, fm: { ...old.fm, status: "deprecated" } }); // rejected in review earlier
+  const api = (await store.loadAll()).nodes.find((n) => n.fm.id === "API-get-orders");
+  await store.write({ ...api, fm: { ...api.fm, status: "verified" } });
+  return { root, store, done: () => rm(root, { recursive: true, force: true }) };
+}
+
+const ORDERS_ANSWER = {
+  features: [
+    { title: "Export orders to CSV", description: "Managers download the order list as a CSV file.", members: ["PAGE-orders", "API-export-csv"], evidence: ["/api/orders/export/csv", "Export CSV"] },
+    { title: "Manage orders", description: "See orders.", members: ["PAGE-orders", "API-get-orders"], evidence: ["/api/orders"], existing: "Manage orders online" },
+    { title: "Refund payments", description: "Refund an order.", members: ["PAGE-orders"], evidence: ["refundPayment"] },
+    { title: "Ghost feature", description: "x", members: ["API-nope"], evidence: ["/orders"] },
+    { title: "Old thing", description: "x", members: ["PAGE-orders"], evidence: ["/orders"] },
+    { title: "Track shipments", description: "x", members: ["PAGE-orders"], evidence: ["/orders"] },
+    { title: "Order legacy import", description: "x", members: ["PAGE-orders", "API-unused"], evidence: ["/api/orders/legacy"] },
+  ],
+};
+
+function fakeLlm(answers) {
+  const prompts = [];
+  const provider = {
+    name: "fake",
+    isLocal: true,
+    ping: async () => true,
+    complete: async ({ prompt }) => {
+      prompts.push(prompt);
+      return "Sure:\n```json\n" + JSON.stringify(prompt.startsWith("Module: Orders") ? answers.orders : { features: [] }) + "\n```";
+    },
+  };
+  return { prompts, router: { for: (task) => (task === "generate" ? provider : undefined) } };
+}
+
+const get = async (store, id) => (await store.loadAll()).nodes.find((n) => n.fm.id === id);
+
+test("parseFeatures tolerates prose, fences and think blocks", () => {
+  assert.deepEqual(parseFeatures('<think>{"x":1}</think>ok {"features":[{"title":" A ","members":["P"],"evidence":["e",3]},{"members":[]}]}'), [
+    { title: "A", description: "", members: ["P"], evidence: ["e"], existing: undefined },
+  ]);
+  assert.deepEqual(parseFeatures("no json"), []);
+});
+
+test("features plugin: grounded proposals, links to existing features, rejects with reasons, stable reruns", async () => {
+  const { root, store, done } = await kb();
+  try {
+    const answers = { orders: ORDERS_ANSWER };
+    const { prompts, router } = fakeLlm(answers);
+    const run = () => runDiscovery({ plugins: [featuresPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), llm: router });
+
+    const [r] = await run();
+    assert.deepEqual(r.result.stats, { calls: 2, candidates: 7, proposed: 1, links: 3, rejected: 5 });
+    // the model saw the code, the intake feature, and not its own earlier proposals
+    assert.match(prompts[1] ?? prompts[0], /Export CSV/);
+    const ordersPrompt = prompts.find((p) => p.startsWith("Module: Orders"));
+    assert.match(ordersPrompt, /Existing features:\n- Manage orders online/);
+    assert.doesNotMatch(ordersPrompt, /Old thing/);
+
+    const feat = await get(store, "FEAT-export-orders-to-csv");
+    assert.equal(feat.fm.status, "proposed");
+    assert.equal(feat.fm.origin, "discovery.features");
+    assert.equal(feat.fm.confidence, 0.6);
+    assert.deepEqual(feat.fm.edges.part_of, ["MOD-orders"]);
+    assert.match(getAutoBlock(feat.body, "inferred"), /Page \[Orders Page\]\(\.\.\/\.\.\/ux\/pages\/PAGE-orders\.md\)[^]*Evidence: `\/api\/orders\/export\/csv`, `Export CSV`/);
+
+    // links: new feature and the existing intake feature; a verified endpoint stays verified
+    assert.deepEqual((await get(store, "PAGE-orders")).fm.edges.implements, ["FEAT-export-orders-to-csv", "FEAT-manage-orders-online"]);
+    assert.deepEqual((await get(store, "API-export-csv")).fm.edges.implements, ["FEAT-export-orders-to-csv"]);
+    const verified = await get(store, "API-get-orders");
+    assert.deepEqual(verified.fm.edges.implements, ["FEAT-manage-orders-online"]);
+    assert.equal(verified.fm.status, "verified");
+    assert.equal((await get(store, "FEAT-manage-orders")), undefined, "mapped onto the existing feature, not duplicated");
+    assert.equal((await get(store, "FEAT-old-thing")).fm.status, "deprecated");
+
+    // the module page explains what was not proposed and why
+    const report = getAutoBlock((await get(store, "MOD-orders")).body, "feature-proposals");
+    assert.match(report, /\[Export orders to CSV\]\(\.\.\/\.\.\/functional\/features\/FEAT-export-orders-to-csv\.md\)/);
+    assert.match(report, /Refund payments: evidence not found/);
+    assert.match(report, /Ghost feature: cites no page, component, form or endpoint of this module/);
+    assert.match(report, /Old thing: rejected before/);
+    assert.match(report, /Track shipments: the title's words do not appear/);
+    assert.match(report, /Order legacy import: its parts are not connected/);
+
+    // rerun: same prompts → cached answers, nothing changes
+    const calls = prompts.length;
+    const [r2] = await run();
+    assert.equal(prompts.length, calls);
+    assert.deepEqual([r2.report.created.length, r2.report.updated.length, r2.report.stale.length], [0, 0, 0]);
+
+    // once approved, a feature keeps its links even when the model no longer suggests it
+    await store.write({ ...feat, fm: { ...feat.fm, status: "approved", title: "Download orders as CSV" } });
+    answers.orders = { features: [] };
+    await rm(path.join(root, ".kbx"), { recursive: true, force: true });
+    await run();
+    const approved = await get(store, "FEAT-export-orders-to-csv");
+    assert.equal(approved.fm.status, "approved");
+    assert.equal(approved.fm.title, "Download orders as CSV", "reviewed features are not rewritten");
+    assert.deepEqual((await get(store, "API-export-csv")).fm.edges.implements, ["FEAT-export-orders-to-csv"]);
+    assert.equal((await get(store, "API-get-orders")).fm.edges.implements, undefined, "links to features no longer found are withdrawn");
+  } finally {
+    await done();
+  }
+});
+
+test("features plugin without a model fails with a clear message", async () => {
+  const { root, store, done } = await kb();
+  try {
+    await assert.rejects(runDiscovery({ plugins: [featuresPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx") }), /llm\.routes\.generate/);
+  } finally {
+    await done();
+  }
+});

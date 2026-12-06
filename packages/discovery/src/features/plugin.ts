@@ -1,0 +1,388 @@
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { getAutoBlock, makeId, nodePath, slugify, stableHash, SUMMARY_PLACEHOLDER, type EdgeType, type KbNode, type NodeDraft } from "@kbx/spec";
+import type { LlmProvider } from "@kbx/llm";
+import { definePlugin } from "../plugin.js";
+
+export const FEATURES_PLUGIN_ID = "discovery.features";
+
+/** Bump when the prompt changes: invalidates the cache. */
+export const FEATURES_PROMPT_VERSION = "features-1";
+
+/** Nodes that can implement a feature (spec §3: Endpoint/Component/Page → Feature). */
+const MEMBER_TYPES = new Set(["Page", "Component", "Form", "Endpoint"]);
+/** Shown to the model as context, never members. */
+const CONTEXT_TYPES = new Set(["Entity", "Event", "Integration"]);
+
+export interface FeaturesOptions {
+  /** Max lines of code per page/component/form shown to the model. Default 40. */
+  codeLines?: number;
+  /** Max characters of facts per model call; bigger modules are split. Default 12000. */
+  maxFacts?: number;
+}
+
+export interface FeatureCandidate {
+  title: string;
+  description: string;
+  members: string[];
+  evidence: string[];
+  /** Title of an existing feature this group implements, instead of a new one. */
+  existing?: string;
+}
+
+const SYSTEM = `You look at the parts of an existing application (pages, components, forms, API endpoints) and name the user-facing features they implement.
+A feature is something a user (or another system) can do with the product, e.g. "Export orders to CSV", "Cancel an order", "Change a user's role".
+
+Rules:
+- Use ONLY the facts given. Never invent screens, fields, rules or behaviour.
+- members: ids (in square brackets in the facts) of the pages, components, forms and endpoints that implement the feature. Only ids from the facts.
+- evidence: 1 to 3 short strings copied EXACTLY from the facts of those members (a route, a field name, a label, a function name) that show the feature exists.
+- existing: if the group implements one of the "Existing features" listed, its exact title; otherwise "".
+- Title: short, starts with a verb, plain language, no ids or URLs. description: 1-2 plain sentences a business reader understands.
+- Skip pure infrastructure (health checks, metrics, static assets).
+- Prefer a few meaningful features over one per endpoint. If nothing user-facing is visible, return no features.
+
+Answer with JSON only:
+{"features":[{"title":"…","description":"…","members":["PAGE-…","API-…"],"evidence":["…"],"existing":""}]}`;
+
+/**
+ * Brownfield feature proposals: a code-only KB has pages, components and endpoints but no Features.
+ * Generator: a (local) model groups each module's parts into user-facing features.
+ * Discriminator: deterministic checks against the KB; unknown ids are dropped, every feature must cite
+ * evidence that appears verbatim in its members' facts, members must be connected in the graph, and
+ * the title must use words found in those facts. Accepted features are `proposed` (the review queue);
+ * the rest are listed on the module page with the reason.
+ */
+export const featuresPlugin = definePlugin({
+  id: FEATURES_PLUGIN_ID,
+  mode: "brownfield",
+  description: "Code-only KB -> proposed features with implements links (LLM + evidence, graph and wording checks)",
+  async discover(ctx) {
+    const o = ctx.options as FeaturesOptions;
+    const llm = ctx.llm?.for("generate");
+    if (!llm) throw new Error(`${FEATURES_PLUGIN_ID} needs a model: set llm.routes.generate in kbx.config.json (a local model is fine)`);
+    const { nodes } = await ctx.kb.loadAll();
+    const live = nodes.filter((n) => n.fm.status !== "stale" && n.fm.status !== "deprecated");
+    const byId = new Map(live.map((n) => [n.fm.id, n]));
+    const all = new Map(nodes.map((n) => [n.fm.id, n]));
+    const features = nodes.filter((n) => n.fm.type === "Feature");
+    // features from people or other producers (intake): the model may map code onto them. This plugin's own
+    // proposals are left out, so the prompt (and the cached answer) stays the same from run to run.
+    const others = features.filter((f) => f.fm.status !== "deprecated" && f.fm.origin !== FEATURES_PLUGIN_ID);
+    const existingByTitle = new Map(others.map((f) => [slugify(f.fm.title), f]));
+    const warnings: string[] = [];
+
+    const facts = new Map<string, string>();
+    for (const n of live) if (MEMBER_TYPES.has(n.fm.type) || CONTEXT_TYPES.has(n.fm.type)) facts.set(n.fm.id, await factsOf(n, byId, ctx.repo, o.codeLines ?? 40));
+
+    // module -> its members (pages, endpoints…) and context (entities…). Components and forms often have no
+    // module of their own: they join the module of the nearest page or endpoint they are connected to.
+    const adjacency = undirected(live);
+    const moduleOf = (n: KbNode) => (n.fm.edges.part_of ?? []).find((x) => byId.get(x)?.fm.type === "Module");
+    const groups = new Map<string, KbNode[]>();
+    for (const n of live) {
+      if (!facts.has(n.fm.id)) continue;
+      const mod = moduleOf(n) ?? nearestModule(n.fm.id, adjacency, byId, moduleOf) ?? "";
+      groups.set(mod, [...(groups.get(mod) ?? []), n]);
+    }
+
+    const accepted = new Map<string, { c: FeatureCandidate; members: string[]; support: number; module: string }>();
+    const links = new Map<string, Set<string>>(); // member -> feature ids
+    const link = (member: string, feature: string) => links.set(member, new Set([...(links.get(member) ?? []), feature]));
+    const rejectedByModule = new Map<string, { title: string; why: string }[]>();
+    const acceptedByModule = new Map<string, string[]>();
+    let calls = 0;
+    let candidates = 0;
+
+    for (const [mod, members] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
+      if (!members.some((m) => MEMBER_TYPES.has(m.fm.type))) continue;
+      const modTitle = byId.get(mod)?.fm.title ?? "(no module)";
+      for (const batch of batches(members, facts, o.maxFacts ?? 12000)) {
+        ctx.progress?.(`features ${modTitle}`);
+        const prompt = [
+          `Module: ${modTitle}`,
+          others.length ? `Existing features:\n${others.map((f) => `- ${f.fm.title}`).join("\n")}` : "Existing features: none",
+          `Facts:\n\n${batch.map((n) => facts.get(n.fm.id)).join("\n\n")}`,
+        ].join("\n\n");
+        calls++;
+        const out = await cached(llm, prompt, path.join(ctx.workDir, "proposals"));
+        const inBatch = new Set(batch.map((n) => n.fm.id));
+        for (const c of out) {
+          candidates++;
+          const rej = (why: string) => rejectedByModule.set(mod, [...(rejectedByModule.get(mod) ?? []), { title: c.title || "(untitled)", why }]);
+          const target = (c.existing && existingByTitle.get(slugify(c.existing))) || existingByTitle.get(slugify(c.title));
+          const id = makeId("Feature", c.title);
+          if (!target && all.get(id)?.fm.status === "deprecated") {
+            rej("rejected before (deprecated in the KB)");
+            continue;
+          }
+          const verdict = judge(c, inBatch, byId, facts, adjacency);
+          if ("why" in verdict) {
+            rej(verdict.why);
+            continue;
+          }
+          if (target) {
+            // the code implements a feature the KB already has (from intake or a human)
+            for (const m of verdict.members) link(m, target.fm.id);
+            acceptedByModule.set(mod, [...(acceptedByModule.get(mod) ?? []), target.fm.id]);
+            continue;
+          }
+          const prev = accepted.get(id);
+          if (prev) {
+            prev.members = [...new Set([...prev.members, ...verdict.members])].sort();
+            continue;
+          }
+          accepted.set(id, { c, members: verdict.members, support: verdict.support, module: mod });
+          acceptedByModule.set(mod, [...(acceptedByModule.get(mod) ?? []), id]);
+        }
+      }
+    }
+
+    // features approved earlier keep their links even if this run's model output differs
+    for (const f of features) {
+      if (f.fm.origin !== FEATURES_PLUGIN_ID || accepted.has(f.fm.id) || (f.fm.status !== "approved" && f.fm.status !== "verified")) continue;
+      for (const n of live) if (MEMBER_TYPES.has(n.fm.type) && n.fm.edges.implements?.includes(f.fm.id)) link(n.fm.id, f.fm.id);
+      accepted.set(f.fm.id, { c: { title: f.fm.title, description: "", members: [], evidence: [] }, members: [], support: 1, module: "" });
+    }
+
+    const drafts: NodeDraft[] = [];
+    for (const [id, a] of [...accepted].sort(([x], [y]) => x.localeCompare(y))) {
+      const keep = all.get(id);
+      if (keep && (keep.fm.status === "approved" || keep.fm.status === "verified")) {
+        // reviewed: no longer rewritten, only kept claimed (so it is never marked stale)
+        drafts.push({ id, type: "Feature", title: keep.fm.title, fingerprint: "features.reviewed" });
+        continue;
+      }
+      for (const m of a.members) link(m, id);
+      const mod = byId.get(a.module);
+      drafts.push({
+        id,
+        type: "Feature",
+        title: a.c.title,
+        status: "proposed",
+        confidence: Math.round((0.3 + 0.3 * a.support) * 100) / 100,
+        tags: ["inferred"],
+        edges: mod ? { part_of: [mod.fm.id] } : {},
+        blocks: {
+          summary: { heading: "Summary", content: a.c.description || "_The model gave no description._" },
+          inferred: { heading: "Why kbx proposes this", content: inferredBlock(id, a.members, a.c.evidence, byId) },
+        },
+        fingerprint: stableHash({ t: a.c.title, d: a.c.description, m: a.members }),
+      });
+    }
+
+    // implements edges, contributed to the members' pages (owned by other producers)
+    for (const [m, fs] of [...links].sort(([a], [b]) => a.localeCompare(b))) {
+      const n = byId.get(m)!;
+      // constant fingerprint: a new link must not turn a verified page into "changed"
+      drafts.push({ id: m, type: n.fm.type, title: n.fm.title, edges: { implements: [...fs].sort() }, fingerprint: "features.link" });
+    }
+
+    // what was proposed or rejected, on each module page
+    for (const mod of [...new Set([...acceptedByModule.keys(), ...rejectedByModule.keys()])].sort()) {
+      const n = byId.get(mod);
+      if (!n) continue;
+      const ok = [...new Set(acceptedByModule.get(mod) ?? [])].sort();
+      const rej = rejectedByModule.get(mod) ?? [];
+      const from = path.posix.dirname(n.path);
+      const lines = ok.length
+        ? [`Features found in this module's code:`, "", ...ok.map((id) => `- [${(all.get(id)?.fm.title ?? accepted.get(id)?.c.title ?? id).replace(/([[\]])/g, "\\$1")}](${path.posix.relative(from, all.get(id)?.path ?? nodePath("Feature", id))})`)]
+        : ["_No user-facing features found in this module's code._"];
+      if (rej.length) lines.push("", "**Not proposed** (the model suggested it, the checks did not support it):", "", ...rej.map((r) => `- ${r.title}: ${r.why}`));
+      drafts.push({ id: mod, type: "Module", title: n.fm.title, blocks: { "feature-proposals": { heading: "Proposed features", content: lines.join("\n") } }, fingerprint: "features.report" });
+      if (rej.length) warnings.push(`${mod}: ${rej.length} suggested feature(s) not proposed (listed on the module page)`);
+    }
+
+    const newOnes = drafts.filter((d) => d.status === "proposed").length;
+    return { drafts, warnings, stats: { calls, candidates, proposed: newOnes, links: links.size, rejected: [...rejectedByModule.values()].flat().length } };
+  },
+});
+
+// ---------------------------------------------------------------------------- generator
+
+async function cached(llm: LlmProvider, prompt: string, dir: string): Promise<FeatureCandidate[]> {
+  const key = createHash("sha1").update(`${FEATURES_PROMPT_VERSION}\n${llm.name}\n${prompt}`).digest("hex").slice(0, 20);
+  const file = path.join(dir, `${key}.json`);
+  const hit = await readFile(file, "utf8").catch(() => undefined);
+  if (hit) return JSON.parse(hit) as FeatureCandidate[];
+  const parsed = parseFeatures(await llm.complete({ system: SYSTEM, prompt, maxTokens: 4000 }));
+  await mkdir(dir, { recursive: true });
+  await writeFile(file, JSON.stringify(parsed, null, 2));
+  return parsed;
+}
+
+/** Lenient: models wrap JSON in prose or fences. Malformed entries are dropped. */
+export function parseFeatures(raw: string): FeatureCandidate[] {
+  const text = raw.replace(/<think>[\s\S]*?<\/think>/g, "");
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end < start) return [];
+  let j: { features?: unknown };
+  try {
+    j = JSON.parse(text.slice(start, end + 1)) as typeof j;
+  } catch {
+    return [];
+  }
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const strs = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
+  return (Array.isArray(j.features) ? j.features : [])
+    .map((x) => x as Record<string, unknown>)
+    .map((x) => ({ title: str(x.title), description: str(x.description), members: strs(x.members), evidence: strs(x.evidence), existing: str(x.existing) || undefined }))
+    .filter((x) => x.title);
+}
+
+// ---------------------------------------------------------------------------- discriminator
+
+const normText = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[‘’“”"'`´]/g, "")
+    .replace(/[^\p{L}\p{N}/:{}.-]+/gu, " ")
+    .trim();
+
+/** Words that say nothing about what a feature is. */
+const VAGUE = new Set(["view", "views", "manage", "manages", "list", "lists", "show", "shows", "page", "pages", "data", "information", "details", "online", "user", "users", "system", "able", "allow", "allows", "with", "from", "into", "their", "them", "your", "this", "that", "have"]);
+
+export function judge(
+  c: FeatureCandidate,
+  allowed: Set<string>,
+  byId: Map<string, KbNode>,
+  facts: Map<string, string>,
+  adjacency: Map<string, Set<string>>,
+): { members: string[]; support: number } | { why: string } {
+  const members = [...new Set(c.members)].filter((m) => allowed.has(m) && MEMBER_TYPES.has(byId.get(m)?.fm.type ?? ""));
+  if (!members.length) return { why: c.members.length ? `cites no page, component, form or endpoint of this module (${c.members.slice(0, 3).join(", ")})` : "cites no members" };
+
+  // members must hang together: each one within 3 hops of another member
+  const connected = members.length === 1 ? members : members.filter((m) => members.some((x) => x !== m && near(m, x, adjacency, 3)));
+  if (!connected.length) return { why: `its parts are not connected in the graph (${members.join(", ")})` };
+
+  const text = normText(connected.map((m) => facts.get(m) ?? "").join("\n"));
+  const ev = c.evidence.filter((e) => normText(e).length >= 3);
+  const grounded = ev.filter((e) => text.includes(normText(e)));
+  if (!grounded.length) return { why: ev.length ? `evidence not found in its parts' code or facts (${ev.slice(0, 2).map((e) => `"${e}"`).join(", ")})` : "no evidence given" };
+
+  const words = normText(c.title)
+    .split(" ")
+    .filter((w) => w.length >= 4 && !VAGUE.has(w));
+  if (words.length && !words.some((w) => text.includes(w.slice(0, Math.max(4, w.length - 2))))) return { why: `the title's words do not appear in its parts' code or facts` };
+
+  return { members: connected.sort(), support: grounded.length / ev.length };
+}
+
+function undirected(nodes: KbNode[]): Map<string, Set<string>> {
+  const adj = new Map<string, Set<string>>();
+  const add = (a: string, b: string) => adj.set(a, new Set([...(adj.get(a) ?? []), b]));
+  for (const n of nodes)
+    for (const [rel, ids] of Object.entries(n.fm.edges) as [EdgeType, string[]][]) {
+      if (rel === "part_of" || rel === "implements") continue; // shared module or feature is not a functional link
+      for (const id of ids) {
+        add(n.fm.id, id);
+        add(id, n.fm.id);
+      }
+    }
+  return adj;
+}
+
+function nearestModule(id: string, adj: Map<string, Set<string>>, byId: Map<string, KbNode>, moduleOf: (n: KbNode) => string | undefined): string | undefined {
+  let frontier = [id];
+  const seen = new Set([id]);
+  for (let d = 0; d < 3 && frontier.length; d++) {
+    const next: string[] = [];
+    for (const x of frontier) for (const y of adj.get(x) ?? []) if (!seen.has(y)) (seen.add(y), next.push(y));
+    const mods = [...new Set(next.map((y) => byId.get(y)).filter((n): n is KbNode => !!n).map(moduleOf).filter((m): m is string => !!m))].sort();
+    if (mods.length) return mods[0];
+    frontier = next;
+  }
+  return undefined;
+}
+
+function near(a: string, b: string, adj: Map<string, Set<string>>, depth: number): boolean {
+  let frontier = new Set([a]);
+  const seen = new Set([a]);
+  for (let d = 0; d < depth; d++) {
+    const next = new Set<string>();
+    for (const x of frontier)
+      for (const y of adj.get(x) ?? []) {
+        if (y === b) return true;
+        if (!seen.has(y)) {
+          seen.add(y);
+          next.add(y);
+        }
+      }
+    frontier = next;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------- facts
+
+/** What the model (and the discriminator) know about a node: title, attributes, links, summary, a little code. */
+async function factsOf(n: KbNode, byId: Map<string, KbNode>, repo: string, codeLines: number): Promise<string> {
+  const lines = [`[${n.fm.id}] ${n.fm.type} "${n.fm.title}"`];
+  for (const [k, v] of Object.entries(n.fm.attrs)) {
+    if (v === undefined || v === "" || k === "state") continue;
+    lines.push(`  ${k}: ${typeof v === "string" ? v : JSON.stringify(v).slice(0, 400)}`);
+  }
+  for (const [rel, ids] of Object.entries(n.fm.edges) as [EdgeType, string[]][]) {
+    if (rel === "part_of" || rel === "implements") continue;
+    lines.push(`  ${rel}: ${ids.map((id) => `${id}${byId.get(id) ? ` (${byId.get(id)!.fm.title})` : ""}`).join(", ")}`);
+  }
+  const summary = getAutoBlock(n.body, "summary");
+  if (summary && summary !== SUMMARY_PLACEHOLDER) lines.push(`  summary: ${summary.replace(/\s+/g, " ")}`);
+  if (codeLines > 0 && (n.fm.type === "Page" || n.fm.type === "Component" || n.fm.type === "Form")) {
+    // a page found through a route declaration points at the router: its component carries the code
+    const code = await excerpt(repo, n.fm.evidence.code[0], codeLines);
+    if (code) lines.push(`  code:\n${code.replace(/^/gm, "    ")}`);
+  }
+  return lines.join("\n");
+}
+
+async function excerpt(repo: string, ref: string | undefined, max: number): Promise<string | undefined> {
+  const m = ref?.match(/^(.*?)(?:#L(\d+)(?:-L(\d+))?)?$/);
+  if (!m) return undefined;
+  const abs = path.resolve(repo, m[1]!);
+  if (path.relative(repo, abs).startsWith("..")) return undefined;
+  const src = await readFile(abs, "utf8").catch(() => undefined);
+  if (!src) return undefined;
+  const all = src.split(/\r?\n/);
+  if (m[2] && (!m[3] || Number(m[3]) - Number(m[2]) < 2)) return undefined; // a single line (a route) says little
+  const from = m[2] ? Number(m[2]) - 1 : 0;
+  return all.slice(from, from + max).join("\n");
+}
+
+function batches(nodes: KbNode[], facts: Map<string, string>, max: number): KbNode[][] {
+  const sorted = [...nodes].sort((a, b) => a.fm.id.localeCompare(b.fm.id));
+  const out: KbNode[][] = [];
+  let cur: KbNode[] = [];
+  let size = 0;
+  for (const n of sorted) {
+    const len = facts.get(n.fm.id)!.length;
+    if (cur.length && size + len > max) {
+      out.push(cur);
+      cur = [];
+      size = 0;
+    }
+    cur.push(n);
+    size += len;
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+function inferredBlock(id: string, members: string[], evidence: string[], byId: Map<string, KbNode>): string {
+  const from = path.posix.dirname(nodePath("Feature", id));
+  const lines = [
+    "Inferred from the code by a model and checked against the KB. Approve it if it is a real feature, edit the title and summary to the business's words, or reject it.",
+    "",
+    "Implemented by:",
+    "",
+    ...members.map((m) => {
+      const n = byId.get(m)!;
+      return `- ${n.fm.type} [${n.fm.title.replace(/([[\]])/g, "\\$1")}](${path.posix.relative(from, n.path)})`;
+    }),
+  ];
+  if (evidence.length) lines.push("", `Evidence: ${evidence.map((e) => `\`${e.replace(/`/g, "")}\``).join(", ")}`);
+  return lines.join("\n");
+}
