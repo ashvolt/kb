@@ -3,7 +3,8 @@ import path from "node:path";
 import type { Command } from "commander";
 import pc from "picocolors";
 import { KbStore, type KbNode } from "@kbx/spec";
-import { applyPlan, describeChange, diffKb, planChanges, specChanges } from "@kbx/planner";
+import { applyPlan, describeChange, diffKb, narrateStories, planChanges, specChanges } from "@kbx/planner";
+import { LlmRouter } from "@kbx/llm";
 import {
   Git,
   acceptCr,
@@ -196,6 +197,34 @@ export function registerFlowCommands(program: Command) {
       await mkdir(path.dirname(path.resolve(o.out)), { recursive: true });
       await writeFile(o.out, pack.markdown, "utf8");
       ok(`wrote ${o.out}${pack.baseRev ? pc.dim(` (changes since ${pack.baseRev.slice(0, 10)})`) : ""}`);
+    });
+
+  work
+    .command("narrate [ids...]")
+    .description("write a user-story narrative (As a …, I want …, so that …) on planned stories with the 'generate' LLM route")
+    .option("--force", "rewrite narratives whose inputs did not change (hand-edited ones are always kept)")
+    .option("--no-commit", "leave the changes uncommitted")
+    .action(async (ids: string[], o: { force?: boolean; commit: boolean }) => {
+      const { cfg, f } = await context();
+      const llm = new LlmRouter(cfg.llm).for("generate"); // throws when a cloud model is routed while llm.localOnly is true
+      if (!llm) throw new Error("llm.routes.generate is not set in kbx.config.json");
+      if (!(await llm.ping())) throw new Error(`LLM provider "${llm.name}" is not reachable. Run "kbx doctor".`);
+      const tty = process.stdout.isTTY;
+      const r = await narrateStories({
+        store: f.store,
+        llm,
+        only: ids.length ? ids : undefined,
+        force: o.force,
+        onProgress: (id, i, n) => tty && process.stdout.write(`\r\x1b[K  ${pc.dim(`narrating ${i}/${n} ${id}`)}`),
+      });
+      if (tty) process.stdout.write("\r\x1b[K");
+      ok(`narratives: ${r.written.length} written, ${r.current.length} up to date, ${r.kept.length} kept, ${r.failed.length} failed (${llm.name}${llm.isLocal ? ", local" : ", cloud"})`);
+      for (const k of r.kept) note(`${k.id}: ${k.why}`);
+      for (const x of r.failed) console.log(pc.red(`  ✗ ${x.id}: ${x.error}`));
+      if (r.written.length && o.commit) {
+        const sha = await f.git.commit(`kbx: narrate ${r.written.length} stor${r.written.length === 1 ? "y" : "ies"}`, [f.kbRel || "."]);
+        if (sha) note(`committed ${sha.slice(0, 10)}`);
+      }
     });
 
   program

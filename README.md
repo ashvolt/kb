@@ -152,6 +152,10 @@ A change starts in the KB, not in the code. Everyone edits the same pages, and g
 
 **Planning rules** (deterministic, re-runnable, human edits kept): a changed Feature, UserFlow, Requirement, NFR, BusinessRule or Role becomes a story. A changed Page, Endpoint, Entity, Form… becomes a task under the story it serves (found through the graph). Existing implementations of a changed business node get "adapt" tasks. Every story gets a test task covering its acceptance criteria, and a warning when it has none. Glossary and people changes need no work. `kbx plan --base <rev>` plans any KB diff without a CR (for example a to-be view).
 
+**Story narratives** (optional): `kbx work narrate [ids…]` asks the `generate` LLM route (local by default) for a short user story, "As a …, I want …, so that …", written in a *Story* section at the top of each planned story. The model only sees the story's own content and the CR's reason; technical stories are skipped. Re-running rewrites only stories whose plan changed, and a narrative you edited is never overwritten. Trackers show it first when `export.body` is `summary`. The plan itself stays deterministic.
+
+`kbx work pack STORY-… [--base <rev>]` prints the context pack again at any time; what changed is shown against the revision the CR was approved on.
+
 **Git hosts.** The host is detected from the `origin` URL; `flow.host` in `kbx.config.json` overrides it (`kind`, `apiUrl` for self-hosted servers, `tokenEnv`). Tokens are read from environment variables only: `GITHUB_TOKEN`/`GH_TOKEN`, `GITLAB_TOKEN`, `AZURE_DEVOPS_TOKEN`, `BITBUCKET_TOKEN` (or `BITBUCKET_USERNAME` + `BITBUCKET_APP_PASSWORD`). With plain git (or `flow.host.kind: "git"`) nothing leaves the machine: reviews are files under `.kbx/flow/reviews/` and "merged" means the branch is in its target. Pull-request descriptions contain KB titles and change summaries and are sent only to the host you push to.
 
 ## Agents

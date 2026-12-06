@@ -28,7 +28,12 @@ export function nodeLink(id: string, ctx: RenderContext, label?: string): string
 export function renderBody(n: KbNode, ctx: RenderContext, footer: string[]): string {
   let body: string;
   if (ctx.mode === "title") body = "";
-  else if (ctx.mode === "summary") body = getAutoBlock(n.body, "summary") ?? firstSection(n.body);
+  else if (ctx.mode === "summary") {
+    // a story's user-story narrative (kbx work narrate) reads best on its own; then the facts
+    const story = getAutoBlock(n.body, "narrative");
+    const summary = getAutoBlock(n.body, "summary") ?? firstSection(n.body);
+    body = story ? `${story}\n\n${summary}` : summary;
+  }
   else body = n.body;
   body = body
     .replace(/^# .*\n?/m, "")

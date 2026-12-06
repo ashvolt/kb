@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { KbStore, autoBlock, getAutoBlock } from "@kbx/spec";
-import { applyPlan, buildContextPack, describeChange, diffKb, planChanges, specChanges } from "../dist/index.js";
+import { KbStore, autoBlock, getAutoBlock, setAutoBlock } from "@kbx/spec";
+import { applyPlan, buildContextPack, describeChange, diffKb, narrateStories, planChanges, specChanges } from "../dist/index.js";
 
 const fm = (id, type, title, extra = {}) => ({
   id,
@@ -161,6 +161,66 @@ test("context pack: work item, parents, spec with what changed, neighbours, code
     assert.ok(!pack.related.some((x) => x.startsWith("STORY-") || x.startsWith("TASK-")), "work items are not 'related'");
     assert.ok(!pack.markdown.includes("kbx:auto"), "markers stripped");
     assert.deepEqual(pack.files, ["src/api.ts"], "only the spec and its direct neighbours");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("narrateStories: grounded narrative block, stale-only rewrites, human edits kept", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-narrate-"));
+  try {
+    const store = new KbStore(root);
+    const head = headKb();
+    for (const n of head) await store.write({ fm: n.fm, body: n.body });
+    const nodes = (await store.loadAll()).nodes;
+    const mk = () => planChanges({ nodes, changes: specChanges(diffKb(baseKb(), head)), key: "csv-must", title: "CSV export is a must" });
+    await applyPlan(store, mk(), { today: "2026-12-01" });
+
+    const prompts = [];
+    let reply = "Sure! Here is the story:\n\n```\nAs a manager, I want to export orders as CSV, so that I can report monthly.\n\nThe export is now required.\n```";
+    const llm = { name: "fake", complete: async (r) => (prompts.push(r.prompt), reply) };
+    const get = async (id) => (await store.loadAll()).nodes.find((n) => n.fm.id === id);
+    const S = "STORY-csv-must-req-export-csv";
+
+    // 1. business stories narrated, technical one skipped; block comes first, preamble and fences stripped
+    const r1 = await narrateStories({ store, llm });
+    assert.deepEqual(r1.written.sort(), ["STORY-csv-must-feat-bulk-cancel", S]);
+    assert.deepEqual(r1.kept.map((k) => k.id), ["STORY-csv-must-mod-orders"]);
+    const story = await get(S);
+    assert.ok(story.body.indexOf("## Story") < story.body.indexOf("## Summary"));
+    assert.match(getAutoBlock(story.body, "narrative"), /^<!-- kbx:narrative inputs=[0-9a-f]+ out=[0-9a-f]+ -->\nAs a manager, I want to export orders as CSV, so that I can report monthly\.\n\nThe export is now required\.$/);
+    const p = prompts.find((x) => x.includes("Story title: Update “Export orders as CSV”"));
+    assert.match(p, /Acceptance criteria:\n[^]*- CSV has a header row: Given orders exist when I export then the first row is a header/);
+    assert.doesNotMatch(p, /kbx verify|\*\*/, "tool boilerplate and emphasis are not facts");
+    assert.doesNotMatch(p, /\]\(|<!--/, "links and markers stripped from the facts");
+
+    // 2. nothing changed: no calls; re-planning keeps the narrative
+    const calls = prompts.length;
+    assert.deepEqual((await narrateStories({ store, llm })).current.length, 2);
+    assert.equal(prompts.length, calls);
+    const r2 = await applyPlan(store, mk(), { today: "2026-12-02" });
+    assert.equal(r2.updated.length, 0);
+    assert.match((await get(S)).body, /kbx:narrative inputs=/);
+
+    // 3. inputs changed (as a re-plan would): only that story is rewritten
+    const s3 = await get(S);
+    await store.write({ ...s3, body: setAutoBlock(s3.body, "acceptance", "- Dates are ISO 8601") });
+    reply = "As a manager, I want ISO dates in the export, so that tools can read them.";
+    const r3 = await narrateStories({ store, llm });
+    assert.deepEqual(r3.written, [S]);
+    assert.match(getAutoBlock((await get(S)).body, "narrative"), /ISO dates/);
+
+    // 4. a human edit inside the block is never overwritten, even with force
+    const s4 = await get(S);
+    await store.write({ ...s4, body: s4.body.replace("ISO dates in the export", "ISO 8601 dates in every export") });
+    const r4 = await narrateStories({ store, llm, only: [S], force: true });
+    assert.deepEqual(r4.kept, [{ id: S, why: "edited by hand" }]);
+    assert.match((await get(S)).body, /ISO 8601 dates in every export/);
+
+    // 5. unusable output fails that story only
+    reply = "I cannot help with that.";
+    const r5 = await narrateStories({ store, llm, only: ["EPIC-csv-must"], force: true });
+    assert.deepEqual(r5.failed.map((f) => f.id), ["STORY-csv-must-feat-bulk-cancel"]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
