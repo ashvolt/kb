@@ -58,3 +58,17 @@ test("tree and coverage", () => {
   const cov = render("```kbx\ncoverage: { type: Feature, rel: verifies }\n```").markdown;
   assert.match(cov, /\*\*100%\*\* of Feature nodes \(1\/1\)/);
 });
+
+test("deprecated pages are left out of documents unless asked for; open questions list their source", () => {
+  const extra = [
+    node("ROLE-admin", "Role", "Administrator"),
+    node("ROLE-typo", "Role", "Order management for a small shop", {}, { status: "deprecated" }),
+    node("SRC-meeting", "Source", "meeting.vtt", {}, { attrs: { openQuestions: ["Who approves refunds?"] } }),
+  ];
+  const r = (t) => renderTemplate(t, { nodes: [...nodes, ...extra], manifest, outPath: "_docs/t.md", templateName: "t" }).markdown;
+  const roles = r("```kbx\ntable: Role\ncolumns: [title]\n```");
+  assert.match(roles, /Administrator/);
+  assert.doesNotMatch(roles, /small shop/);
+  assert.match(r("```kbx\nlist: { type: Role, status: deprecated }\n```"), /small shop/);
+  assert.match(r("```kbx\nquestions: true\n```"), /^- Who approves refunds\? _\(from \[meeting\.vtt\]/m);
+});

@@ -7,7 +7,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, getAutoBlock, reconcile, setAutoBlock } from "@kbx/spec";
-import { parseVerdict, verifyKb } from "../dist/index.js";
+import { criticFacts, parseVerdict, verifyKb } from "../dist/index.js";
 
 const CODE = `import express from "express";
 const router = express.Router();
@@ -147,6 +147,39 @@ test("critique: complaints that the summary leaves something out do not count", 
   } finally {
     await done();
   }
+});
+
+test("critique: 'partly' is an advisory note by default, a review flag with the strict gate; echoed facts are not problems", async () => {
+  const { root, store, done } = await setup();
+  try {
+    const n = await get(store, "API-delete-orders-by-id");
+    await store.write({ ...n, body: setAutoBlock(n.body, "summary", "Deletes an order. Only admins can do this.") });
+    const prompts = [];
+    const answer = { v: '{"verdict":"partly","problems":["It answers 200 instead of 204."]}' };
+    const critic = { name: "critic", isLocal: true, ping: async () => true, complete: async (req) => (prompts.push(req.prompt), answer.v) };
+    const run = (gate, dir) => verifyKb({ kb: store, repo: root, workDir: path.join(root, dir), critique: true, critiqueGate: gate, llm: { for: () => critic }, dryRun: true });
+    const check = (r) => r.results.find((x) => x.id === "API-delete-orders-by-id").checks.find((x) => x.check === "critique");
+
+    const soft = check(await run(undefined, ".kbx1"));
+    assert.equal(soft.outcome, "info");
+    assert.match(soft.message, /advisory.*200 instead of 204/);
+    assert.equal(check(await run("partly", ".kbx2")).outcome, "warn");
+    answer.v = '{"verdict":"partly","problems":["Reads: Order"]}';
+    assert.equal(check(await run("partly", ".kbx3")).outcome, "pass", "a problem that only repeats a fact is dropped");
+  } finally {
+    await done();
+  }
+});
+
+test("criticFacts: relations in both directions, by page name", () => {
+  const node = (id, title, edges = {}) => ({ fm: { id, type: "Endpoint", title, attrs: {}, edges } });
+  const api = node("API-get-users", "GET /users", { part_of: ["MOD-users"] });
+  const all = [api, node("MOD-users", "Users"), node("CMP-users-page", "UsersPage", { calls: ["API-get-users"] })];
+  const facts = JSON.parse(criticFacts(api, all));
+  const names = Object.values(facts.relationships).flat();
+  assert.ok(names.includes("Users"), JSON.stringify(facts.relationships));
+  assert.ok(names.includes("UsersPage"), "incoming: who uses it");
+  assert.ok(!JSON.stringify(facts).includes("MOD-users"));
 });
 
 test("parseVerdict is lenient", () => {

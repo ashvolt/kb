@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { KbStore, getAutoBlock } from "@kbx/spec";
-import { chunkText, cleanTranscript, docxText, intakePlugin, parseExtraction, quoteSupport, runDiscovery } from "../dist/index.js";
+import { chunkText, cleanTranscript, docxText, intakePlugin, isOpenDecision, parseExtraction, questionGrounded, cleanQuestion, quoteSupport, runDiscovery } from "../dist/index.js";
 
 test("transcripts: timestamps and cue numbers go, speakers are kept and merged", () => {
   const vtt = `WEBVTT
@@ -220,3 +220,109 @@ function zip(files) {
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, cd, end]);
 }
+
+test("intake: a failing model call fails the step and changes nothing; answers that worked are cached", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-intake-"));
+  try {
+    const kbRoot = path.join(root, "kb");
+    await mkdir(path.join(kbRoot, "_assets/sources"), { recursive: true });
+    await writeFile(path.join(kbRoot, "_assets/sources/a.md"), "Customers must be able to cancel an order before it ships.\n");
+    await writeFile(path.join(kbRoot, "_assets/sources/b.md"), "Finance needs a weekly refund report.\n");
+    let calls = 0;
+    const provider = {
+      name: "flaky",
+      isLocal: true,
+      ping: async () => true,
+      complete: async ({ prompt }) => {
+        calls++;
+        if (prompt.includes("refund")) throw new Error("the model started repeating itself");
+        return JSON.stringify({ items: [{ type: "Feature", title: "Cancel an order", quote: "Customers must be able to cancel an order before it ships." }], questions: [] });
+      },
+    };
+    const store = new KbStore(kbRoot);
+    const run = () => runDiscovery({ plugins: [intakePlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), llm: { for: () => provider } });
+    await assert.rejects(run(), /1 model call\(s\) failed, so nothing was changed[\s\S]*b\.md part 1\/1: the model started repeating itself/);
+    assert.equal((await store.loadAll()).nodes.length, 0, "KB untouched");
+    const before = calls;
+    await assert.rejects(run());
+    assert.equal(calls - before, 1, "only the failed call is repeated; the other answer comes from the cache");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("an open decision is a question, never a requirement", () => {
+  const req = (quote) => isOpenDecision({ type: "Requirement", quote });
+  assert.equal(req("We still need to decide who approves refunds."), true);
+  assert.equal(req("Who approves refunds?"), true);
+  assert.equal(req("The approval limit is TBD."), true);
+  assert.equal(req("It is unclear whether refunds need a second approver."), true);
+  assert.equal(req("Warehouse staff must see stock levels before they confirm an order."), false);
+  assert.equal(req("Only administrators may delete an order."), false);
+  // people and questions themselves are not affected
+  assert.equal(isOpenDecision({ type: "Role", quote: "We still need to decide who approves refunds." }), false);
+});
+
+test("intake: one title returned as several kinds becomes one item; open decisions become questions; type prefixes go", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-intake-"));
+  try {
+    const kbRoot = path.join(root, "kb");
+    await mkdir(path.join(kbRoot, "_assets/sources"), { recursive: true });
+    const text = "The operations manager must be able to export all orders to CSV.\nWe still need to decide who approves refunds.\n";
+    await writeFile(path.join(kbRoot, "_assets/sources/notes.md"), text);
+    const q = "The operations manager must be able to export all orders to CSV.";
+    const provider = {
+      name: "fake",
+      isLocal: true,
+      ping: async () => true,
+      complete: async () =>
+        JSON.stringify({
+          items: [
+            { type: "Feature", title: "Feature: Export orders to CSV", description: "Export.", quote: q },
+            { type: "Requirement", title: "Export orders to CSV", description: "Export.", quote: q },
+            { type: "AcceptanceCriteria", title: "Export orders to CSV", description: "Export.", quote: q },
+            { type: "Requirement", title: "Warehouse approves refunds", description: "Guess.", quote: "We still need to decide who approves refunds." },
+            { type: "Role", title: "Role: Operations manager", description: "Exports orders.", quote: q },
+          ],
+          questions: [],
+        }),
+    };
+    const store = new KbStore(kbRoot);
+    await runDiscovery({ plugins: [intakePlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), llm: { for: () => provider } });
+    const ids = (await store.loadAll()).nodes.map((n) => n.fm.id).filter((id) => !id.startsWith("SRC-")).sort();
+    assert.deepEqual(ids, ["FEAT-export-orders-to-csv", "ROLE-operations-manager"]);
+    const src = (await store.loadAll()).nodes.find((n) => n.fm.id === "SRC-notes");
+    assert.match(getAutoBlock(src.body, "extracted"), /We still need to decide who approves refunds\./);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("parseExtraction: a repeated key does not lose the items (qwen2.5:3b answers like this)", () => {
+  const raw = '{"items":[{"type":"Feature","title":"Export orders","description":"d","quote":"q q q q"}],"questions":["Who?"],"items":[],"questions":[]}';
+  const ex = parseExtraction(raw);
+  assert.deepEqual(ex.items.map((x) => x.title), ["Export orders"]);
+  assert.deepEqual(ex.questions, ["Who?"]);
+  assert.deepEqual(parseExtraction('{"items":[{"type":"Role","title":"Role: Customers","description":"","quote":""}],"questions":[]}').items[0].title, "Customers");
+});
+
+test("parseExtraction: a broken object around a valid list keeps the list; nulls are dropped", () => {
+  const raw = 'Sure! {"items":[null,{"type":"Role","title":"Customers","description":"","quote":"x"}],"questions":["Who approves refunds?"], oops}';
+  const ex = parseExtraction(raw);
+  assert.deepEqual(ex.items.map((x) => x.title), ["Customers"]);
+  assert.deepEqual(ex.questions, ["Who approves refunds?"]);
+});
+
+test("a question must be about the text: invented questions are dropped", () => {
+  const brd = "Customers must be able to place an order online. Only administrators may delete an order.";
+  const meeting = "We still need to decide who approves refunds.";
+  assert.equal(questionGrounded("Who approves refunds?", meeting), true);
+  assert.equal(questionGrounded("We still need to decide who approves refunds.", meeting), true);
+  assert.equal(questionGrounded("Who will be responsible for order validation?", brd), false);
+  assert.equal(questionGrounded("Can administrators delete orders?", brd), true);
+});
+
+test("transcript speaker labels are not part of a question", () => {
+  assert.equal(cleanQuestion("Priya (Product): We still need to decide who approves refunds."), "We still need to decide who approves refunds.");
+  assert.equal(cleanQuestion("Who approves refunds?"), "Who approves refunds?");
+});

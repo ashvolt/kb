@@ -129,3 +129,105 @@ def cart(): ...
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("express: routers mounted across files; react routes, components and API calls; entities", async () => {
+  const root = await repo({
+    "server/app.ts": `import express from "express";
+import orders from "./routes/orders";
+const app = express();
+app.use("/api/orders", orders);
+app.get("/health", (req, res) => res.send("ok"));
+`,
+    "server/routes/orders.ts": `import { Router } from "express";
+const router = Router();
+router.get("/", (req, res) => res.json([]));
+router.post("/:id/cancel", (req, res) => res.json({}));
+export default router;
+`,
+    "server/models/order.ts": `import mongoose, { Schema } from "mongoose";
+const OrderSchema = new Schema({ email: String, total: Number });
+export const Order = mongoose.model("Order", OrderSchema);
+`,
+    "web/App.tsx": `import { Routes, Route } from "react-router-dom";
+import OrdersPage from "./OrdersPage";
+export default function App() {
+  return <Routes><Route path="/orders" element={<OrdersPage />} /></Routes>;
+}
+`,
+    "web/OrdersPage.tsx": `export default function OrdersPage() {
+  const load = () => fetch("/api/orders").then((r) => r.json());
+  return <button onClick={load}>Load</button>;
+}
+`,
+    "prisma/schema.prisma": `model Invoice {
+  id     Int    @id
+  amount Float
+}
+`,
+  });
+  try {
+    const r = await scanRepo({ repo: root, include: ["**/*.{ts,tsx}"], exclude: [] });
+    assert.deepEqual(endpoints(r), ["GET /api/orders", "GET /health", "POST /api/orders/:id/cancel"]);
+    const kinds = (k) => r.facts.filter((f) => f.kind === k);
+    assert.deepEqual(kinds("ui-route").map((f) => `${f.path} ${f.component}`), ["/orders OrdersPage"]);
+    assert.ok(kinds("component").some((f) => f.name === "OrdersPage" && f.isPage));
+    assert.deepEqual(kinds("api-call").map((f) => `${f.method} ${f.path}`), ["GET /api/orders"]);
+    assert.deepEqual(kinds("entity").map((f) => `${f.name}: ${f.fields.map((x) => x.name).join(",")}`).sort(), ["Invoice: id,amount", "Order: email,total"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("spring: class-level @RequestMapping prefixes method mappings; JPA entities", async () => {
+  const root = await repo({
+    "src/main/java/shop/OrderController.java": `package shop;
+import org.springframework.web.bind.annotation.*;
+@RestController
+@RequestMapping("/api/orders")
+public class OrderController {
+  @GetMapping
+  public List<Order> all() { return null; }
+  @GetMapping("/{id}")
+  public Order one(@PathVariable Long id) { return null; }
+  @PostMapping(path = "/{id}/cancel")
+  public Order cancel(@PathVariable Long id) { return null; }
+}
+`,
+    "src/main/java/shop/Order.java": `package shop;
+import jakarta.persistence.*;
+@Entity
+public class Order {
+  @Id private Long id;
+  private String status;
+}
+`,
+  });
+  try {
+    const r = await scanRepo({ repo: root, include: ["**/*.java"], exclude: [] });
+    assert.deepEqual(endpoints(r), ["GET /api/orders", "GET /api/orders/{id}", "POST /api/orders/{id}/cancel"]);
+    assert.deepEqual(r.facts.filter((f) => f.kind === "entity").map((f) => f.name), ["Order"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("static plugin: test files and folders are not scanned by default", async () => {
+  const { KbStore } = await import("@kbx/spec");
+  const { staticPlugin, runDiscovery } = await import("../dist/index.js");
+  const route = (p) => `import { Router } from "express";\nconst router = Router();\nrouter.get("${p}", (req, res) => res.end());\nexport default router;\n`;
+  const root = await repo({
+    "src/app.ts": route("/real"),
+    "src/app.test.ts": route("/from-test"),
+    "src/__tests__/fake.ts": route("/from-tests-folder"),
+    "test/helpers.ts": route("/from-test-folder"),
+    "tests/test_api.py": `from fastapi import APIRouter\nrouter = APIRouter()\n\n@router.get("/from-pytest")\ndef f(): ...\n`,
+  });
+  try {
+    const store = new KbStore(path.join(root, "kb"));
+    await runDiscovery({ plugins: [staticPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx") });
+    const titles = (await store.loadAll()).nodes.filter((n) => n.fm.type === "Endpoint").map((n) => n.fm.title);
+    assert.deepEqual(titles, ["GET /real"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
