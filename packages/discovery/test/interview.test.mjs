@@ -62,7 +62,7 @@ test("interview: gap-driven questions become proposed nodes; replay is stable; o
     const who = openQuestions((await store.loadAll()).nodes, await readAnswers(store)).find((q) => q.key === "who:FEAT-cancel-an-order");
     assert.deepEqual(who.choices, ["Customer", "Store manager"]);
     await answer(store, "who:FEAT-cancel-an-order", "1, Finance clerk");
-    assert.match(await readFile(store.abs(INTERVIEW_FILE), "utf8"), /### Who can "Cancel an order"\?\nCustomer\nFinance clerk\n/);
+    assert.match(await readFile(store.abs(INTERVIEW_FILE), "utf8"), /### Who can use "Cancel an order"\?\nCustomer\nFinance clerk\n/);
     assert.deepEqual((await get(store, "FEAT-cancel-an-order")).fm.edges.guarded_by, ["ROLE-customer", "ROLE-finance-clerk"]);
     assert.equal((await get(store, "ROLE-finance-clerk")).fm.status, "proposed");
 
@@ -70,6 +70,14 @@ test("interview: gap-driven questions become proposed nodes; replay is stable; o
     const ac = (await store.loadAll()).nodes.find((n) => n.fm.type === "AcceptanceCriteria");
     assert.deepEqual(ac.fm.attrs, { given: "an order that has not shipped", when: "the customer cancels it", then: "it is marked cancelled" });
     assert.deepEqual(ac.fm.edges.part_of, ["FEAT-cancel-an-order"]);
+    assert.equal(ac.fm.id, "AC-cancel-an-order-given-an-order-that-has-not-shipped-when", "feature + first 8 words");
+    // long criteria: the id is capped, but ends on a whole word
+    const long = "Given administrators synchronising international warehouse reconciliation spreadsheets nightly, when exporting, then it succeeds";
+    await answer(store, "ac:FEAT-export-orders", long);
+    const longAc = (await store.loadAll()).nodes.find((n) => n.fm.type === "AcceptanceCriteria" && n.fm.edges.part_of?.includes("FEAT-export-orders"));
+    const words = new Set(`export orders ${long}`.toLowerCase().split(/[^a-z]+/));
+    assert.ok(longAc.fm.id.length <= 83, longAc.fm.id);
+    for (const w of longAc.fm.id.slice(3).split("-")) assert.ok(words.has(w), `whole word: ${w} in ${longAc.fm.id}`);
     await answer(store, "rules:FEAT-cancel-an-order", "");
     const left = await keys(store);
     assert.ok(!left.some((k) => k.endsWith(":FEAT-cancel-an-order")), "answered questions (even with nothing) are not asked again");

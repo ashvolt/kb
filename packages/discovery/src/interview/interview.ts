@@ -118,7 +118,7 @@ export function openQuestions(nodes: KbNode[], answers: Answer[]): Question[] {
   for (const f of of("Feature")) {
     const near = [...Object.values(f.fm.edges).flat().map((id) => nodes.find((n) => n.fm.id === id)), ...(incoming.get(f.fm.id) ?? [])].filter((n): n is KbNode => !!n && live(n));
     if (!near.some((n) => n.fm.type === "Role"))
-      ask({ key: `who:${f.fm.id}`, section: "features", list: true, text: `Who can "${f.fm.title}"?`, help: "Pick roles by number or name, one per line or comma-separated; a new name adds a role.", choices: roles.map((r) => r.fm.title) });
+      ask({ key: `who:${f.fm.id}`, section: "features", list: true, text: `Who can use "${f.fm.title}"?`, help: "Pick roles by number or name, one per line or comma-separated; a new name adds a role.", choices: roles.map((r) => r.fm.title) });
     if (!near.some((n) => n.fm.type === "AcceptanceCriteria"))
       ask({ key: `ac:${f.fm.id}`, section: "features", list: true, text: `How do we know "${f.fm.title}" works?`, help: "Acceptance criteria, one per line: `Given an order that has not shipped, when the customer cancels it, then it is marked cancelled`." });
     ask({ key: `rules:${f.fm.id}`, section: "features", list: true, optional: true, text: `Are there rules or limits for "${f.fm.title}"?`, help: "One per line, e.g. `Orders over 1000 EUR need a manager's approval`. Leave empty if none." });
@@ -189,7 +189,9 @@ export function interviewDrafts(answers: Answer[], nodes: KbNode[]): NodeDraft[]
 
   const acIds = new Map<string, string>(); // id -> criterion text
   const acId = (feat: string, text: string) => {
-    const base = makeId("AcceptanceCriteria", `${nameOf(feat)} ${text.split(/s+/).slice(0, 8).join(" ")}`);
+    const full = makeId("AcceptanceCriteria", `${nameOf(feat)} ${text.split(/\s+/).slice(0, 8).join(" ")}`);
+    // ids are capped in length: end on a whole word rather than mid-word
+    const base = full.length - full.indexOf("-") - 1 >= 80 && full.lastIndexOf("-") > 3 ? full.slice(0, full.lastIndexOf("-")) : full;
     let id = base;
     for (let i = 2; acIds.has(id) && acIds.get(id) !== text; i++) id = `${base}-${i}`;
     acIds.set(id, text);

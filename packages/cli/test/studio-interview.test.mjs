@@ -26,7 +26,7 @@ test("studio interview: product name prefilled, open questions only, required an
     const who = (await iv.state()).questions.find((q) => q.key === "who:FEAT-cancel-an-order");
     assert.deepEqual(who.choices, ["Customer", "Store manager"]);
     await iv.answer(who.key, "2");
-    assert.match(await readFile(store.abs("_assets/interview/answers.md"), "utf8"), /### Who can "Cancel an order"\?\nStore manager\n/);
+    assert.match(await readFile(store.abs("_assets/interview/answers.md"), "utf8"), /### Who can use "Cancel an order"\?\nStore manager\n/);
     assert.deepEqual((await iv.answer("nfr", "")).created, [], "optional questions accept nothing");
     assert.ok(!(await iv.state()).questions.some((q) => q.key === "nfr"));
   } finally {

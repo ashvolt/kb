@@ -225,7 +225,10 @@ program
         await recordAnswer(store, q, resolveChoices(q, lines.join("\n")));
         const r = await applyInterview(store);
         answered++;
-        if (r.created.length) console.log(pc.green(`  + ${r.created.filter((id) => id !== "SRC-interview").join(", ")}`));
+        const created = r.created.filter((id) => id !== "SRC-interview");
+        const updated = r.updated.filter((id) => id !== "SRC-interview");
+        if (created.length) console.log(pc.green(`  + ${created.join(", ")}`));
+        if (updated.length) console.log(pc.dim(`  ~ ${updated.join(", ")}`));
       }
     } finally {
       rl?.close();
