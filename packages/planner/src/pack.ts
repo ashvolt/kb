@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { getAutoBlock, type EdgeType, type KbNode } from "@kbx/spec";
-import { describeChange, diffKb } from "./diff.js";
+import { describeChange, diffKb, formatValue } from "./diff.js";
 
 export interface PackOptions {
   /** The KB now (head). */
@@ -176,7 +176,7 @@ function nodeSection(n: KbNode, level: number): string {
     ([a], [b]) => (REL_ORDER.indexOf(a) + 1 || 99) - (REL_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b),
   );
   const lines = [`${h} \`${n.fm.id}\`: ${n.fm.title}`, "", `_${facts.join(" · ")}_`];
-  if (attrs.length) lines.push("", ...attrs.map(([k, v]) => `- ${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`));
+  if (attrs.length) lines.push("", ...attrs.map(([k, v]) => `- ${k}: ${formatValue(v)}`));
   if (edges.length) lines.push("", ...edges.map(([rel, ids]) => `- ${rel} → ${ids.map((x) => `\`${x}\``).join(", ")}`));
   const body = clean(n.body, level);
   if (body) lines.push("", body);

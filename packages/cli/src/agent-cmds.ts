@@ -6,7 +6,7 @@ import { LlmRouter } from "@kbx/llm";
 import type { KbStore } from "@kbx/spec";
 import { verifyKb } from "@kbx/verify";
 import { BUILDER_PRESETS, BuiltinBuilder, CommandBuilder, runAgent, type Builder, type CheckResult } from "@kbx/agent";
-import { context } from "./flow-cmds.js";
+import { context, mergeHow } from "./flow-cmds.js";
 import type { ResolvedConfig } from "./config.js";
 
 const ok = (m: string) => console.log(`${pc.green("✓")} ${m}`);
@@ -74,8 +74,9 @@ export function registerAgentCommands(program: Command) {
       if (r.ok) {
         ok(`${pc.bold(id)} built on ${pc.cyan(r.branch)}${r.commit ? ` (${r.commit.slice(0, 10)})` : ""}`);
         if (r.pr) {
-          ok(`pull request: ${pc.cyan(r.pr.url)}`);
-          note("When it is merged: kbx sync");
+          const merge = await mergeHow(f, r.branch);
+          ok(`${merge.plain ? "review" : "pull request"}: ${pc.cyan(r.pr.url)}`);
+          note(`Next: ${merge.text}, then: kbx sync`);
         } else note(`Review the commit, then: kbx work submit ${id}`);
       } else {
         warn(`${pc.bold(id)} ${r.gaveUp ? "stopped by the builder" : "did not pass"}; changes left uncommitted on ${r.branch} for a person`);

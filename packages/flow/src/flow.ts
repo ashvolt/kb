@@ -522,7 +522,7 @@ export async function syncWork(f: FlowOptions): Promise<SyncChange[]> {
         continue;
       }
       if (pr.state === "merged") {
-        await set(byId.get(n.fm.id)!, "done", `pull request merged (${pr.url})`);
+        await set(byId.get(n.fm.id)!, "done", host.kind === "git" ? `${pr.id} merged` : `pull request merged (${pr.url})`);
         // tasks of a merged story are done too
         if (n.fm.type === "Story")
           for (const t of nodes.filter((x) => x.fm.type === "Task" && x.fm.edges.part_of?.includes(n.fm.id)))

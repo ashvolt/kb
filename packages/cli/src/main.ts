@@ -121,7 +121,7 @@ program
     });
     clearLine();
     for (const n of r.notes) warn(n);
-    ok(`checked ${r.results.length} pages: ${pc.green(`${r.counts.pass} passed`)} · ${pc.yellow(`${r.counts.warn} warnings`)} · ${pc.red(`${r.counts.fail} failed`)} · ${r.counts.info} notes`);
+    ok(`checked ${r.results.length} pages, ${r.counts.pass + r.counts.warn + r.counts.fail + r.counts.info} checks: ${pc.green(`${r.counts.pass} passed`)} · ${pc.yellow(`${r.counts.warn} warnings`)} · ${pc.red(`${r.counts.fail} failed`)} · ${r.counts.info} notes`);
     for (const res of r.results) {
       const bad = res.checks.filter((c) => c.outcome === "fail" || c.outcome === "warn");
       if (!bad.length) continue;
@@ -411,7 +411,7 @@ program
     ok(`config: ${path.join(cfg.root, CONFIG_FILE)}`);
     console.log(`  repo: ${cfg.repoAbs}${existsSync(cfg.repoAbs) ? "" : pc.red(" (missing)")}`);
     const m = await readManifest(cfg.kbAbs);
-    console.log(`  kb:   ${cfg.kbAbs} ${m ? pc.dim(`(spec ${m.spec}, view ${m.view}, product ${m.product})`) : pc.red("(no kb.yaml: run kbx init)")}`);
+    console.log(`  kb:   ${cfg.kbAbs} ${m ? pc.dim(`(spec ${m.spec}, view ${m.view}, product ${m.product})`) : pc.dim("(no kb.yaml yet: the first kbx discover, intake or interview creates it)")}`);
     console.log(`  discovery plugins: ${cfg.discovery.plugins.join(", ")}`);
     if (await runtimeCrawlerAvailable()) {
       console.log(`  runtime crawler: ${pc.green("playwright-core available")} ${pc.dim("(uses an installed Edge/Chrome, or npx playwright install chromium)")}`);
@@ -441,11 +441,9 @@ program
       console.log(pc.dim(`  → "${name}"${local ? ` (${local.baseUrl}, model ${local.model})` : ""} is not running: scanning, checks, the interview and the studio work without it; summaries, intake, feature proposals, story narratives and the agent wait for it.`));
       if (local && /:11434\b/.test(local.baseUrl)) console.log(pc.dim(`    Ollama: ollama serve, then ollama pull ${local.model}`));
     }
-    if (!m) return console.log(`\nNext: ${pc.bold("kbx init")}`);
-
     // where the KB stands, and what to do next
     const store = new KbStore(cfg.kbAbs);
-    const { nodes, issues } = await store.loadAll();
+    const { nodes, issues } = existsSync(cfg.kbAbs) ? await store.loadAll() : { nodes: [], issues: [] };
     const { Git } = await import("@kbx/flow");
     const repoRoot = await new Git(cfg.root).root().catch(() => undefined);
     const branch = repoRoot ? await new Git(repoRoot).currentBranch().catch(() => "?") : undefined;
@@ -509,7 +507,7 @@ async function requireManifest(cfg: ResolvedConfig): Promise<Manifest> {
   if (m) return m;
   // KBs created before the manifest existed: create one rather than failing
   const product = await guessProduct(cfg.repoAbs);
-  warn(`no ${path.join(rel(cfg.kbAbs), "kb.yaml")}; creating it (product "${product}")`);
+  console.log(pc.dim(`created ${path.join(rel(cfg.kbAbs), "kb.yaml")} (product "${product}"; rename it there)`));
   return writeManifest(cfg.kbAbs, { product });
 }
 

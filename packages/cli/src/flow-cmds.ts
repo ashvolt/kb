@@ -67,6 +67,14 @@ async function crId(f: FlowOptions, id?: string): Promise<string> {
   throw new Error(`no CR for branch ${branch}${open.length ? ` and ${open.length} open CRs` : ""}; pass a CR id (kbx cr list)`);
 }
 
+/** How a branch gets merged: its pull request on a hosting service, a local merge with plain git (the review is a file). */
+export async function mergeHow(f: FlowOptions, branch: string, target?: string): Promise<{ plain: boolean; text: string }> {
+  const host = f.host ? await f.host().catch(() => undefined) : undefined;
+  if (host && host.kind !== "git") return { plain: false, text: "merge its pull request" };
+  const into = target ?? (await f.git.defaultBranch(f.remote).catch(() => "main"));
+  return { plain: true, text: `merge ${branch} into ${into} (git switch ${into} && git merge --no-ff ${branch})` };
+}
+
 export function registerFlowCommands(program: Command) {
   const cr = program.command("cr").description("spec-first change requests: open → edit the KB → submit → approve (plans the work) → accept");
 
@@ -117,7 +125,8 @@ export function registerFlowCommands(program: Command) {
       ok(`approved by ${r.approvedBy.join(", ")}: ${r.approved.length} node(s) approved`);
       printPlan(r.plan, r.report);
       const first = r.plan.stories[0]?.id ?? "<STORY-id>";
-      note(`Next: merge the CR's pull request, then build each story: kbx agent run ${first} (or kbx work start ${first} to build it yourself)`);
+      const merge = await mergeHow(f, await f.git.currentBranch());
+      note(`Next: ${merge.text}, then build each story: kbx agent run ${first} (or kbx work start ${first} to build it yourself)`);
     });
 
   cr.command("plan [id]")
@@ -181,10 +190,12 @@ export function registerFlowCommands(program: Command) {
     .option("--no-push", "commit locally only")
     .action(async (id: string, o: { draft?: boolean; target?: string; push: boolean }) => {
       const { f } = await context({ push: o.push });
+      const branch = await f.git.currentBranch();
       const r = await submitWork(f, id, o);
       ok(`${pc.bold(id)} in review`);
-      if (r.pr) ok(`pull request: ${pc.cyan(r.pr.url)}`);
-      note("When it is merged: kbx sync");
+      const merge = await mergeHow(f, branch, o.target);
+      if (r.pr) ok(`${merge.plain ? "review" : "pull request"}: ${pc.cyan(r.pr.url)}`);
+      note(`Next: ${merge.text}, then: kbx sync`);
     });
 
   work

@@ -66,6 +66,7 @@ function note(n: KbNode, inCr: Map<string, string>): string {
   if (inCr.has(n.fm.id)) bits.push(`in ${inCr.get(n.fm.id)}`);
   else if (n.fm.origin && n.fm.origin !== "human") bits.push(n.fm.origin);
   // placeholders ("_Named in the interview; no description yet._") say nothing in a list
-  const s = firstSentence(summaryOf(n).replace(/^_[^_]+_$/, ""));
+  let s = firstSentence(summaryOf(n).replace(/^_[^_]+_$/, ""));
+  if (s.toLowerCase().startsWith(n.fm.title.toLowerCase().slice(0, 40))) s = ""; // says what the title says
   return `  ${bits.join(" · ")}${s ? ` — ${clip(s, 60)}` : ""}`;
 }

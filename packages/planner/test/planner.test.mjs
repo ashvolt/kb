@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, autoBlock, getAutoBlock, setAutoBlock } from "@kbx/spec";
-import { applyPlan, buildContextPack, describeChange, diffKb, narrateStories, planChanges, specChanges } from "../dist/index.js";
+import { applyPlan, buildContextPack, describeChange, diffKb, formatValue, narrateStories, planChanges, specChanges } from "../dist/index.js";
 
 const fm = (id, type, title, extra = {}) => ({
   id,
@@ -74,6 +74,11 @@ test("diffKb separates spec edits from tool output and status changes", () => {
     ["fields: + reference (String); − b (Number); ~ a (String) → a (Date)"],
   );
   assert.deepEqual(describeChange(listChange("attrs.tags", ["x", "y"], ["y", "x"])), ["tags: order changed"]);
+  // attribute values for people (context packs): lists item by item, never JSON
+  assert.equal(formatValue([{ name: "total", type: "Number" }, { name: "note", type: "String", required: true }]), "total (Number), note (String, required true)");
+  assert.equal(formatValue(["a", "b"]), "a, b");
+  assert.equal(formatValue([]), "—");
+  assert.equal(formatValue("GET"), "GET");
   const spec = specChanges(diff).map((c) => c.id);
   assert.ok(!spec.includes("PAGE-orders"));
   assert.deepEqual(spec.sort(), ["AC-export-dates-iso", "API-get-export", "ENT-order", "FEAT-bulk-cancel", "REQ-export-csv", "TERM-sku"]);
