@@ -332,10 +332,14 @@ export async function publishConfluence(o: {
     const parentId = p.parent ? ids.get(p.parent) : o.config.parentId;
     const hash = stableHash({ title: p.title, parent: p.parent ?? o.config.parentId ?? null, storage: p.storage });
     const e = file.pages[p.key];
-    if (e && e.hash === hash && !o.force) {
-      ids.set(p.key, e.id);
-      unchanged++;
-      continue;
+    if (e && e.hash === hash) {
+      // --force also restores pages edited in Confluence whose KB content did not change; the rest stay as they are
+      const edited = o.force && !o.dryRun && (await o.client!.get(e.id).then((r) => !r || r.version.number !== e.version, () => true));
+      if (!edited) {
+        ids.set(p.key, e.id);
+        unchanged++;
+        continue;
+      }
     }
     if (o.dryRun) {
       ids.set(p.key, e?.id ?? `new:${p.key}`);

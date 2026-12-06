@@ -423,6 +423,14 @@ test("Confluence: page tree, page links, conflicts on Confluence edits, orphans"
     assert.equal(r4.changes.find((c) => c.key === "ENT-order").action, "update");
     assert.match(cf.byTitle("Order").body, /customer order/);
     assert.equal((await readPublishFile(store)).pages["ENT-order"].version, 6);
+    assert.deepEqual(r4.changes.map((c) => c.key), ["ENT-order"], "--force rewrites only what differs");
+    // --force also restores a page edited in Confluence whose KB content did not change
+    const exp = cf.byTitle("Export orders");
+    exp.version.number++;
+    exp.body = "edited";
+    const rf = await publishConfluence({ store, client, config, product: "shop", force: true });
+    assert.deepEqual(rf.changes.map((c) => [c.key, c.action]), [["REQ-export", "update"]]);
+    assert.match(cf.byTitle("Export orders").body, /as CSV/);
 
     // a page kbx did not create already has a new node's title; a removed node is reported, not deleted
     cf.pages.set("9", { id: "9", title: "Invoice", body: "theirs", version: { number: 3 }, labels: [] });
