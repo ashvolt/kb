@@ -20,7 +20,28 @@ export function extractPython(ctx: FileCtx): FileExtract {
     if (p) prefixes.set(left, p);
   }
 
+  // imports: local name -> dotted module path (".x" relative), for following include_router across files
+  for (const st of ctx.root.descendantsOfType(["import_from_statement", "import_statement"])) {
+    if (st.type === "import_from_statement") {
+      const mod = st.childForFieldName("module_name")?.text;
+      if (!mod) continue;
+      for (const n of st.childrenForFieldName("name")) {
+        const name = n.type === "aliased_import" ? n.childForFieldName("name")?.text : n.text;
+        const alias = n.type === "aliased_import" ? n.childForFieldName("alias")?.text : n.text;
+        if (name && alias) out.imports.set(alias, `${mod}${mod.endsWith(".") ? "" : "."}${name}`);
+      }
+    } else {
+      for (const n of st.childrenForFieldName("name")) {
+        if (n.type !== "aliased_import") continue;
+        const name = n.childForFieldName("name")?.text;
+        const alias = n.childForFieldName("alias")?.text;
+        if (name && alias) out.imports.set(alias, name);
+      }
+    }
+  }
+
   walk(ctx.root, (n) => {
+    if (n.type === "call") mountCall(n);
     if (n.type === "decorated_definition") {
       routeDecorators(n);
       return;
@@ -64,9 +85,23 @@ export function extractPython(ctx: FileCtx): FileExtract {
         methods = list ? list.namedChildren.map((x) => (strLit(x) ?? "").toUpperCase()).filter(Boolean) : ["GET"];
       } else if (attr === "api_route") methods = ["ANY"];
       else continue;
+      // raw: the final path depends on include_router / register_blueprint, possibly in other files
       for (const method of methods)
-        out.facts.push({ kind: "endpoint", method, path: prefix + (p.startsWith("/") || !p ? p : "/" + p), handler, framework, loc: loc(file, n) });
+        out.rawEndpoints.push({ method, path: prefix + (p.startsWith("/") || !p ? p : "/" + p), handler, framework, obj, loc: loc(file, n) });
     }
+  }
+
+  /** `app.include_router(users.router, prefix="/users")`, `app.register_blueprint(bp, url_prefix="/x")`. */
+  function mountCall(call: Node) {
+    const fn = call.childForFieldName("function");
+    const attr = fn?.type === "attribute" ? fn.childForFieldName("attribute")?.text : undefined;
+    if (attr !== "include_router" && attr !== "register_blueprint") return;
+    const target = call.childForFieldName("arguments")?.namedChildren.find((a) => a.type !== "keyword_argument");
+    if (!target || (target.type !== "identifier" && target.type !== "attribute")) return;
+    const kw = kwargs(call);
+    // a prefix that is not a literal (settings.api_prefix) cannot be known: mount without it
+    const prefix = kw.get("prefix") ?? kw.get("url_prefix") ?? "";
+    out.mounts.push({ prefix, ident: target.text.split(".")[0]! });
   }
 
   function entityClass(cls: Node) {

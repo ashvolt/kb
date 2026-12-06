@@ -92,7 +92,7 @@ function resolveMountedEndpoints(perFile: Map<string, FileExtract>, fileSet: Set
   for (const [file, ex] of perFile) {
     for (const m of ex.mounts) {
       const spec = ex.imports.get(m.ident);
-      const to = spec ? resolveImport(file, spec, fileSet) : file;
+      const to = spec ? (file.endsWith(".py") ? resolvePyImport(file, spec, fileSet) : resolveImport(file, spec, fileSet)) : file;
       if (to) edges.push({ from: file, to, prefix: m.prefix, ident: m.ident });
     }
   }
@@ -127,6 +127,32 @@ function resolveImport(from: string, spec: string, files: Set<string>): string |
   const base = path.posix.normalize(path.posix.join(path.posix.dirname(from), spec)).replace(/\.(js|mjs|cjs)$/, "");
   const cands = [base, ...[".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"].flatMap((e) => [base + e, `${base}/index${e}`])];
   return cands.find((c) => files.has(c));
+}
+
+/**
+ * Python: `app.api.routes.users` / `.users.router` -> the module file. The last segment may be a
+ * name inside the module (`from .users import router`), so shorter paths are tried too. Absolute
+ * modules may live under a source root (src/), so they match by path suffix when that is unique.
+ */
+function resolvePyImport(from: string, spec: string, files: Set<string>): string | undefined {
+  const dots = spec.match(/^\.*/)![0].length;
+  const parts = spec.slice(dots).split(".").filter(Boolean);
+  let base = "";
+  if (dots) {
+    const dir = path.posix.dirname(from).split("/");
+    base = dir.slice(0, dir.length - (dots - 1)).filter((d) => d && d !== ".").join("/");
+  }
+  for (let n = parts.length; n >= 1; n--) {
+    const mod = [base, ...parts.slice(0, n)].filter(Boolean).join("/");
+    for (const c of [`${mod}.py`, `${mod}/__init__.py`]) {
+      if (files.has(c)) return c;
+      if (!dots) {
+        const hits = [...files].filter((x) => x.endsWith(`/${c}`));
+        if (hits.length === 1) return hits[0];
+      }
+    }
+  }
+  return undefined;
 }
 
 async function projectName(repo: string): Promise<string> {

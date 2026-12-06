@@ -16,8 +16,15 @@ const DEFAULT_EXCLUDE = [
   "**/.venv/**",
   "**/venv/**",
   "**/__pycache__/**",
+  // tests describe the app's behaviour from outside; their fake routes and fixtures are not the app
   "**/*.test.*",
   "**/*.spec.*",
+  "**/test/**",
+  "**/tests/**",
+  "**/__tests__/**",
+  "**/test_*.py",
+  "**/*_test.py",
+  "**/conftest.py",
   "**/*.d.ts",
   "**/*.min.js",
 ];
