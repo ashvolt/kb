@@ -1,0 +1,38 @@
+{
+  "note": "Planted summaries for the critic, on examples/sample-app endpoints (code in backend/src/routes). The last two cases state relations from the KB (used by, reads, part of), which real summaries do. 'good' is true to the code; every 'bad' one has exactly one planted error. A good critic passes the good ones and flags the bad ones.",
+  "cases": [
+    { "node": "DELETE /api/orders/:param", "good": "Deletes an order by its id. Only users with the admin role may call it. It answers 204 with no content.",
+      "bad": [
+        { "error": "wrong-role", "text": "Deletes an order by its id. Any logged-in customer may call it. It answers 204 with no content." },
+        { "error": "wrong-behaviour", "text": "Marks an order as cancelled by its id instead of deleting it. Only users with the admin role may call it." }
+      ] },
+    { "node": "GET /api/orders/export/csv", "good": "Returns all orders as CSV text with the order id, customer email and total. Only users with the manager role may call it.",
+      "bad": [
+        { "error": "wrong-format", "text": "Returns all orders as a PDF report with the order id, customer email and total. Only users with the manager role may call it." },
+        { "error": "wrong-role", "text": "Returns all orders as CSV text with the order id, customer email and total. Anyone can call it without logging in." }
+      ] },
+    { "node": "POST /api/orders", "good": "Creates an order with the status pending and returns it with 201. An order without items is refused with 400.",
+      "bad": [
+        { "error": "wrong-value", "text": "Creates an order with the status paid and returns it with 201. An order without items is refused with 400." },
+        { "error": "invented-rule", "text": "Creates an order with the status pending and returns it with 201. Orders above 1000 EUR need a manager's approval." }
+      ] },
+    { "node": "GET /api/orders/:param", "good": "Returns one order by its id, or 404 when there is no such order.",
+      "bad": [
+        { "error": "wrong-status", "text": "Returns one order by its id, or 500 when there is no such order." },
+        { "error": "wrong-behaviour", "text": "Returns one order by its id and marks it as read, or 404 when there is no such order." }
+      ] },
+    { "node": "PATCH /api/users/:param", "good": "Updates a user by id with the fields sent in the request body and returns the user. The code checks no role or permission.",
+      "bad": [
+        { "error": "wrong-role", "text": "Updates a user by id with the fields sent in the request body. Only administrators may call it." },
+        { "error": "invented-field", "text": "Updates only the user's email address and sends a confirmation email." }
+      ] },
+    { "node": "POST /api/orders", "good": "The new order form uses this endpoint to create an order. It writes the order with the status pending, and an order without items is refused with 400.",
+      "bad": [
+        { "error": "wrong-relation", "text": "The users page uses this endpoint to create an order. It writes the order with the status pending, and an order without items is refused with 400." }
+      ] },
+    { "node": "GET /api/users", "good": "Lists all users for the users page, read from the user records. Part of the Users area.",
+      "bad": [
+        { "error": "wrong-relation", "text": "Lists all users for the order detail page, read from the order records. Part of the Orders area." }
+      ] }
+  ]
+}

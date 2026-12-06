@@ -1,0 +1,183 @@
+{
+  "note": "Answer key for any RealWorld (Conduit) backend, from the public RealWorld API spec. Paths are compared without a leading /api. Feature groups are fine-grained on purpose: a proposed feature that covers several groups hits all of them.",
+  "endpoints": [
+    "POST /users/login",
+    "POST /users",
+    "GET /user",
+    "PUT /user",
+    "GET /profiles/:param",
+    "POST /profiles/:param/follow",
+    "DELETE /profiles/:param/follow",
+    "GET /articles",
+    "GET /articles/feed",
+    "GET /articles/:param",
+    "POST /articles",
+    "PUT /articles/:param",
+    "DELETE /articles/:param",
+    "POST /articles/:param/comments",
+    "GET /articles/:param/comments",
+    "DELETE /articles/:param/comments/:param",
+    "POST /articles/:param/favorite",
+    "DELETE /articles/:param/favorite",
+    "GET /tags"
+  ],
+  "infra": [
+    "GET /",
+    "GET /health",
+    "GET /api-docs"
+  ],
+  "features": [
+    {
+      "id": "register",
+      "title": "Register",
+      "endpoints": [
+        "POST /users"
+      ]
+    },
+    {
+      "id": "login",
+      "title": "Log in",
+      "endpoints": [
+        "POST /users/login"
+      ]
+    },
+    {
+      "id": "current-user",
+      "title": "See and update my account",
+      "endpoints": [
+        "GET /user",
+        "PUT /user"
+      ]
+    },
+    {
+      "id": "profile",
+      "title": "View a profile",
+      "endpoints": [
+        "GET /profiles/:param"
+      ]
+    },
+    {
+      "id": "follow",
+      "title": "Follow and unfollow authors",
+      "endpoints": [
+        "POST /profiles/:param/follow",
+        "DELETE /profiles/:param/follow"
+      ]
+    },
+    {
+      "id": "list-articles",
+      "title": "Browse articles",
+      "endpoints": [
+        "GET /articles"
+      ]
+    },
+    {
+      "id": "feed",
+      "title": "Read my feed",
+      "endpoints": [
+        "GET /articles/feed"
+      ]
+    },
+    {
+      "id": "read-article",
+      "title": "Read an article",
+      "endpoints": [
+        "GET /articles/:param"
+      ]
+    },
+    {
+      "id": "create-article",
+      "title": "Write an article",
+      "endpoints": [
+        "POST /articles"
+      ]
+    },
+    {
+      "id": "edit-article",
+      "title": "Edit an article",
+      "endpoints": [
+        "PUT /articles/:param"
+      ]
+    },
+    {
+      "id": "delete-article",
+      "title": "Delete an article",
+      "endpoints": [
+        "DELETE /articles/:param"
+      ]
+    },
+    {
+      "id": "comments",
+      "title": "Comment on articles",
+      "endpoints": [
+        "POST /articles/:param/comments",
+        "GET /articles/:param/comments",
+        "DELETE /articles/:param/comments/:param"
+      ]
+    },
+    {
+      "id": "favorite",
+      "title": "Favorite articles",
+      "endpoints": [
+        "POST /articles/:param/favorite",
+        "DELETE /articles/:param/favorite"
+      ]
+    },
+    {
+      "id": "tags",
+      "title": "See popular tags",
+      "endpoints": [
+        "GET /tags"
+      ]
+    }
+  ],
+  "summaryFacts": {
+    "_note": "Key facts a correct summary states, per endpoint. Each inner list is one fact; any of its word stems counts.",
+    "POST /users/login": [
+      [
+        "log in",
+        "login",
+        "logs in",
+        "sign in",
+        "authenticat"
+      ]
+    ],
+    "POST /users": [
+      [
+        "creat",
+        "regist",
+        "sign up",
+        "new user",
+        "new account"
+      ]
+    ],
+    "GET /user": [
+      [
+        "current",
+        "logged",
+        "authenticat",
+        "own"
+      ],
+      [
+        "user"
+      ]
+    ],
+    "PUT /user": [
+      [
+        "updat",
+        "chang",
+        "edit"
+      ]
+    ],
+    "GET /profiles/:param": [
+      [
+        "profile"
+      ]
+    ],
+    "POST /profiles/:param/follow": [
+      [
+        "follow"
+      ]
+    ]
+  }
+}

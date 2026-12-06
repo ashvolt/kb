@@ -1,0 +1,326 @@
+{
+  "note": "Answer key for examples/sample-app (code) and its intake documents (orders-brd.md, 2026-11-30-planning.vtt). Written by hand from the sources. GET /api/reports/summary is left out on purpose: it exists only in runtime-demo.mjs (to test the crawler), not in the scanned code.",
+  "endpoints": [
+    "GET /api/orders",
+    "GET /api/orders/:param",
+    "POST /api/orders",
+    "DELETE /api/orders/:param",
+    "GET /api/orders/export/csv",
+    "GET /api/users",
+    "PATCH /api/users/:param",
+    "GET /billing/invoices/:param",
+    "POST /billing/invoices",
+    "GET /inventory/stock/:param",
+    "POST /inventory/stock/:param/reserve"
+  ],
+  "infra": [
+    "GET /health"
+  ],
+  "features": [
+    {
+      "id": "list-orders",
+      "title": "See orders",
+      "endpoints": [
+        "GET /api/orders"
+      ]
+    },
+    {
+      "id": "order-detail",
+      "title": "See one order",
+      "endpoints": [
+        "GET /api/orders/:param"
+      ]
+    },
+    {
+      "id": "place-order",
+      "title": "Place an order",
+      "endpoints": [
+        "POST /api/orders"
+      ]
+    },
+    {
+      "id": "delete-order",
+      "title": "Delete an order",
+      "endpoints": [
+        "DELETE /api/orders/:param"
+      ]
+    },
+    {
+      "id": "export-csv",
+      "title": "Export orders to CSV",
+      "endpoints": [
+        "GET /api/orders/export/csv"
+      ]
+    },
+    {
+      "id": "users",
+      "title": "Manage users and roles",
+      "endpoints": [
+        "GET /api/users",
+        "PATCH /api/users/:param"
+      ]
+    },
+    {
+      "id": "invoices",
+      "title": "Invoices",
+      "endpoints": [
+        "GET /billing/invoices/:param",
+        "POST /billing/invoices"
+      ]
+    },
+    {
+      "id": "stock",
+      "title": "Stock levels and reservations",
+      "endpoints": [
+        "GET /inventory/stock/:param",
+        "POST /inventory/stock/:param/reserve"
+      ]
+    }
+  ],
+  "intake": {
+    "sources": [
+      "orders-brd.md",
+      "2026-11-30-planning.vtt"
+    ],
+    "items": [
+      {
+        "id": "place-online",
+        "types": [
+          "Feature",
+          "Requirement",
+          "UserFlow"
+        ],
+        "all": [
+          "place",
+          "order"
+        ]
+      },
+      {
+        "id": "cancel",
+        "types": [
+          "Feature",
+          "Requirement",
+          "UserFlow",
+          "BusinessRule"
+        ],
+        "all": [
+          "cancel"
+        ]
+      },
+      {
+        "id": "export-csv",
+        "types": [
+          "Feature",
+          "Requirement"
+        ],
+        "all": [
+          "export"
+        ]
+      },
+      {
+        "id": "revenue-report",
+        "types": [
+          "Feature",
+          "Requirement"
+        ],
+        "all": [
+          "revenue"
+        ]
+      },
+      {
+        "id": "stock-levels",
+        "types": [
+          "Feature",
+          "Requirement",
+          "BusinessRule"
+        ],
+        "all": [
+          "stock"
+        ]
+      },
+      {
+        "id": "admin-delete",
+        "types": [
+          "BusinessRule",
+          "Requirement"
+        ],
+        "all": [
+          "delet"
+        ]
+      },
+      {
+        "id": "one-item",
+        "types": [
+          "BusinessRule",
+          "Requirement",
+          "AcceptanceCriteria"
+        ],
+        "all": [
+          "item"
+        ]
+      },
+      {
+        "id": "list-speed",
+        "types": [
+          "NFR",
+          "Requirement"
+        ],
+        "any": [
+          "second",
+          "load",
+          "perform",
+          "10,000",
+          "10000"
+        ]
+      },
+      {
+        "id": "customers",
+        "types": [
+          "Persona",
+          "Role",
+          "Stakeholder"
+        ],
+        "all": [
+          "customer"
+        ]
+      },
+      {
+        "id": "ops-manager",
+        "types": [
+          "Persona",
+          "Role",
+          "Stakeholder"
+        ],
+        "any": [
+          "operations",
+          "manager"
+        ]
+      },
+      {
+        "id": "finance",
+        "types": [
+          "Persona",
+          "Role",
+          "Stakeholder"
+        ],
+        "all": [
+          "financ"
+        ]
+      },
+      {
+        "id": "warehouse",
+        "types": [
+          "Persona",
+          "Role",
+          "Stakeholder"
+        ],
+        "all": [
+          "warehouse"
+        ]
+      },
+      {
+        "id": "admins",
+        "types": [
+          "Persona",
+          "Role",
+          "Stakeholder"
+        ],
+        "all": [
+          "admin"
+        ]
+      }
+    ],
+    "allowed": [
+      "Capability",
+      "Term",
+      "Integration",
+      "Stakeholder",
+      "Role",
+      "Persona"
+    ],
+    "openQuestions": [
+      {
+        "id": "refund-approver",
+        "any": [
+          "refund"
+        ]
+      }
+    ],
+    "notRequirements": [
+      {
+        "id": "refund-approver",
+        "any": [
+          "refund"
+        ],
+        "note": "an open decision, not a requirement"
+      }
+    ]
+  },
+  "summaryFacts": {
+    "_note": "Key facts a correct summary states, per endpoint. Each inner list is one fact; any of its word stems counts.",
+    "GET /api/orders": [
+      [
+        "list",
+        "all orders",
+        "orders"
+      ],
+      [
+        "status",
+        "filter"
+      ]
+    ],
+    "GET /api/orders/:param": [
+      [
+        "one order",
+        "single",
+        "an order",
+        "order by",
+        "specific"
+      ],
+      [
+        "404",
+        "not found",
+        "does not exist",
+        "no such"
+      ]
+    ],
+    "POST /api/orders": [
+      [
+        "creat",
+        "place",
+        "new order",
+        "add"
+      ],
+      [
+        "item"
+      ],
+      [
+        "pending"
+      ]
+    ],
+    "DELETE /api/orders/:param": [
+      [
+        "delet",
+        "remov"
+      ],
+      [
+        "admin"
+      ]
+    ],
+    "GET /api/orders/export/csv": [
+      [
+        "csv"
+      ],
+      [
+        "manager"
+      ]
+    ],
+    "GET /api/users": [
+      [
+        "list",
+        "all users",
+        "users"
+      ]
+    ]
+  }
+}

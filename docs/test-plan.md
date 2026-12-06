@@ -1,0 +1,173 @@
+# Test plan: discovery to spec
+
+> **Audience:** developers and testers working on kbx.
+> **Scope:** everything up to an approved spec. That covers reading code, documents, meetings and designs, the proposals a model makes, the checks on those proposals, review, and the generated documents. Writing code from the spec (planner, agent) is out of scope here and gets its own plan.
+
+## 1. What "working" means
+
+A spec produced by kbx must be:
+
+1. **Grounded.** Every page points at evidence: a file and line range, a quote from a source document, or something observed in the running app. A model's proposal without evidence is rejected with a reason, never written.
+2. **Reviewable.** Nothing a model writes becomes `approved` on its own. It lands as `proposed` or `draft` and waits in the review queue.
+3. **Stable.** Running discovery again on unchanged code and documents changes no file. Human edits and review decisions survive every rerun.
+4. **Private.** With `llm.localOnly` (the default), no code or document leaves the machine.
+5. **Robust.** A model that is slow, wrong or answers garbage can make a step fail, but it cannot corrupt the KB.
+
+## 2. Test levels
+
+| Level | What | Where | How to run | When |
+|---|---|---|---|---|
+| L1 Unit | One module, fake model, small fixtures | `packages/*/test/*.test.mjs` | `pnpm test` | every change |
+| L2 Pipeline | Whole path on `examples/sample-app` with a scripted model: scan, documents, features, summaries, verify, generated documents, rerun | `packages/cli/test/pipeline.test.mjs` | `pnpm test` | every change |
+| L3 Benchmark | Real local models on real code and documents, scored against answer keys | `bench/` | `node bench/run.mjs --models …` | model or prompt changes, before a release |
+| L4 Exploratory | A person runs kbx on an unfamiliar repo and reviews the KB | public repos, own projects | `kbx init && kbx discover` | before a release |
+
+L1 and L2 need no model and no network and run in about a minute. L3 needs Ollama and takes from minutes (small models) to hours (14b on a CPU).
+
+## 3. Test cases
+
+Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ not yet automated (see section 6).
+
+### 3.1 Static code scan (no model)
+
+| ID | Case | Expected | Automated in | Status |
+|---|---|---|---|---|
+| S-01 | Express routers mounted in another file (`app.use("/api/orders", router)`) | full path `/api/orders/...` | static.test: express | ✅ |
+| S-02 | FastAPI `include_router(prefix=…)` across modules, aliases, nesting, relative imports | full paths; non-literal prefixes ignored | static.test: fastapi | ✅ |
+| S-03 | Flask blueprints with `url_prefix` | full paths, one endpoint per method | static.test: flask | ✅ |
+| S-04 | Spring `@RequestMapping` on the class plus `@GetMapping` and friends | prefixed paths | static.test: spring | ✅ |
+| S-05 | React Router routes, page components, `fetch` calls | ui-route, component (page), api-call | static.test: express | ✅ |
+| S-06 | Entities: Mongoose, Prisma, JPA (SQLAlchemy, Django and SQLModel in the extractor) | entity with fields | static.test: express, spring | ✅ |
+| S-07 | Test files and folders (`*.test.*`, `test/`, `tests/`, `__tests__/`, `test_*.py`, `conftest.py`) | not scanned | static.test: test files | ✅ |
+| S-08 | RealWorld API in Express, FastAPI, Spring | 19 of 19 endpoints, no extras | bench: static | ✅ 100% |
+| S-09 | Sample app (Express, Python billing, Java inventory) | 12 of 12 endpoints | bench: static; pipeline.test | ✅ |
+| S-10 | KB folder and `.kbx` never scanned | not in facts | plugin.ts (by construction) | ⬜ |
+
+### 3.2 Runtime crawl (Playwright)
+
+| ID | Case | Expected | Automated in | Status |
+|---|---|---|---|---|
+| R-01 | Concrete URLs map to route templates (`/orders/42` → `/orders/:id`) | template match | runtime.test | ✅ |
+| R-02 | Crawl of a running app: runtime evidence on static nodes, runtime-only pages found, nothing clicked that changes data | as described | runtime.test | ✅ |
+| R-03 | No browser available | clear message from `kbx doctor` and discover | (manual) | ⬜ |
+
+### 3.3 Documents and meetings (intake)
+
+| ID | Case | Expected | Automated in | Status |
+|---|---|---|---|---|
+| I-01 | Transcript cleanup (VTT/SRT): timestamps go, speakers stay | clean text | intake.test | ✅ |
+| I-02 | DOCX text and headings | markdown text | intake.test | ✅ |
+| I-03 | Quote check: verbatim passes, paraphrase and invention fail | support score | intake.test | ✅ |
+| I-04 | Grounded items become proposed nodes with source links; invented ones are rejected | as described | intake.test | ✅ |
+| I-05 | Missing quotes get one repair round; a made-up repair still fails | as described | intake.test | ✅ |
+| I-06 | Grouping named by several features becomes a capability; one mention does not | as described | intake.test | ✅ |
+| I-07 | Open decisions stay questions ("Who approves refunds?") | question on the source page, no requirement | intake: pipeline.test; bench: intake | ✅ / 🟡 |
+| I-08 | Real model on the sample BRD and meeting | recall and precision against `bench/gold/shop.json` | bench: intake | 🟡 |
+| I-09 | Audio through a local transcriber | text, audio stays local | (needs whisper.cpp) | ⬜ |
+| I-10 | An item whose quote is an open decision ("we still need to decide…", "TBD", a question) is never a requirement, rule or feature | moved to the source's questions | intake.test | ✅ |
+| I-11 | One title returned as Feature, Requirement and acceptance criterion becomes one item; "Capability: Capability: X" becomes "X" | one node, evidence merged | intake.test | ✅ |
+| I-12 | People and roles named in the text become Role/Stakeholder items | all five roles of the sample BRD | bench: intake | 🟡 |
+| I-13 | A failing model call fails the step and changes nothing; only the failed call is retried | as described | intake.test | ✅ |
+| I-14 | A question about something the text never mentions is dropped (listed on the source page) | as described | intake.test | ✅ |
+| I-15 | A repeated JSON key or a broken object around a valid list does not lose the items | items kept | intake.test | ✅ |
+| I-16 | Same input, same model: identical proposals (temperature 0, fixed seed) | identical | bench (qwen2.5:7b intake twice) | 🟡 |
+
+### 3.4 Guided interview and Figma
+
+| ID | Case | Expected | Automated in | Status |
+|---|---|---|---|---|
+| V-01 | Questions come from gaps in the KB; answers become proposed nodes; replay is stable | as described | interview.test | ✅ |
+| V-02 | Studio interview: required answers, choices stored as names | as described | studio-interview.test | ✅ |
+| F-01 | Figma frames, components, prototype links become pages, components, navigation; code nodes linked, not duplicated | as described | figma.test (fake API) | ✅ |
+
+### 3.5 Features from code
+
+| ID | Case | Expected | Automated in | Status |
+|---|---|---|---|---|
+| FT-01 | Proposals need real members, verbatim evidence, connected parts and title words found in the facts | rejects listed with reasons on the module page | features.test | ✅ |
+| FT-02 | Proposals map onto existing features (from documents or people) instead of duplicating them | link, no new node | features.test | ✅ |
+| FT-03 | Coverage round: parts no feature claims are asked about once more | attached or new feature | features.test | ✅ |
+| FT-04 | Same-file endpoints count as connected; the HTTP method grounds the title verb | accepted | features.test: judge | ✅ |
+| FT-05 | Rejected (deprecated) features are not proposed again; approved ones keep their links | as described | features.test | ✅ |
+| FT-06 | Real model on the sample app and the Express RealWorld app | recall and precision against the answer keys | bench: features | 🟡 |
+
+### 3.6 Summaries and the critic
+
+| ID | Case | Expected | Automated in | Status |
+|---|---|---|---|---|
+| SU-01 | Only placeholder summaries are written; a summary a person wrote is never replaced | as described | pipeline.test (rerun) | ✅ |
+| SU-02 | Junk answers (JSON, lists, refusals, too short or long) are not written | placeholder stays, failure reported | pipeline.test: garbage | ✅ |
+| SU-03 | Real model: roles and login named when the code has them, nothing invented | per-summary checks | bench: summaries | 🟡 |
+| VE-01 | Evidence and corroboration set confidence; problems go to the review queue | as described | verify.test | ✅ |
+| VE-02 | Critic rejecting a summary sends it to review; verdicts cached | as described | verify.test | ✅ |
+| VE-03 | Complaints about what a summary leaves out do not count | pass | verify.test | ✅ |
+| VE-04 | Real model: passes true summaries, catches planted errors (incl. wrong relations) | `bench/gold/critique.json` | bench: critique | 🟡 |
+| SU-04 | Summaries with guessing words (likely, probably, typically, appears to be) are not written | "answer not used" | pipeline.test: shape check | ✅ |
+| SU-05 | Source documents and the Product page are not summarised by a model | placeholder stays for a person | enrich (by construction); E2E | 🟡 |
+| VE-05 | A "partly supported" verdict is an advisory note by default; `--strict-critique` sends it to review | info / warn | verify.test | ✅ |
+| VE-06 | A critic "problem" that only repeats a fact ("Reads: Order") is dropped | pass | verify.test | ✅ |
+| VE-07 | The critic gets relations by page name in both directions, not bare ids | names in the prompt | verify.test: criticFacts | ✅ |
+
+### 3.7 KB, review and documents
+
+| ID | Case | Expected | Automated in | Status |
+|---|---|---|---|---|
+| K-01 | Rerun on unchanged input is byte-identical | no file changes | reconcile.test; pipeline.test | ✅ |
+| K-02 | Human content and edges survive regeneration | as described | reconcile.test | ✅ |
+| K-03 | Vanished things become stale, never deleted; flow statuses never changed by discovery | as described | reconcile.test | ✅ |
+| RV-01 | Review queue: approve, reject, verify, flag, deprecate with globs; CR pages left to the CR | as described | review.test | ✅ |
+| D-01 | Generated documents: tables, trees, traceability matrices, warnings instead of crashes | as described | render.test | ✅ |
+| D-02 | Documents from a discovered KB: features and rules in the functional spec, stakeholders in the BRD, endpoints in the LLD | as described | pipeline.test | ✅ |
+| D-03 | Rejected (deprecated) pages are left out of documents unless a template asks for that status | as described | render.test | ✅ |
+| D-04 | Open questions from sources appear in the BRD with a link to their source; BRD lists users and roles | as described | render.test; pipeline.test | ✅ |
+
+### 3.8 Models, privacy and robustness
+
+| ID | Case | Expected | Automated in | Status |
+|---|---|---|---|---|
+| L-01 | `localOnly`: cloud providers refused for every task | error naming the setting | ollama.test: privacy | ✅ |
+| L-02 | Ollama gets a real context window (16k), not its 4096 default | `num_ctx` sent | ollama.test | ✅ |
+| L-03 | Streaming replies (Ollama, OpenAI SSE, plain JSON) | text assembled | ollama.test | ✅ |
+| L-04 | Caches keyed by model: switching models never reuses answers | different keys | ollama.test | ✅ |
+| L-05 | `kbx init` picks an installed model | model in config | ollama.test: pickLocalModel | ✅ |
+| L-06 | A plugin that fails does not stop the others or mark their nodes stale | as described | run.test | ✅ |
+| L-07 | A model answering garbage: no proposals, no junk in the KB, code scan intact | as described | pipeline.test: garbage | ✅ |
+| L-08 | A model stuck repeating itself is stopped early, not run to the token limit | error "started repeating itself", answer discarded | ollama.test: isLooping; bench (llama3.2) | ✅ |
+| L-09 | A slow model call has a time limit (`llm.providers.*.timeoutMs`, bench `--timeout`) | call fails, step reports it | bench | 🟡 |
+| L-10 | Summaries that are code, JSON, lists, refusals or the wrong length never replace the placeholder | "answer not used" | pipeline.test | ✅ |
+| L-11 | A critic that gives no verdict does not fail verify | info result, not cached | bench: critique (llama3.2:1b, 10 no-verdicts) | 🟡 |
+
+## 4. Benchmark (L3)
+
+`bench/run.mjs` runs each stage for each model on fresh copies and scores the result against answer keys, without asking a model to judge:
+
+| Stage | Corpus | Answer key | Score |
+|---|---|---|---|
+| static | sample app, RealWorld Express, FastAPI, Spring | `gold/shop.json`, `gold/realworld.json` | endpoint F1 |
+| intake | sample app BRD + meeting transcript | `gold/shop.json` → `intake` | F1 of typed recall and precision (−10% if an open decision becomes a requirement) |
+| features | sample app, RealWorld Express | feature groups by endpoint | F1 of group recall and grounded precision |
+| summaries | 6 endpoints per corpus | rules over the code | share of checks passed |
+| critique | 5 true, 10 planted-error summaries | `gold/critique.json` | balanced accuracy |
+
+Overall: 25% intake, 25% features, 20% summaries, 20% critic, 10% reliability. The report (`bench/results/report.md`) ranks the models and lists every miss, so a score can always be traced to concrete items.
+
+The answer keys are judgments written by hand. When a model finds something real that the key lacks, fix the key, and say so in its `note`.
+
+## 5. Exit criteria for "spec ready"
+
+- L1 and L2: all pass.
+- Static scan: 100% on the four benchmark corpora.
+- With the recommended local model: intake and features F1 ≥ 70%, summaries ≥ 85%, no stage errors.
+- The critic: only an "unsupported" verdict moves a page to review by default; "partly" is an advisory note on the page. On the real sample app, qwen2.5:7b's "partly" verdicts were mostly wrong (23 of 23 pages flagged before this rule), although it scores 89% on the planted test. Use `--strict-critique` only with a critic that scores ≥ 90% and is a different model from the writer.
+- Reruns: the same input and model give the same KB (temperature 0).
+
+## 6. Not yet covered
+
+| Gap | Why it matters | Next step |
+|---|---|---|
+| Runtime crawl without a browser, and on a real app in CI | Playwright is central to brownfield discovery | add a CI job with Chromium; doctor message test |
+| Audio transcription | meetings are a main source for greenfield | test with a short clip and whisper.cpp when available |
+| Large repositories (thousands of files) | time and memory | benchmark on a big open-source app |
+| Frameworks not scanned: Vue, Angular templates, GraphQL, gRPC, .NET, Go | many real apps | add extractors when needed; the benchmark shows the gap |
+| Repo docs as input (README, /docs) for brownfield | part of the original plan, not built | see the end-to-end report |
+| S-10 (KB never scanned) | by construction only | small unit test |
