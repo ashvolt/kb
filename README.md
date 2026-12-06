@@ -32,7 +32,7 @@ Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/k
 | Package | Use it for | Status |
 |---|---|---|
 | [`@kbx/spec`](packages/spec) | Ontology, schemas, file store, graph index (impact analysis), reconciliation, validation | ✅ |
-| [`@kbx/discovery`](packages/discovery) | Pluggable discovery engine. Built-in plugins: `static` (tree-sitter), `runtime` (Playwright crawler), `intake` (greenfield: documents, transcripts, recordings), `features` (brownfield: feature proposals from code). Load your own plugins by package or path. | ✅ |
+| [`@kbx/discovery`](packages/discovery) | Pluggable discovery engine. Built-in plugins: `static` (tree-sitter), `runtime` (Playwright crawler), `intake` (greenfield: documents, transcripts, recordings), `features` (brownfield: feature proposals from code), `figma` (greenfield: screens and components from a Figma file). Load your own plugins by package or path. | ✅ |
 | [`@kbx/verify`](packages/verify) | The discriminator: code-evidence checks, code↔runtime corroboration, safe GET probes, second-model critique → confidence + review queue | ✅ |
 | [`@kbx/docs`](packages/docs) | Composed-document engine and 8 built-in templates (overridable per KB) | ✅ |
 | [`@kbx/llm`](packages/llm) | Model adapters (Ollama / LM Studio / vLLM / any OpenAI-compatible, Anthropic), per-task routing, local-only guard | ✅ |
@@ -131,6 +131,17 @@ No documents yet? `kbx interview` asks what the KB is still missing and turns ea
 - performance and security targets (NFRs), other systems (integrations), and words that need a definition.
 
 Questions follow the gaps, wherever the nodes came from: a feature found by intake or in the code that has no acceptance criteria gets that question too. Answer a list one item per line (`Title: description` adds a description); `skip` comes back later, `quit` stops, and `kbx interview` picks up where you left off (`--list` shows what is open). The answers are kept as a readable transcript in `kb/_assets/interview/answers.md`; every run rebuilds the nodes from it, so editing an answer there (or answering again) updates the KB. Nodes that intake or a person created are only linked, never rewritten. Answers can also be piped in for scripted setups.
+
+## Designs from Figma
+
+```jsonc
+// kbx.config.json
+"discovery": { "options": { "figma": { "files": "https://www.figma.com/design/AbC123/Shop", "images": true } } }
+```
+
+`kbx discover -p figma` (with `FIGMA_TOKEN` set to a personal access token) reads the file and proposes the to-be UX: each screen (a top-level frame, also inside sections) becomes a `Page`, each component or component set (variants) a `Component`; instances become `renders` links and prototype connections `navigates_to` links. The text on each screen is kept on its page, so the product's own words are there for features, the interview and reviews. With `images`, a PNG of each screen is stored in the KB. Pages named like *Components*, *Archive* or *Cover* are skipped (`pages` picks them by name).
+
+When a page or component with the same name already exists (found in the code, or written by a person), its design is attached to it (a *Design* section and a link) instead of creating a duplicate: that is how design and code meet. **Data:** read-only; the request carries only the token and the file key, and the token is never sent to the image download host.
 
 ## Features from code
 

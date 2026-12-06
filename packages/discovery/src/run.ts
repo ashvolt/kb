@@ -7,6 +7,7 @@ import { pluginAssetPath, type DiscoveryPlugin, type DiscoveryResult } from "./p
 import { staticPlugin } from "./static/plugin.js";
 import { runtimePlugin } from "./runtime/plugin.js";
 import { intakePlugin } from "./intake/plugin.js";
+import { figmaPlugin } from "./figma/plugin.js";
 import { featuresPlugin } from "./features/plugin.js";
 
 /** Plugins shipped with @kbx/discovery, addressable by short name. */
@@ -15,6 +16,7 @@ export const BUILTIN_PLUGINS: Record<string, DiscoveryPlugin> = {
   runtime: runtimePlugin,
   intake: intakePlugin,
   features: featuresPlugin,
+  figma: figmaPlugin,
 };
 
 /**
