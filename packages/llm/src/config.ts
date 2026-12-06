@@ -7,6 +7,10 @@ export const ProviderSchema = z.discriminatedUnion("kind", [
     baseUrl: z.string(),
     model: z.string(),
     apiKeyEnv: z.string().optional(),
+    /** Context window in tokens. Ollama otherwise uses 4096 and silently drops the start of longer prompts. */
+    contextLength: z.number().int().positive().optional(),
+    /** Per request. Local models on a CPU can take minutes for long prompts. */
+    timeoutMs: z.number().int().positive().optional(),
   }),
   z.object({
     kind: z.literal("anthropic"),

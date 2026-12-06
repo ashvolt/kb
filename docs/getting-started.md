@@ -369,7 +369,7 @@ kbx uses a model only where it helps, and only a local one unless you change `ll
 
 ```bash
 ollama serve
-ollama pull qwen2.5-coder:7b
+ollama pull qwen2.5-coder:7b   # or any chat model you have
 kbx doctor            # the routes now show "reachable"
 ```
 
@@ -382,6 +382,10 @@ kbx doctor            # the routes now show "reachable"
 | `kbx agent run <story>` | builds the story from its context pack | your tests and `kbx verify` must pass |
 
 Everything a model proposes lands as `proposed` or `draft` and goes through `kbx review` like the rest.
+
+`kbx init` picks a model you already have in Ollama. kbx asks Ollama for a 16k-token context window, because its default of 4096 silently cuts longer prompts. Change it with `contextLength` on the provider in `kbx.config.json`. On a laptop without a GPU a 7b model writes about 7 tokens a second, so a summary takes about 20 seconds and an agent run takes several minutes. If requests time out, raise `timeoutMs` (default 15 minutes for local models).
+
+`kbx agent run` passes only when the story's new endpoints, entities, pages and components are found in the code, and nothing that was there before has gone. Add your build and tests as `agent.checks` (for example `"npx tsc --noEmit"`, `"npm test"`) so broken code is caught too.
 
 ## Your own app
 

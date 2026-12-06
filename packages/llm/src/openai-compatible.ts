@@ -1,15 +1,22 @@
 import { LlmError, isLoopback, type LlmProvider, type LlmRequest } from "./types.js";
 
+/** Ollama's own default (4096) is too small for code and documents: longer prompts lose their start. */
+export const DEFAULT_OLLAMA_CONTEXT = 16_384;
+
 /**
  * Any server speaking the OpenAI chat-completions wire format:
  * Ollama, LM Studio, vLLM, llama.cpp server, LocalAI, LiteLLM proxy.
+ *
+ * Ollama is detected and spoken to through its native /api/chat, the only way to set the context
+ * window per request (num_ctx). Elsewhere the OpenAI format is used as is.
  */
 export class OpenAICompatibleProvider implements LlmProvider {
   readonly isLocal: boolean;
+  private ollama?: Promise<boolean>;
 
   constructor(
     readonly name: string,
-    private readonly opts: { baseUrl: string; model: string; apiKey?: string; timeoutMs?: number },
+    private readonly opts: { baseUrl: string; model: string; apiKey?: string; timeoutMs?: number; contextLength?: number },
   ) {
     this.isLocal = isLoopback(opts.baseUrl);
   }
@@ -18,10 +25,27 @@ export class OpenAICompatibleProvider implements LlmProvider {
     return this.opts.baseUrl.replace(/\/+$/, "") + p;
   }
 
+  /** Server root without the OpenAI /v1 suffix. */
+  private root() {
+    return this.opts.baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
+  }
+
   private headers() {
     const h: Record<string, string> = { "content-type": "application/json" };
     if (this.opts.apiKey) h.authorization = `Bearer ${this.opts.apiKey}`;
     return h;
+  }
+
+  private get timeout() {
+    return this.opts.timeoutMs ?? (this.isLocal ? 900_000 : 300_000);
+  }
+
+  /** Ollama answers GET /api/version with {"version": …}. */
+  private isOllama(): Promise<boolean> {
+    this.ollama ??= fetch(`${this.root()}/api/version`, { headers: this.headers(), signal: AbortSignal.timeout(3000) })
+      .then(async (r) => r.ok && typeof ((await r.json()) as { version?: unknown }).version === "string")
+      .catch(() => false);
+    return this.ollama;
   }
 
   async ping(): Promise<boolean> {
@@ -38,22 +62,63 @@ export class OpenAICompatibleProvider implements LlmProvider {
       ...(req.system ? [{ role: "system", content: req.system }] : []),
       { role: "user", content: req.prompt },
     ];
+    const maxTokens = req.maxTokens ?? 4096;
+    const ollama = await this.isOllama();
+    const [url, body] = ollama
+      ? [
+          `${this.root()}/api/chat`,
+          { model: this.opts.model, messages, stream: true, options: { num_ctx: this.opts.contextLength ?? DEFAULT_OLLAMA_CONTEXT, num_predict: maxTokens } },
+        ]
+      : [this.url("/chat/completions"), { model: this.opts.model, messages, max_tokens: maxTokens, stream: true }];
     let res: Response;
     try {
-      res = await fetch(this.url("/chat/completions"), {
-        method: "POST",
-        headers: this.headers(),
-        body: JSON.stringify({ model: this.opts.model, messages, max_tokens: req.maxTokens ?? 4096, stream: false }),
-        signal: AbortSignal.timeout(this.opts.timeoutMs ?? 300_000),
-      });
+      res = await fetch(url, { method: "POST", headers: this.headers(), body: JSON.stringify(body), signal: AbortSignal.timeout(this.timeout) });
     } catch (e) {
       throw new LlmError(`request failed: ${(e as Error).message}`, this.name);
     }
     if (!res.ok) throw new LlmError(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`, this.name);
-    const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-    const text = json.choices?.[0]?.message?.content;
-    if (typeof text !== "string") throw new LlmError("no content in response", this.name);
+    let raw: string;
+    try {
+      raw = await res.text();
+    } catch (e) {
+      throw new LlmError(`request failed: ${(e as Error).message}`, this.name);
+    }
+    const text = streamedText(raw);
+    if (text === undefined) throw new LlmError("no content in response", this.name);
     // Some local reasoning models inline their chain of thought; strip it.
     return text.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
   }
+}
+
+type Chunk = { choices?: { message?: { content?: string }; delta?: { content?: string } }[]; message?: { content?: string } };
+
+/**
+ * The answer text from a streamed reply (requests stream so a slow model sends headers at once and
+ * does not run into the HTTP client's header timeout): Ollama NDJSON lines, OpenAI SSE `data:` lines,
+ * or a plain JSON body from servers that ignore `stream`.
+ */
+export function streamedText(raw: string): string | undefined {
+  const piece = (c: Chunk) => c.message?.content ?? c.choices?.[0]?.delta?.content ?? c.choices?.[0]?.message?.content;
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  let out: string | undefined;
+  for (const line of lines) {
+    const data = line.startsWith("data:") ? line.slice(5).trim() : line;
+    if (data === "[DONE]" || line.startsWith("event:") || line.startsWith(":")) continue;
+    let c: Chunk;
+    try {
+      c = JSON.parse(data) as Chunk;
+    } catch {
+      // a pretty-printed plain JSON body spans several lines
+      try {
+        c = JSON.parse(raw) as Chunk;
+      } catch {
+        return out;
+      }
+      const t = piece(c);
+      return typeof t === "string" ? t : out;
+    }
+    const t = piece(c);
+    if (typeof t === "string") out = (out ?? "") + t;
+  }
+  return out;
 }

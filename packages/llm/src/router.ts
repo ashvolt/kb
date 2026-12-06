@@ -10,6 +10,8 @@ export function createProvider(name: string, cfg: ProviderConfig): LlmProvider {
         baseUrl: cfg.baseUrl,
         model: cfg.model,
         apiKey: cfg.apiKeyEnv ? process.env[cfg.apiKeyEnv] : undefined,
+        contextLength: cfg.contextLength,
+        timeoutMs: cfg.timeoutMs,
       });
     case "anthropic":
       return new AnthropicProvider(name, { model: cfg.model, effort: cfg.effort });
