@@ -9,6 +9,6 @@ export * from "./enrich.js";
 export { intakePlugin, INTAKE_PLUGIN_ID, SOURCES_DIR, type IntakeOptions } from "./intake/plugin.js";
 export { quoteSupport, parseExtraction, INTAKE_TYPES, type ExtractedItem, type Extraction } from "./intake/extract.js";
 export { cleanTranscript, docxText, chunkText, kindOf, extractText } from "./intake/text.js";
-export { featuresPlugin, FEATURES_PLUGIN_ID, parseFeatures, judge, type FeaturesOptions, type FeatureCandidate } from "./features/plugin.js";
+export { featuresPlugin, FEATURES_PLUGIN_ID, parseFeatures, judge, undirected as partsGraph, type FeaturesOptions, type FeatureCandidate } from "./features/plugin.js";
 export * from "./interview/interview.js";
 export { figmaPlugin, FIGMA_PLUGIN_ID, figmaKey, figmaNodeUrl, type FigmaOptions } from "./figma/plugin.js";

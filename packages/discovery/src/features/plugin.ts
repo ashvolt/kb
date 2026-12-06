@@ -15,12 +15,16 @@ export const FEATURES_PROMPT_VERSION = "features-1";
 const MEMBER_TYPES = new Set(["Page", "Component", "Form", "Endpoint"]);
 /** Shown to the model as context, never members. */
 const CONTEXT_TYPES = new Set(["Entity", "Event", "Integration"]);
+/** Parts that should end up in some feature (components are often shared and may stay out). */
+const COVERAGE_TYPES = new Set(["Page", "Form", "Endpoint"]);
 
 export interface FeaturesOptions {
   /** Max lines of code per page/component/form shown to the model. Default 40. */
   codeLines?: number;
   /** Max characters of facts per model call; bigger modules are split. Default 12000. */
   maxFacts?: number;
+  /** Ask once more about the pages and endpoints no feature claimed. Default true. */
+  coverage?: boolean;
 }
 
 export interface FeatureCandidate {
@@ -93,6 +97,8 @@ export const featuresPlugin = definePlugin({
     const link = (member: string, feature: string) => links.set(member, new Set([...(links.get(member) ?? []), feature]));
     const rejectedByModule = new Map<string, { title: string; why: string }[]>();
     const acceptedByModule = new Map<string, string[]>();
+    const acceptedByTitle = new Map<string, string>(); // this run's proposals: title slug -> id
+    const claimed = new Set<string>(); // members some accepted candidate named
     let calls = 0;
     let candidates = 0;
 
@@ -109,36 +115,54 @@ export const featuresPlugin = definePlugin({
         calls++;
         const out = await cached(llm, prompt, path.join(ctx.workDir, "proposals"));
         const inBatch = new Set(batch.map((n) => n.fm.id));
-        for (const c of out) {
-          candidates++;
-          const rej = (why: string) => rejectedByModule.set(mod, [...(rejectedByModule.get(mod) ?? []), { title: c.title || "(untitled)", why }]);
-          // models shorten or reword titles: "Place an order" for the existing "Place an order online"
-          const target = (c.existing && findByTitle(existingByTitle, c.existing)) || findByTitle(existingByTitle, c.title);
-          const id = makeId("Feature", c.title);
-          if (!target && all.get(id)?.fm.status === "deprecated") {
-            rej("rejected before (deprecated in the KB)");
-            continue;
-          }
-          const verdict = judge(c, inBatch, byId, facts, adjacency);
-          if ("why" in verdict) {
-            rej(verdict.why);
-            continue;
-          }
-          if (target) {
-            // the code implements a feature the KB already has (from intake or a human)
-            for (const m of verdict.members) link(m, target.fm.id);
-            acceptedByModule.set(mod, [...(acceptedByModule.get(mod) ?? []), target.fm.id]);
-            continue;
-          }
-          const prev = accepted.get(id);
-          if (prev) {
-            prev.members = [...new Set([...prev.members, ...verdict.members])].sort();
-            continue;
-          }
-          accepted.set(id, { c, members: verdict.members, support: verdict.support, module: mod });
-          acceptedByModule.set(mod, [...(acceptedByModule.get(mod) ?? []), id]);
+        for (const c of out) consider(c, inBatch, mod);
+
+        // coverage round: small models name a few features and leave most parts out. The parts no feature
+        // claims go back once, with the features found so far, to be attached or to form new features.
+        const open = batch.filter((n) => COVERAGE_TYPES.has(n.fm.type) && !links.has(n.fm.id) && !claimed.has(n.fm.id));
+        if (open.length && o.coverage !== false) {
+          const found = [...new Set(acceptedByModule.get(mod) ?? [])].map((id) => all.get(id)?.fm.title ?? accepted.get(id)?.c.title ?? "").filter(Boolean);
+          const known = [...new Set([...others.map((f) => f.fm.title), ...found])];
+          const again = [
+            `Module: ${modTitle}`,
+            known.length ? `Existing features:\n${known.map((t) => `- ${t}`).join("\n")}` : "Existing features: none",
+            `These parts are not in any feature yet. For each one, either add it to the existing feature it belongs to (set "existing" to that feature's exact title) or propose a new feature. Skip only infrastructure.`,
+            `Facts:\n\n${open.map((n) => facts.get(n.fm.id)).join("\n\n")}`,
+          ].join("\n\n");
+          calls++;
+          const more = await cached(llm, again, path.join(ctx.workDir, "proposals"));
+          const openIds = new Set(open.map((n) => n.fm.id));
+          for (const c of more) consider(c, openIds, mod);
         }
       }
+    }
+
+    function consider(c: FeatureCandidate, inBatch: Set<string>, mod: string) {
+      candidates++;
+      const rej = (why: string) => rejectedByModule.set(mod, [...(rejectedByModule.get(mod) ?? []), { title: c.title || "(untitled)", why }]);
+      // models shorten or reword titles: "Place an order" for the existing "Place an order online"
+      const target = (c.existing && findByTitle(existingByTitle, c.existing)) || findByTitle(existingByTitle, c.title);
+      // or name a feature this run already proposed (coverage round)
+      const own = target ? undefined : (c.existing && findByTitle(acceptedByTitle, c.existing)) || findByTitle(acceptedByTitle, c.title);
+      const id = own ?? makeId("Feature", c.title);
+      if (!target && !own && all.get(id)?.fm.status === "deprecated") return rej("rejected before (deprecated in the KB)");
+      const verdict = judge(c, inBatch, byId, facts, adjacency);
+      if ("why" in verdict) return rej(verdict.why);
+      for (const m of verdict.members) claimed.add(m);
+      if (target) {
+        // the code implements a feature the KB already has (from intake or a human)
+        for (const m of verdict.members) link(m, target.fm.id);
+        acceptedByModule.set(mod, [...(acceptedByModule.get(mod) ?? []), target.fm.id]);
+        return;
+      }
+      const prev = accepted.get(id);
+      if (prev) {
+        prev.members = [...new Set([...prev.members, ...verdict.members])].sort();
+        return;
+      }
+      accepted.set(id, { c, members: verdict.members, support: verdict.support, module: mod });
+      acceptedByTitle.set(slugify(c.title), id);
+      acceptedByModule.set(mod, [...(acceptedByModule.get(mod) ?? []), id]);
     }
 
     // features approved earlier keep their links even if this run's model output differs
@@ -246,6 +270,15 @@ const normText = (s: string) =>
 /** Words that say nothing about what a feature is. */
 const VAGUE = new Set(["view", "views", "manage", "manages", "list", "lists", "show", "shows", "page", "pages", "data", "information", "details", "online", "user", "users", "system", "able", "allow", "allows", "with", "from", "into", "their", "them", "your", "this", "that", "have"]);
 
+/** Words an endpoint's HTTP method stands for: "Create a user" is grounded by POST /users. */
+const METHOD_VERBS: Record<string, string[]> = {
+  POST: ["create", "creat", "add", "new", "register", "submit", "post", "place", "send", "follow", "favorite", "favourite", "upload", "log", "login", "sign"],
+  PUT: ["update", "edit", "change", "modify", "replace", "set", "save"],
+  PATCH: ["update", "edit", "change", "modify", "set", "save"],
+  DELETE: ["delete", "remove", "cancel", "unfollow", "unfavorite", "unfavourite", "clear"],
+  GET: ["get", "fetch", "read", "browse", "see", "find", "search", "load", "open", "download", "export"],
+};
+
 export function judge(
   c: FeatureCandidate,
   allowed: Set<string>,
@@ -268,12 +301,14 @@ export function judge(
   const words = normText(c.title)
     .split(" ")
     .filter((w) => w.length >= 4 && !VAGUE.has(w));
-  if (words.length && !words.some((w) => text.includes(w.slice(0, Math.max(4, w.length - 2))))) return { why: `the title's words do not appear in its parts' code or facts` };
+  const verbs = new Set(connected.flatMap((m) => METHOD_VERBS[String(byId.get(m)?.fm.attrs.method ?? "").toUpperCase()] ?? []));
+  const said = (w: string) => text.includes(w.slice(0, Math.max(4, w.length - 2))) || [...verbs].some((v) => w.startsWith(v));
+  if (words.length && !words.some(said)) return { why: `the title's words do not appear in its parts' code or facts` };
 
   return { members: connected.sort(), support: grounded.length / ev.length };
 }
 
-function undirected(nodes: KbNode[]): Map<string, Set<string>> {
+export function undirected(nodes: KbNode[]): Map<string, Set<string>> {
   const adj = new Map<string, Set<string>>();
   const add = (a: string, b: string) => adj.set(a, new Set([...(adj.get(a) ?? []), b]));
   for (const n of nodes)
@@ -284,6 +319,16 @@ function undirected(nodes: KbNode[]): Map<string, Set<string>> {
         add(id, n.fm.id);
       }
     }
+  // parts defined in the same code file belong together (a controller's endpoints have no edges between them)
+  const byFile = new Map<string, string[]>();
+  for (const n of nodes) {
+    if (!MEMBER_TYPES.has(n.fm.type)) continue;
+    for (const ref of new Set(n.fm.evidence.code.map((r) => r.replace(/#.*$/, "")))) byFile.set(ref, [...(byFile.get(ref) ?? []), n.fm.id]);
+  }
+  for (const ids of byFile.values()) {
+    if (ids.length < 2 || ids.length > 40) continue; // a huge file (generated routes) says little
+    for (const a of ids) for (const b of ids) if (a !== b) add(a, b);
+  }
   return adj;
 }
 

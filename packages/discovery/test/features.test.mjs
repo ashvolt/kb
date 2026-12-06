@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, getAutoBlock, reconcile } from "@kbx/spec";
-import { featuresPlugin, parseFeatures, runDiscovery } from "../dist/index.js";
+import { featuresPlugin, judge, parseFeatures, partsGraph, runDiscovery } from "../dist/index.js";
 
 const ORDERS_PAGE = `export function OrdersPage() {
   const orders = useOrders("/api/orders");
@@ -55,6 +55,9 @@ const ORDERS_ANSWER = {
   ],
 };
 
+// second round: the unclaimed legacy endpoint is attached to a feature this run found
+const COVERAGE_ANSWER = { features: [{ title: "Export orders", existing: "Export orders to CSV", members: ["API-unused"], evidence: ["/api/orders/legacy"] }] };
+
 function fakeLlm(answers) {
   const prompts = [];
   const provider = {
@@ -63,7 +66,9 @@ function fakeLlm(answers) {
     ping: async () => true,
     complete: async ({ prompt }) => {
       prompts.push(prompt);
-      return "Sure:\n```json\n" + JSON.stringify(prompt.startsWith("Module: Orders") ? answers.orders : { features: [] }) + "\n```";
+      const coverage = prompt.includes("not in any feature yet");
+      const a = prompt.startsWith("Module: Orders") ? (coverage ? answers.ordersCoverage : answers.orders) : undefined;
+      return "Sure:\n```json\n" + JSON.stringify(a ?? { features: [] }) + "\n```";
     },
   };
   return { prompts, router: { for: (task) => (task === "generate" ? provider : undefined) } };
@@ -81,15 +86,21 @@ test("parseFeatures tolerates prose, fences and think blocks", () => {
 test("features plugin: grounded proposals, links to existing features, rejects with reasons, stable reruns", async () => {
   const { root, store, done } = await kb();
   try {
-    const answers = { orders: ORDERS_ANSWER };
+    const answers = { orders: ORDERS_ANSWER, ordersCoverage: COVERAGE_ANSWER };
     const { prompts, router } = fakeLlm(answers);
     const run = () => runDiscovery({ plugins: [featuresPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), llm: router });
 
     const [r] = await run();
-    assert.deepEqual(r.result.stats, { calls: 2, candidates: 7, proposed: 1, links: 3, rejected: 5 });
+    assert.deepEqual(r.result.stats, { calls: 4, candidates: 8, proposed: 1, links: 4, rejected: 5 });
+    // coverage round: only unclaimed parts are asked about, with the features found so far
+    const again = prompts.find((p) => p.startsWith("Module: Orders") && p.includes("not in any feature yet"));
+    assert.match(again, /- Export orders to CSV/);
+    assert.match(again, /\/api\/orders\/legacy/);
+    assert.doesNotMatch(again, /\/api\/orders\/export\/csv/);
+    assert.deepEqual((await get(store, "API-unused")).fm.edges.implements, ["FEAT-export-orders-to-csv"], "attached to a feature found in this run");
     // the model saw the code, the intake feature, and not its own earlier proposals
-    assert.match(prompts[1] ?? prompts[0], /Export CSV/);
     const ordersPrompt = prompts.find((p) => p.startsWith("Module: Orders"));
+    assert.match(ordersPrompt, /Export CSV/);
     assert.match(ordersPrompt, /Existing features:\n- Manage orders online/);
     assert.doesNotMatch(ordersPrompt, /Old thing/);
 
@@ -146,4 +157,25 @@ test("features plugin without a model fails with a clear message", async () => {
   } finally {
     await done();
   }
+});
+
+test("judge: a controller's endpoints hang together; the HTTP method grounds the title's verb", () => {
+  const ep = (id, method, p) => ({
+    fm: { id, type: "Endpoint", title: `${method} ${p}`, status: "draft", attrs: { method, path: p }, edges: {}, evidence: { code: ["src/profile.controller.ts#L1-L9"], runtime: [], sources: [] } },
+  });
+  const nodes = [ep("API-follow", "POST", "/profiles/:param/follow"), ep("API-unfollow", "DELETE", "/profiles/:param/follow"), ep("API-register", "POST", "/users")];
+  nodes[2].fm.evidence.code = ["src/auth.controller.ts#L1-L5"];
+  const byId = new Map(nodes.map((n) => [n.fm.id, n]));
+  const facts = new Map(nodes.map((n) => [n.fm.id, `[${n.fm.id}] Endpoint "${n.fm.title}"\n  path: ${n.fm.attrs.path}`]));
+  const all = new Set(byId.keys());
+  const graph = partsGraph(nodes);
+
+  const follow = judge({ title: "Follow a profile", description: "", members: ["API-follow", "API-unfollow"], evidence: ["/profiles/:param/follow"] }, all, byId, facts, graph);
+  assert.deepEqual(follow.members, ["API-follow", "API-unfollow"], "same file: connected");
+  const register = judge({ title: "Create a user account", description: "", members: ["API-register"], evidence: ["/users"] }, all, byId, facts, graph);
+  assert.ok("members" in register, "POST grounds 'create'");
+  const wrong = judge({ title: "Delete accounts", description: "", members: ["API-register"], evidence: ["/users"] }, all, byId, facts, graph);
+  assert.match(wrong.why, /title's words/, "POST does not ground 'delete'");
+  const apart = judge({ title: "Follow users", description: "", members: ["API-follow", "API-register"], evidence: ["/users"] }, all, byId, facts, graph);
+  assert.deepEqual(apart, { why: "its parts are not connected in the graph (API-follow, API-register)" });
 });
