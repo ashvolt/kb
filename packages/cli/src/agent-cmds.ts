@@ -73,8 +73,10 @@ export function registerAgentCommands(program: Command) {
       }
       if (r.ok) {
         ok(`${pc.bold(id)} built on ${pc.cyan(r.branch)}${r.commit ? ` (${r.commit.slice(0, 10)})` : ""}`);
-        if (r.pr) ok(`pull request: ${pc.cyan(r.pr.url)}`);
-        else note(`Review the commit, then: kbx work submit ${id}`);
+        if (r.pr) {
+          ok(`pull request: ${pc.cyan(r.pr.url)}`);
+          note("When it is merged: kbx sync");
+        } else note(`Review the commit, then: kbx work submit ${id}`);
       } else {
         warn(`${pc.bold(id)} ${r.gaveUp ? "stopped by the builder" : "did not pass"}; changes left uncommitted on ${r.branch} for a person`);
         note(`transcripts: ${path.relative(process.cwd(), path.join(cfg.workAbs, "agent"))}`);

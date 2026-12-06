@@ -56,6 +56,7 @@ kbx discover --plugin runtime              # crawl the running app (discovery.op
 kbx intake brd.docx standup.vtt            # greenfield: propose capabilities, features, requirements, rules
 kbx interview                              # greenfield without documents: guided questions → proposed nodes
 kbx verify --probe --critique              # discriminator: confidence + review queue
+kbx review                                 # what waits for a decision; kbx review approve 'FEAT-*', reject, verify, flag, deprecate
 kbx studio                                 # http://localhost:4321: edit, review, change requests, board, graph, whiteboards
 kbx cr new "Export orders as CSV"          # spec-first change: branch + CR page, then edit the KB
 kbx cr submit · kbx cr approve             # review as a pull request; approval plans epic/stories/tasks
@@ -66,7 +67,8 @@ kbx export sync jira CR-…                  # mirror the CR's epic/stories/task
 kbx docs --list                            # composed document templates
 kbx check                                  # validate against the spec
 kbx impact ENT-order                       # blast radius of changing Order
-kbx ls -t Endpoint · kbx show PAGE-orders · kbx search export csv · kbx plugins · kbx doctor
+kbx ls -t Endpoint · kbx show PAGE-orders · kbx search export csv · kbx plugins
+kbx doctor                                 # config, models, git, KB state, and what to do next
 ```
 
 Try it on the bundled multi-stack sample (React + Express + Mongoose, FastAPI + SQLAlchemy, Spring + JPA): `pnpm demo`, then open `examples/sample-app/kb/index.md`.
@@ -168,6 +170,18 @@ Accepted features are `proposed`, with an `implements` link from each part, and 
 | critique (`--critique`) | a second model agrees the summary matches the code | partly → warn, unsupported → fail |
 
 Confidence is computed from those results. Drafts with problems move to `needs-review` (the studio's review queue); a failing `verified` page goes back to review. Verify never marks anything `verified`: that is a human decision.
+
+### Review queue
+
+Whatever waits for a person is listed by `kbx review` (and in the studio's Review queue): `proposed` pages (from intake, the interview, feature proposals or a colleague), verified pages whose code `changed`, pages flagged `needs-review`, and `stale` pages discovery no longer finds. `--drafts` adds pages discovery wrote that nobody confirmed yet.
+
+```bash
+kbx review                         # the queues, with the actions that apply to each
+kbx review approve 'FEAT-*'        # ids or globs; also reject, verify, flag, deprecate
+kbx review verify PAGE-orders      # the code changed, the page still describes it
+```
+
+Pages that belong to an open change request are approved with the request (`kbx cr approve`), which also plans the work; work items and change requests are not reviewed here. Rejected proposals become `deprecated` and are not proposed again. Commands that add or flag pages (`discover`, `intake`, `interview`, `verify`) end with a one-line summary of the queue, and `kbx doctor` suggests what to do next.
 
 ## Spec-first delivery (change requests)
 

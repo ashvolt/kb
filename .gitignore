@@ -3,3 +3,6 @@ dist/
 *.tsbuildinfo
 .kbx/
 .env
+
+# KBs generated while trying kbx on the sample (copies of the sample should commit theirs)
+examples/sample-app/kb/

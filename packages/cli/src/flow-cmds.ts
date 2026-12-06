@@ -116,7 +116,8 @@ export function registerFlowCommands(program: Command) {
       const r = await approveCr(f, await crId(f, id), o);
       ok(`approved by ${r.approvedBy.join(", ")}: ${r.approved.length} node(s) approved`);
       printPlan(r.plan, r.report);
-      note("Merge the CR's pull request, then: kbx work start <STORY-id>");
+      const first = r.plan.stories[0]?.id ?? "<STORY-id>";
+      note(`Next: merge the CR's pull request, then build each story: kbx agent run ${first} (or kbx work start ${first} to build it yourself)`);
     });
 
   cr.command("plan [id]")
@@ -183,6 +184,7 @@ export function registerFlowCommands(program: Command) {
       const r = await submitWork(f, id, o);
       ok(`${pc.bold(id)} in review`);
       if (r.pr) ok(`pull request: ${pc.cyan(r.pr.url)}`);
+      note("When it is merged: kbx sync");
     });
 
   work
@@ -236,6 +238,7 @@ export function registerFlowCommands(program: Command) {
       if (!changes.length) return ok("everything up to date");
       for (const c of changes) console.log(`  ${pc.bold(c.id)} ${c.from} → ${pc.green(c.to)} ${pc.dim(c.why)}`);
       ok(`${changes.length} state change(s) committed`);
+      for (const c of changes.filter((x) => x.id.startsWith("CR-") && x.to === "done")) note(`${c.id} is built: kbx verify, then kbx cr accept ${c.id}`);
     });
 
   program

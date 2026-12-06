@@ -13,6 +13,9 @@ import { CONFIG_FILE, ConfigSchema, loadConfig, writeConfig, type ResolvedConfig
 import { registerFlowCommands } from "./flow-cmds.js";
 import { registerAgentCommands } from "./agent-cmds.js";
 import { registerExportCommands } from "./export-cmds.js";
+import { printReviewHint, registerReviewCommands } from "./review-cmds.js";
+import { reviewHint } from "./review.js";
+import { suggestNext } from "./next.js";
 
 const program = new Command();
 program.name("kbx").description("Knowledge base for your application: discover → document → plan → build").version("0.1.0");
@@ -35,8 +38,20 @@ program
     await ensureGitignore(dir, cfg.workDir);
     ok(`wrote ${CONFIG_FILE} and ${path.join(o.kb, "kb.yaml")} (spec ${SPEC_VERSION}, product "${product}")`);
     console.log(`  LLM: local-only by default (Ollama at ${pc.cyan("http://localhost:11434/v1")}).`);
+    const ignored = await kbIgnoredByGit(kbAbs);
+    if (ignored) warn(`git ignores ${ignored}: remove it from .gitignore. The KB is meant to be committed (team review, change requests).`);
     console.log(`  Next: ${pc.bold("kbx discover")}`);
   });
+
+/** The KB folder relative to its repository when git ignores it; undefined otherwise (or outside git). */
+async function kbIgnoredByGit(kbAbs: string): Promise<string | undefined> {
+  const { Git, kbPathInRepo } = await import("@kbx/flow");
+  const root = await new Git(path.dirname(kbAbs)).root().catch(() => undefined);
+  if (!root) return undefined;
+  const git = new Git(root);
+  const rel = await kbPathInRepo(git, kbAbs).catch(() => undefined);
+  return rel !== undefined && rel !== "" && (await git.isIgnored(rel)) ? rel : undefined;
+}
 
 // ---------------------------------------------------------------- discover
 program
@@ -54,6 +69,7 @@ program
     if (o.enrich || o.forceEnrich) await enrich(cfg, store, !!o.forceEnrich);
     if (o.docs) await docs(store, manifest);
     await reportDangling(cfg);
+    await printReviewHint(store);
   });
 
 async function runPlugins(cfg: ResolvedConfig, store: KbStore, specs: string[]) {
@@ -112,12 +128,13 @@ program
       console.log(`  ${res.status.after !== res.status.before ? pc.yellow(`${res.status.before}→${res.status.after}`) : pc.dim(res.status.after)} ${res.id}`);
       for (const c of bad) console.log(`      ${c.outcome === "fail" ? pc.red("✗") : pc.yellow("⚠")} ${c.check}: ${c.message}`);
     }
-    if (r.flagged.length) console.log(pc.dim(`${r.flagged.length} page(s) moved to the review queue (kbx studio → Review queue).`));
+    if (r.flagged.length) console.log(pc.dim(`${r.flagged.length} page(s) moved to the review queue.`));
     if (o.dryRun) console.log(pc.dim("dry run: nothing written"));
     else {
       console.log(pc.dim(`${r.written} page(s) updated · report: ${rel(path.join(cfg.workAbs, "verify", "report.json"))}`));
       if (o.docs) await docs(store, manifest);
     }
+    if (r.flagged.length) await printReviewHint(store);
     if (r.counts.fail) process.exitCode = 1;
   });
 
@@ -153,7 +170,7 @@ program
     await runPlugins(cfg, store, ["intake"]);
     if (o.docs) await docs(store, manifest);
     await reportDangling(cfg);
-    console.log(pc.dim("Proposed items are waiting in the studio's review queue (kbx studio)."));
+    await printReviewHint(store);
   });
 
 // ---------------------------------------------------------------- interview
@@ -237,7 +254,8 @@ program
     ok(`${answered} answer(s) saved in ${rel(store.abs(INTERVIEW_FILE))}`);
     if (o.docs) await docs(store, manifest);
     const left = (await open()).length;
-    console.log(pc.dim(`${left ? `${left} question(s) still open (kbx interview to continue). ` : ""}New items are proposed: review them in the studio (kbx studio).`));
+    if (left) console.log(pc.dim(`${left} question(s) still open (kbx interview to continue).`));
+    await printReviewHint(store);
   });
 
 async function readStdin(): Promise<string> {
@@ -402,6 +420,7 @@ program
     }
     console.log(`  localOnly: ${cfg.llm.localOnly ? pc.green("true (code never leaves this machine)") : pc.yellow("false (cloud providers allowed)")}`);
     const router = new LlmRouter(cfg.llm);
+    const down = new Set<string>();
     for (const task of LLM_TASKS) {
       try {
         const p = router.for(task);
@@ -410,16 +429,42 @@ program
           continue;
         }
         const up = await p.ping();
+        if (!up) down.add(p.name);
         console.log(`  ${task.padEnd(10)} ${p.name} ${p.isLocal ? pc.dim("(local)") : pc.yellow("(cloud)")} ${up ? pc.green("reachable") : pc.red("unreachable")}`);
       } catch (e) {
         console.log(`  ${task.padEnd(10)} ${pc.red((e as Error).message)}`);
       }
     }
+    for (const name of down) {
+      const p = cfg.llm.providers[name];
+      const local = p?.kind === "openai-compatible" ? p : undefined;
+      console.log(pc.dim(`  → "${name}"${local ? ` (${local.baseUrl}, model ${local.model})` : ""} is not running: scanning, checks, the interview and the studio work without it; summaries, intake, feature proposals, story narratives and the agent wait for it.`));
+      if (local && /:11434\b/.test(local.baseUrl)) console.log(pc.dim(`    Ollama: ollama serve, then ollama pull ${local.model}`));
+    }
+    if (!m) return console.log(`\nNext: ${pc.bold("kbx init")}`);
+
+    // where the KB stands, and what to do next
+    const store = new KbStore(cfg.kbAbs);
+    const { nodes, issues } = await store.loadAll();
+    const { Git } = await import("@kbx/flow");
+    const repoRoot = await new Git(cfg.root).root().catch(() => undefined);
+    const branch = repoRoot ? await new Git(repoRoot).currentBranch().catch(() => "?") : undefined;
+    console.log(`  git: ${repoRoot ? `${repoRoot} ${pc.dim(`(branch ${branch})`)}` : pc.dim("not a git repository (change requests and kbx work need one)")}`);
+    const kbIgnored = await kbIgnoredByGit(cfg.kbAbs);
+    if (kbIgnored) warn(`git ignores the KB folder (${kbIgnored}): remove it from .gitignore so the KB is versioned`);
+    const problems = checkKb(nodes, issues).filter((p) => p.severity === "error").length;
+    console.log(`  nodes: ${nodes.length}${problems ? pc.red(` · ${problems} error(s): kbx check`) : ""}`);
+    const hint = reviewHint(nodes);
+    if (hint) console.log(`  ${hint.replace(/ → .*$/, "")}`);
+    const open = openQuestions(nodes, await readAnswers(store)).filter((q) => !q.optional).length;
+    console.log(`\nNext:`);
+    for (const s of suggestNext({ nodes, openQuestions: open, git: !!repoRoot, kbIgnored })) console.log(`  ${pc.bold(s.cmd.padEnd(22))} ${pc.dim(s.why)}`);
   });
 
 registerFlowCommands(program);
 registerAgentCommands(program);
 registerExportCommands(program);
+registerReviewCommands(program);
 
 // ---------------------------------------------------------------- helpers
 
