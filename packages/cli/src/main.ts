@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -18,7 +18,8 @@ import { reviewHint } from "./review.js";
 import { suggestNext } from "./next.js";
 
 const program = new Command();
-program.name("kbx").description("Knowledge base for your application: discover → document → plan → build").version("0.1.0");
+const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+program.name("kbx").description("Knowledge base for your application: discover → document → plan → build").version(version);
 
 // ---------------------------------------------------------------- init
 program
@@ -83,6 +84,12 @@ async function runPlugins(cfg: ResolvedConfig, store: KbStore, specs: string[]) 
     llm: new LlmRouter(cfg.llm),
     log: (m) => (clearLine(), console.log(pc.dim(`    ${m}`))),
     progress: tty((m) => m),
+    // one plugin failing (e.g. no browser for the crawl) must not lose what the others found
+    onError: (p, e) => {
+      clearLine();
+      console.log(`${pc.red("✗")} ${e.message.startsWith(p.id) ? e.message : `${pc.bold(p.id)}: ${e.message}`}`);
+      process.exitCode = 1;
+    },
   });
   clearLine();
   for (const r of runs) {
@@ -413,10 +420,10 @@ program
     const m = await readManifest(cfg.kbAbs);
     console.log(`  kb:   ${cfg.kbAbs} ${m ? pc.dim(`(spec ${m.spec}, view ${m.view}, product ${m.product})`) : pc.dim("(no kb.yaml yet: the first kbx discover, intake or interview creates it)")}`);
     console.log(`  discovery plugins: ${cfg.discovery.plugins.join(", ")}`);
-    if (await runtimeCrawlerAvailable()) {
+    if (await runtimeCrawlerAvailable(cfg.repoAbs)) {
       console.log(`  runtime crawler: ${pc.green("playwright-core available")} ${pc.dim("(uses an installed Edge/Chrome, or npx playwright install chromium)")}`);
     } else {
-      console.log(`  runtime crawler: ${pc.dim("playwright-core not installed (npm i -D playwright-core) — needed for the runtime plugin only")}`);
+      console.log(`  runtime crawler: ${pc.dim("playwright-core not found (npm i -D playwright-core in the app, or npm i -g playwright-core next to a global kbx) — needed for the runtime plugin only")}`);
     }
     console.log(`  localOnly: ${cfg.llm.localOnly ? pc.green("true (code never leaves this machine)") : pc.yellow("false (cloud providers allowed)")}`);
     const router = new LlmRouter(cfg.llm);

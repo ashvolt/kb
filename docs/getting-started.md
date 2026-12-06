@@ -15,7 +15,7 @@ Takes about 20 minutes.
 
 - **Node.js 22** and **pnpm**
 - **git**
-- Optional: **Edge or Chrome**, for the runtime crawl (`kbx doctor` tells you whether it can find one). Without it, skip the runtime part: everything else works.
+- Optional, for the runtime crawl: **Edge or Chrome**, and `npm i -g playwright-core` if you install kbx globally (a checkout already has it). `kbx doctor` tells you whether it can find them. Without them the crawl is skipped; everything else works, and step 5 flags fewer pages.
 
 ## 1. Install kbx
 
@@ -25,16 +25,19 @@ cd kbx
 pnpm install && pnpm build
 ```
 
-Make a `kbx` command for this shell:
+Then install the `kbx` command from the packages you just built:
 
 ```bash
-# bash / zsh
-alias kbx="node $(pwd)/packages/cli/dist/bin.js"
+pnpm pack:all                 # checks and packs every package into ./packs
+npm i -g ./packs/*.tgz        # PowerShell: npm i -g (Get-ChildItem packs\*.tgz).FullName
+kbx --version
 ```
 
-```powershell
-# PowerShell
-$kbxBin = "$PWD\packages\cli\dist\bin.js"; function kbx { node $kbxBin @args }
+Or, to run straight from the checkout without installing (handy while changing kbx itself):
+
+```bash
+alias kbx="node $(pwd)/packages/cli/dist/bin.js"                              # bash / zsh
+$kbxBin = "$PWD\packages\cli\dist\bin.js"; function kbx { node $kbxBin @args }  # PowerShell
 ```
 
 ## 2. Get a copy of the sample app
@@ -401,7 +404,7 @@ Then adjust `kbx.config.json`:
 |---|---|
 | `git ignores the KB folder (kb)` | Remove `kb/` from `.gitignore`: the KB is meant to be committed. |
 | `"local" … is not running` | Start the local model (above), or ignore it: only the model steps wait for it. |
-| `runtime crawler: playwright-core not installed` | `npm i -D playwright-core` in your app, with Edge or Chrome installed; or drop `"runtime"` from `discovery.plugins`. |
+| `runtime crawler: playwright-core not found` | `npm i -D playwright-core` in your app (or `npm i -g playwright-core` next to a global kbx), with Edge or Chrome installed; or drop `"runtime"` from `discovery.plugins`. |
 | `no CR for branch main` | Pass the CR id (`kbx cr approve CR-…`), or switch to the CR's branch. |
 | `the spec changed since CR-… was submitted` | Run `kbx cr submit` again so reviewers see the final version. |
 | A page stays in `needs-review` | `kbx show <id>` and the page's **Verification** section say why; fix the page or the code, or `kbx review verify <id>` if it is right. |

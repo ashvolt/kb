@@ -49,9 +49,10 @@ New to kbx? [Getting started](docs/getting-started.md) walks through the whole l
 
 ```bash
 pnpm install && pnpm build && pnpm test
+pnpm pack:all && npm i -g ./packs/*.tgz    # checked tarballs → a global `kbx` (nothing is published)
 
 cd path/to/your/app
-node <kbx>/packages/cli/dist/bin.js init   # kbx.config.json + kb/kb.yaml
+kbx init                                   # kbx.config.json + kb/kb.yaml
 kbx discover                               # run discovery plugins → reconcile → render documents
 kbx discover --enrich                      # + plain-language summaries from a local LLM
 kbx discover --plugin runtime              # crawl the running app (discovery.options.runtime.baseUrl)

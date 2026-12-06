@@ -15,6 +15,9 @@
     "dist"
   ],
   "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.12"
+  },
   "dependencies": {
     "@kbx/llm": "workspace:*",
     "@kbx/spec": "workspace:*"

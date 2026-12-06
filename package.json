@@ -11,7 +11,8 @@
     "clean": "tsc -b --clean",
     "demo": "pnpm build && cd examples/sample-app && node ../../packages/cli/dist/bin.js discover",
     "test": "tsc -b && node --test packages/*/test/*.test.mjs",
-    "kbx": "node packages/cli/dist/bin.js"
+    "kbx": "node packages/cli/dist/bin.js",
+    "pack:all": "pnpm build && node scripts/pack.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
