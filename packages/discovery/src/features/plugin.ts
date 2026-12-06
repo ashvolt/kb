@@ -4,6 +4,7 @@ import path from "node:path";
 import { getAutoBlock, makeId, nodePath, slugify, stableHash, SUMMARY_PLACEHOLDER, type EdgeType, type KbNode, type NodeDraft } from "@kbx/spec";
 import type { LlmProvider } from "@kbx/llm";
 import { definePlugin } from "../plugin.js";
+import { findByTitle } from "../titles.js";
 
 export const FEATURES_PLUGIN_ID = "discovery.features";
 
@@ -111,7 +112,8 @@ export const featuresPlugin = definePlugin({
         for (const c of out) {
           candidates++;
           const rej = (why: string) => rejectedByModule.set(mod, [...(rejectedByModule.get(mod) ?? []), { title: c.title || "(untitled)", why }]);
-          const target = (c.existing && existingByTitle.get(slugify(c.existing))) || existingByTitle.get(slugify(c.title));
+          // models shorten or reword titles: "Place an order" for the existing "Place an order online"
+          const target = (c.existing && findByTitle(existingByTitle, c.existing)) || findByTitle(existingByTitle, c.title);
           const id = makeId("Feature", c.title);
           if (!target && all.get(id)?.fm.status === "deprecated") {
             rej("rejected before (deprecated in the KB)");

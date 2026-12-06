@@ -70,9 +70,15 @@ function fakeLlm() {
     ping: async () => true,
     async complete(req) {
       calls.push(req);
+      // repair round: the weak items in order (capability, refund report, invented rule)
+      if (req.system.startsWith("You check items"))
+        return JSON.stringify({ quotes: [null, "Finance needs a weekly refund report.", "Refunds above 500 EUR require approval."] });
       return JSON.stringify({
         items: [
-          { type: "Capability", title: "Order management", description: "Handling orders.", quote: "Customers must be able to cancel an order before it ships." },
+          // small models leave the quote of a grouping empty: grounded by its accepted children
+          { type: "Capability", title: "Order management", description: "Handling orders.", quote: "" },
+          // missing quote, fixed by the repair round
+          { type: "Feature", title: "Weekly refund report", description: "Finance gets refunds weekly.", quote: "" },
           { type: "Feature", title: "Cancel an order", description: "Customers cancel unshipped orders.", parent: "Order management", quote: "Customers must be able to cancel an order before it ships." },
           { type: "Requirement", title: "Cancellation only before shipping", description: "No cancelling after shipping.", parent: "Cancel an order", quote: "cancel an order before it ships" },
           { type: "Stakeholder", title: "Finance", description: "Needs refund reporting.", quote: "Finance needs a weekly refund report." },
@@ -96,10 +102,14 @@ test("intake plugin: grounded items become proposed nodes with provenance; inven
     const run = () => runDiscovery({ plugins: [intakePlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), llm: router });
 
     const [r] = await run();
-    assert.equal(r.result.stats.rejected, 1, "the invented business rule has no supporting text");
+    assert.equal(r.result.stats.rejected, 1, "the invented business rule has no supporting text, even after the repair round");
     const { nodes } = await store.loadAll();
     const byId = new Map(nodes.map((n) => [n.fm.id, n]));
     assert.ok(!byId.has("RULE-refunds-above-500-eur-need-approval"));
+    assert.match(getAutoBlock(byId.get("FEAT-weekly-refund-report").body, "sources"), /> Finance needs a weekly refund report\./, "repaired quote");
+    const cap = byId.get("CAP-order-management");
+    assert.ok(cap, "a grouping is grounded by its accepted children");
+    assert.match(getAutoBlock(cap.body, "sources"), /cancel an order before it ships/);
 
     const feat = byId.get("FEAT-cancel-an-order");
     assert.equal(feat.fm.status, "proposed");
@@ -117,8 +127,47 @@ test("intake plugin: grounded items become proposed nodes with provenance; inven
 
     // rerun: answers come from the cache, the KB does not change
     const [again] = await run();
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2, "extraction + one repair round, both cached");
     assert.equal(again.report.created.length + again.report.updated.length, 0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("intake: a capability named by several features is created; near-miss parent titles resolve", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-intake-"));
+  try {
+    const kbRoot = path.join(root, "kb");
+    await mkdir(path.join(kbRoot, "_assets/sources"), { recursive: true });
+    await writeFile(
+      path.join(kbRoot, "_assets/sources/notes.md"),
+      "Customers place orders online.\nCustomers can cancel an order before it ships.\nWarehouse staff see stock levels before confirming.\nInvoices are emailed every month.\n",
+    );
+    const provider = {
+      name: "fake",
+      isLocal: true,
+      ping: async () => true,
+      complete: async () =>
+        JSON.stringify({
+          items: [
+            { type: "Feature", title: "Place an order online", parent: "Order management", quote: "Customers place orders online." },
+            { type: "Feature", title: "Cancel an order", parent: "Order management", quote: "Customers can cancel an order before it ships." },
+            { type: "Feature", title: "Show stock levels", parent: "Place an order", quote: "Warehouse staff see stock levels before confirming." },
+            { type: "Feature", title: "Email invoices", parent: "Billing", quote: "Invoices are emailed every month." },
+          ],
+          questions: [],
+        }),
+    };
+    const store = new KbStore(kbRoot);
+    const [r] = await runDiscovery({ plugins: [intakePlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), llm: { for: () => provider } });
+    const byId = new Map((await store.loadAll()).nodes.map((n) => [n.fm.id, n]));
+    const cap = byId.get("CAP-order-management");
+    assert.ok(cap, "named by two features");
+    assert.match(getAutoBlock(cap.body, "summary"), /Cancel an order, Place an order online/);
+    assert.deepEqual(byId.get("FEAT-cancel-an-order").fm.edges.realizes, ["CAP-order-management"]);
+    assert.ok(!byId.has("CAP-billing"), "one mention does not invent a grouping");
+    assert.deepEqual(byId.get("FEAT-show-stock-levels").fm.edges.part_of, ["FEAT-place-an-order-online"], "near-miss title");
+    assert.deepEqual(r.result.warnings, ['FEAT-email-invoices: parent "Billing" not found']);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

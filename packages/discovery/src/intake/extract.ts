@@ -77,6 +77,39 @@ export async function extractChunk(llm: LlmProvider, chunk: string, ctx: { sourc
   return parsed;
 }
 
+const REPAIR = `You check items that were extracted from a text. For each numbered item, copy ONE sentence from the text, exactly word for word, that states it.
+If the text does not state the item, answer null for it. Never write a sentence that is not in the text.
+Answer with JSON only, one entry per item, in order: {"quotes":["…", null]}`;
+
+/**
+ * Second chance for items whose quote is missing or not in the text: small models often leave the
+ * quote empty or paraphrase it. They are asked once for the exact sentence; the caller checks the
+ * answer again, so a made-up quote still fails.
+ */
+export async function repairQuotes(llm: LlmProvider, chunk: string, items: ExtractedItem[], ctx: { cacheDir: string }): Promise<(string | undefined)[]> {
+  if (!items.length) return [];
+  const list = items.map((x, i) => `${i + 1}. ${x.type}: ${x.title}${x.description ? ` (${x.description})` : ""}`).join("\n");
+  const key = createHash("sha1").update(`repair-1\n${llm.name}\n${chunk}\n${list}`).digest("hex").slice(0, 20);
+  const cacheFile = path.join(ctx.cacheDir, `repair-${key}.json`);
+  const cached = await readFile(cacheFile, "utf8").catch(() => undefined);
+  let quotes: unknown;
+  if (cached) quotes = JSON.parse(cached);
+  else {
+    const raw = await llm.complete({ system: REPAIR, prompt: `<text>\n${chunk}\n</text>\n\nItems:\n${list}`, maxTokens: 2000 });
+    const start = raw.indexOf("{");
+    const end = raw.lastIndexOf("}");
+    try {
+      quotes = (JSON.parse(raw.slice(start, end + 1)) as { quotes?: unknown }).quotes;
+    } catch {
+      quotes = [];
+    }
+    await mkdir(ctx.cacheDir, { recursive: true });
+    await writeFile(cacheFile, JSON.stringify(quotes ?? []));
+  }
+  const arr = Array.isArray(quotes) ? quotes : [];
+  return items.map((_, i) => (typeof arr[i] === "string" && arr[i].trim() ? (arr[i] as string).trim() : undefined));
+}
+
 /** Lenient JSON parsing: models wrap JSON in prose or code fences. Malformed items are dropped. */
 export function parseExtraction(raw: string): Extraction {
   const start = raw.indexOf("{");
