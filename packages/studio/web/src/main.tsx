@@ -11,6 +11,7 @@ import { Review } from "./views/Review";
 import { SearchView } from "./views/SearchView";
 import { NewNode } from "./views/NewNode";
 import { Changes } from "./views/Changes";
+import { Interview } from "./views/Interview";
 
 // Heavy pieces load on demand.
 const GraphView = lazy(() => import("./views/GraphView"));
@@ -55,6 +56,9 @@ function App() {
       break;
     case "changes":
       main = <Changes id={a} />;
+      break;
+    case "interview":
+      main = <Interview />;
       break;
     case "search":
       main = <SearchView q={a ?? ""} />;

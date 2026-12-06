@@ -26,6 +26,7 @@ import {
 } from "@kbx/spec";
 import { listTemplates, renderTemplate, summaryOf, firstSentence } from "@kbx/docs";
 import type { StudioFlow } from "./flow.js";
+import type { StudioInterview } from "./interview.js";
 
 export interface StudioOptions {
   kbRoot: string;
@@ -38,6 +39,8 @@ export interface StudioOptions {
   user?: string;
   /** Change requests (git branches, reviews, planning). Provided by the kbx CLI; the Changes view is hidden without it. */
   flow?: StudioFlow;
+  /** Guided interview (kbx interview in the browser); hidden when absent. */
+  interview?: StudioInterview;
 }
 
 export interface StudioHandle {
@@ -129,6 +132,7 @@ export function createApp(opts: StudioOptions & { token?: string }) {
       statuses: NODE_STATUS,
       workItemStates: WORK_ITEM_STATES,
       flow: !!opts.flow,
+      interview: !!opts.interview,
       // CR actions commit, switch branches and push as the person running the studio: local mode only
       flowWrite: !!opts.flow && !remote,
     });
@@ -192,6 +196,26 @@ export function createApp(opts: StudioOptions & { token?: string }) {
     );
   });
   app.post("/api/flow/sync", (c) => flowCall(c, (f) => f.sync(), true));
+
+  // ---- guided interview (optional) -----------------------------------------
+  // answers write KB nodes like any page edit, so they are allowed in team mode too (with the token)
+  app.get("/api/interview", async (c) => {
+    if (!opts.interview) return c.json({ error: "the interview is not available" }, 404);
+    return c.json(await opts.interview.state());
+  });
+  app.post("/api/interview", async (c) => {
+    if (!opts.interview) return c.json({ error: "the interview is not available" }, 404);
+    const b = (await c.req.json().catch(() => ({}))) as { key?: unknown; text?: unknown };
+    if (typeof b.key !== "string" || !/^[a-z-]+(:[A-Z]+-[a-z0-9][a-z0-9-]*)?$/.test(b.key)) return c.json({ error: "bad question key" }, 400);
+    if (typeof b.text !== "string" || b.text.length > 20_000) return c.json({ error: "text required (at most 20000 characters)" }, 400);
+    try {
+      const r = await serial(() => opts.interview!.answer(b.key as string, b.text as string));
+      cache.invalidate();
+      return c.json(r);
+    } catch (e) {
+      return c.json({ error: (e as Error).message }, 409);
+    }
+  });
 
   // ---- nodes ---------------------------------------------------------------
   app.get("/api/nodes", async (c) => {

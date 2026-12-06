@@ -58,6 +58,11 @@ export function Sidebar({ onNew }: { onNew: () => void }) {
           🔀 Change requests {openCrs > 0 && <span className="count">{openCrs}</span>}
         </a>
       )}
+      {meta?.interview && (
+        <a className={cls("interview")} href={href("interview")}>
+          🗣️ Interview
+        </a>
+      )}
       <a className={cls("review")} href={href("review")}>
         👀 Review queue {review > 0 && <span className="count warn">{review}</span>}
       </a>

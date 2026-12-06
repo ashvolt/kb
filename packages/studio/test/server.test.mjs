@@ -167,3 +167,30 @@ test("change requests: hidden without a flow, routed to it, serialized, local-on
   assert.equal((await team.req("/api/flow/crs", { headers: auth })).status, 200);
   assert.equal((await team.req("/api/flow/crs/CR-x/submit", { method: "POST", headers: { ...W, ...auth }, body: "{}" })).status, 403);
 });
+
+test("interview: hidden without one, validated keys, answers serialized, errors as 409", async () => {
+  const none = await setup();
+  assert.equal((await (await none.req("/api/meta")).json()).interview, false);
+  assert.equal((await none.req("/api/interview")).status, 404);
+
+  const answers = [];
+  const interview = {
+    state: async () => ({ questions: [{ key: "roles", section: "people", text: "Who uses the product?", help: "", list: true }], answered: 2 }),
+    answer: async (key, text) => {
+      if (key === "ac:FEAT-gone") throw new Error("this question is no longer open");
+      answers.push([key, text]);
+      return { created: ["ROLE-customer"], updated: [] };
+    },
+  };
+  const { req, W } = await setup({ interview });
+  assert.equal((await (await req("/api/meta")).json()).interview, true);
+  assert.equal((await (await req("/api/interview")).json()).questions[0].key, "roles");
+  assert.equal((await req("/api/interview", { method: "POST", body: JSON.stringify({ key: "roles", text: "x" }) })).status, 403, "needs x-kbx");
+  for (const key of ["../x", "roles:feat", "ROLES", 3]) assert.equal((await req("/api/interview", { method: "POST", headers: W, body: JSON.stringify({ key, text: "x" }) })).status, 400, `bad key ${key}`);
+  assert.equal((await req("/api/interview", { method: "POST", headers: W, body: JSON.stringify({ key: "roles" }) })).status, 400, "text required");
+  const r = await req("/api/interview", { method: "POST", headers: W, body: JSON.stringify({ key: "roles", text: "Customer" }) });
+  assert.deepEqual(await r.json(), { created: ["ROLE-customer"], updated: [] });
+  assert.deepEqual(answers, [["roles", "Customer"]]);
+  const gone = await req("/api/interview", { method: "POST", headers: W, body: JSON.stringify({ key: "ac:FEAT-gone", text: "x" }) });
+  assert.equal(gone.status, 409);
+});

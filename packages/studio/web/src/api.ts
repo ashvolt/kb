@@ -18,6 +18,23 @@ export interface Meta {
   flow: boolean;
   /** CR actions allowed (local mode). */
   flowWrite: boolean;
+  /** Guided interview available. */
+  interview: boolean;
+}
+
+export interface InterviewQuestion {
+  key: string;
+  section: "product" | "people" | "capabilities" | "features" | "quality" | "context";
+  text: string;
+  help: string;
+  list: boolean;
+  optional?: boolean;
+  choices?: string[];
+}
+
+export interface InterviewState {
+  questions: InterviewQuestion[];
+  answered: number;
 }
 
 export interface CrListItem {
@@ -166,6 +183,8 @@ export const api = {
   openCr: (title: string, summary?: string) => call<FlowResult & { id: string }>("POST", "/api/flow/crs", { title, summary }),
   crAction: (id: string, action: CrAction, body: { by?: string[] } = {}) => call<FlowResult>("POST", `/api/flow/crs/${encodeURIComponent(id)}/${action}`, body),
   flowSync: () => call<FlowResult>("POST", "/api/flow/sync", {}),
+  interview: () => call<InterviewState>("GET", "/api/interview"),
+  answer: (key: string, text: string) => call<{ created: string[]; updated: string[] }>("POST", "/api/interview", { key, text }),
   putAsset: (p: string, data: string) => call<{ path: string }>("PUT", `/api/assets/${p.split("/").map(encodeURIComponent).join("/")}`, data, true),
 };
 

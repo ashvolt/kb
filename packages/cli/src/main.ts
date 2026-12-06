@@ -263,15 +263,17 @@ program
 // ---------------------------------------------------------------- studio
 program
   .command("studio")
-  .description("open the local studio: edit pages WYSIWYG, read composed docs, board, graph, whiteboards, review queue")
+  .description("open the local studio: edit pages WYSIWYG, read composed docs, board, graph, whiteboards, review queue, change requests, interview")
   .option("-p, --port <port>", "port", "4321")
   .option("--host <host>", "interface to bind; anything but localhost enables team-server mode (token required)", "127.0.0.1")
   .option("--token <token>", "access token for team-server mode (generated when omitted)")
   .option("--user <name>", "your name, shown in the studio")
   .action(async (o: { port: string; host: string; token?: string; user?: string }) => {
     const cfg = await loadConfig();
-    await requireManifest(cfg);
+    const manifest = await requireManifest(cfg);
     const { startStudio } = await import("@kbx/studio");
+    const { studioInterview } = await import("./studio-interview.js");
+    const interview = studioInterview(new KbStore(cfg.kbAbs), { productName: manifest.product });
     // change requests need git; without a repository the studio still edits the KB
     let flow: import("@kbx/studio").StudioFlow | undefined;
     let user = o.user;
@@ -284,7 +286,7 @@ program
     } catch (e) {
       console.log(pc.dim(`change requests unavailable in the studio: ${(e as Error).message.split(/\r?\n/)[0]}`));
     }
-    const s = await startStudio({ kbRoot: cfg.kbAbs, port: Number(o.port), host: o.host, token: o.token, user, flow });
+    const s = await startStudio({ kbRoot: cfg.kbAbs, port: Number(o.port), host: o.host, token: o.token, user, flow, interview });
     ok(`studio running at ${pc.cyan(s.url)}`);
     if (s.token) warn(`team-server mode: anyone on the network with the link (token) can edit this KB. Prefer HTTPS via a reverse proxy.`);
     console.log(pc.dim("Ctrl+C to stop"));

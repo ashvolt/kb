@@ -132,6 +132,8 @@ No documents yet? `kbx interview` asks what the KB is still missing and turns ea
 
 Questions follow the gaps, wherever the nodes came from: a feature found by intake or in the code that has no acceptance criteria gets that question too. Answer a list one item per line (`Title: description` adds a description); `skip` comes back later, `quit` stops, and `kbx interview` picks up where you left off (`--list` shows what is open). The answers are kept as a readable transcript in `kb/_assets/interview/answers.md`; every run rebuilds the nodes from it, so editing an answer there (or answering again) updates the KB. Nodes that intake or a person created are only linked, never rewritten. Answers can also be piped in for scripted setups.
 
+**In the studio**, *Interview* asks the same questions one at a time, so people who never open a terminal can answer: roles are picked as chips, "Skip for now" and "Nothing to add" work as in the terminal, and each answer shows the pages it added. It writes the same transcript, also on a team server.
+
 ## Designs from Figma
 
 ```jsonc
