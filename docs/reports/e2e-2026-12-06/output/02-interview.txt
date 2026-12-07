@@ -1,0 +1,6 @@
+product       What is the product for?
+people        Who uses the product?
+capabilities  What must the business be able to do with it?
+quality       What targets must it meet for speed, availability, security or compliance?
+context       Which other systems does it talk to?
+context       Which words need a definition for newcomers?

@@ -1,0 +1,13 @@
+Answer in plain words. Lists: one item per line, empty line to finish. 'skip' to come back later, 'quit' to stop. Nothing leaves this machine.
+
+Who uses the product? (1 open)
+One role per line, optionally with what they do: `Store manager: runs the shop day to day`.
+› Order management for a small shop: customers order online, staff fulfil and report.
+› Customer: places and cancels orders
+› Operations manager: exports orders for finance
+› Administrator: manages users and deletes orders
+› 
+  + ROLE-administrator, ROLE-customer, ROLE-operations-manager, ROLE-order-management-for-a-small-shop
+✓ 1 answer(s) saved in kb\_assets\interview\answers.md
+✓ documents: 3 written, 5 unchanged (kb\_docs)
+Review queue: 4 proposed · 3 needs review → kbx review (or kbx studio)

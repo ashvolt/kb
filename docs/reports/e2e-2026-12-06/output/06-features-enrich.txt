@@ -1,0 +1,9 @@
+✓ discovery.features brownfield calls=10 candidates=14 proposed=8 links=21 rejected=0
+    created 8 · updated 26 · unchanged 0 · stale 0
+✓ summaries: 35 written, 0 failed (local, local)
+✓ documents: 7 written, 1 unchanged (kb\_docs)
+Review queue: 20 proposed · 3 needs review → kbx review (or kbx studio)
+
+real	13m14.200s
+user	0m0.015s
+sys	0m0.000s

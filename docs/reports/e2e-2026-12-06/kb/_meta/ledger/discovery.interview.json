@@ -1,0 +1,101 @@
+{
+  "producer": "discovery.interview",
+  "nodes": {
+    "ROLE-administrator": {
+      "fingerprint": "724d2b714e9d13c0",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "PRD-sample-app"
+        ],
+        "sourced_from": [
+          "SRC-interview"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "_assets/interview/answers.md"
+        ]
+      },
+      "blocks": [
+        "summary"
+      ]
+    },
+    "ROLE-customer": {
+      "fingerprint": "724d2b714e9d13c0",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "PRD-sample-app"
+        ],
+        "sourced_from": [
+          "SRC-interview"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "_assets/interview/answers.md"
+        ]
+      },
+      "blocks": [
+        "summary"
+      ]
+    },
+    "ROLE-operations-manager": {
+      "fingerprint": "724d2b714e9d13c0",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "PRD-sample-app"
+        ],
+        "sourced_from": [
+          "SRC-interview"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "_assets/interview/answers.md"
+        ]
+      },
+      "blocks": [
+        "summary"
+      ]
+    },
+    "ROLE-order-management-for-a-small-shop": {
+      "fingerprint": "724d2b714e9d13c0",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "PRD-sample-app"
+        ],
+        "sourced_from": [
+          "SRC-interview"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "_assets/interview/answers.md"
+        ]
+      },
+      "blocks": [
+        "summary"
+      ]
+    },
+    "SRC-interview": {
+      "fingerprint": "9525596be67e15f5",
+      "attrs": [
+        "kind",
+        "path"
+      ],
+      "edges": {},
+      "evidence": {
+        "sources": [
+          "_assets/interview/answers.md"
+        ]
+      },
+      "blocks": [
+        "summary"
+      ]
+    }
+  }
+}

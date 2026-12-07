@@ -1,0 +1,11 @@
+✓ checked 36 pages, 50 checks: 40 passed · 3 warnings · 0 failed · 7 notes
+  draft→needs-review API-get-api-reports-summary
+      ⚠ corroboration: observed in the running app but not found in the scanned code
+  draft→needs-review PAGE-home
+      ⚠ corroboration: observed in the running app but not found in the scanned code
+  draft→needs-review PAGE-reports
+      ⚠ corroboration: observed in the running app but not found in the scanned code
+3 page(s) moved to the review queue.
+29 page(s) updated · report: .kbx\verify\report.json
+✓ documents: 3 written, 5 unchanged (kb\_docs)
+Review queue: 3 needs review → kbx review (or kbx studio)

@@ -1,0 +1,204 @@
+{
+  "producer": "discovery.intake",
+  "nodes": {
+    "FEAT-cancel-an-order": {
+      "fingerprint": "e28031a45a54f944",
+      "attrs": [],
+      "edges": {
+        "realizes": [
+          "CAP-order-management"
+        ],
+        "sourced_from": [
+          "SRC-orders-brd"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-orders-brd"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "FEAT-export-orders-to-csv": {
+      "fingerprint": "1b124382985d513d",
+      "attrs": [],
+      "edges": {
+        "realizes": [
+          "CAP-order-management"
+        ],
+        "satisfies": [
+          "REQ-orders-must-load-quickly"
+        ],
+        "sourced_from": [
+          "SRC-orders-brd"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-orders-brd"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "FEAT-place-an-order-online": {
+      "fingerprint": "08b1a488514e78f7",
+      "attrs": [],
+      "edges": {
+        "realizes": [
+          "CAP-order-management"
+        ],
+        "sourced_from": [
+          "SRC-orders-brd"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-orders-brd"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "REQ-finance-asked-for-a-monthly-revenue-report-in-the-reports-section": {
+      "fingerprint": "bc30dd46c288e963",
+      "attrs": [],
+      "edges": {
+        "sourced_from": [
+          "SRC-2026-11-30-planning"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-2026-11-30-planning"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "REQ-orders-must-load-quickly": {
+      "fingerprint": "5719547b2e14fba1",
+      "attrs": [],
+      "edges": {
+        "sourced_from": [
+          "SRC-orders-brd"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-orders-brd"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "REQ-warehouse-staff-must-see-stock-levels-before-they-confirm-an-order": {
+      "fingerprint": "8cbc4979f3036504",
+      "attrs": [],
+      "edges": {
+        "sourced_from": [
+          "SRC-2026-11-30-planning"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-2026-11-30-planning"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "RULE-an-order-must-have-at-least-one-item-to-be-submitted": {
+      "fingerprint": "c17e979f106ca572",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "FEAT-place-an-order-online"
+        ],
+        "sourced_from": [
+          "SRC-orders-brd"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-orders-brd"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "RULE-only-administrators-may-delete-an-order": {
+      "fingerprint": "ada1168d8afe4350",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "FEAT-cancel-an-order"
+        ],
+        "sourced_from": [
+          "SRC-orders-brd"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-orders-brd"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "SRC-2026-11-30-planning": {
+      "fingerprint": "e470df6b03233816",
+      "attrs": [
+        "chunks",
+        "kind",
+        "openQuestions",
+        "path",
+        "sha1"
+      ],
+      "edges": {},
+      "evidence": {
+        "sources": [
+          "_assets/sources/2026-11-30-planning.vtt"
+        ]
+      },
+      "blocks": [
+        "extracted"
+      ]
+    },
+    "SRC-orders-brd": {
+      "fingerprint": "fcb554e5bd409ae1",
+      "attrs": [
+        "chunks",
+        "kind",
+        "path",
+        "sha1"
+      ],
+      "edges": {},
+      "evidence": {
+        "sources": [
+          "_assets/sources/orders-brd.md"
+        ]
+      },
+      "blocks": [
+        "extracted"
+      ]
+    }
+  }
+}

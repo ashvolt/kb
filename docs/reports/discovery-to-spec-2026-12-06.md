@@ -1,6 +1,6 @@
 # Report: discovery to spec, end to end, with local models
 
-_6 December 2026 · kbx at `2feb4ba` plus the changes described here (not yet committed)_
+_6 December 2026 · kbx at `23af76f` (the fixes described here are commits `d8f0ce0`..`23af76f`)_
 
 ## 1. Verdict
 
@@ -70,6 +70,8 @@ The full tables, every miss and every proposal are in `bench/results/report.md`.
 ## 4. The pipeline, module by module (end-to-end run)
 
 Starting point: a copy of `examples/sample-app` with an empty knowledge base (KB), committed to git after each step so every change can be read as a diff.
+
+The resulting KB, its documents and the output of every command are kept in [`e2e-2026-12-06/`](e2e-2026-12-06/README.md).
 
 ### 4.1 Code scan (static), no model
 

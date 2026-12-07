@@ -1,0 +1,8 @@
+    starting app: node runtime-demo.mjs
+    browser: msedge
+✓ discovery.static brownfield files=15/15 ms=5056 endpoints=12 uiRoutes=3 components=6 apiCalls=6 entities=4
+    created 32 · updated 0 · unchanged 0 · stale 0
+✓ discovery.runtime brownfield pages=5 newPages=2 apiCalls=7 newEndpoints=1 blocked=2 forms=1 errors=0
+    created 4 · updated 9 · unchanged 0 · stale 0
+    ⚠ blocked 2 mutating request(s) during crawl (set allowMutations to permit): PATCH /api/users/u1 (from /admin/users), DELETE /api/orders/1 (from /orders/:param)
+✓ documents: 8 written, 0 unchanged (kb\_docs)

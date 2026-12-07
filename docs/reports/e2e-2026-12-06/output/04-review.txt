@@ -1,0 +1,8 @@
+
+Needs review (3) flagged by checks, critique or a colleague
+  API-get-api-reports-summary GET /api/reports/summary  Endpoint · discovery.runtime
+  PAGE-home                   Home  Page · discovery.runtime
+  PAGE-reports                Reports  Page · discovery.runtime
+  → kbx review verify <ids…>
+
+3 waiting. Ids can be globs, e.g. kbx review approve 'FEAT-*'. kbx show <id> for details; kbx studio to read and edit.

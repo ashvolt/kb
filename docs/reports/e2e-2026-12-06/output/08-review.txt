@@ -1,0 +1,31 @@
+
+Proposed (20) new or changed behaviour waiting for approval
+  RULE-an-order-must-have-at-least-one-item-to-be-submitted An order must have at least one item to…  BusinessRule · discovery.intake — Orders without at least one item cannot be submitted.
+  RULE-only-administrators-may-delete-an-order     Only administrators may delete an order  BusinessRule · discovery.intake — Administrators are the only ones who can delete an order.
+  CAP-order-management                             Order management  Capability · discovery.intake — Named as the capability of 3 features in the sources: Cance…
+  FEAT-cancel-an-order                             Cancel an order  Feature · discovery.intake — Customers can cancel an order before it ships.
+  FEAT-check-system-health                         Check system health  Feature · discovery.features — Verify if the system is operational
+  FEAT-create-a-new-invoice                        Create a new invoice  Feature · discovery.features — Generate a new invoice record
+  FEAT-export-orders-to-csv                        Export orders to CSV  Feature · discovery.intake — Operations managers can export all orders to CSV for financ…
+  FEAT-place-an-order-online                       Place an order online  Feature · discovery.intake — Customers can place an order directly on the website.
+  FEAT-promote-a-user                              Promote a user  Feature · discovery.features — Allow administrators to change a user's role to manager.
+  FEAT-reserve-inventory                           Reserve inventory  Feature · discovery.features — Reserve a specific quantity of an item in stock.
+  FEAT-view-inventory-stock                        View inventory stock  Feature · discovery.features — Retrieve the current stock level of a specific inventory it…
+  FEAT-view-invoice-details                        View invoice details  Feature · discovery.features — Retrieve specific invoice information
+  FEAT-view-order-details                          View order details  Feature · discovery.features — Allows users to view detailed information about an order.
+  FEAT-view-user-list                              View user list  Feature · discovery.features — Admins can view a list of all users.
+  REQ-finance-asked-for-a-monthly-revenue-report-in-the-reports-section Finance asked for a monthly revenue rep…  Requirement · discovery.intake — The finance team requires a monthly revenue report to be av…
+  REQ-orders-must-load-quickly                     Orders must load quickly  Requirement · discovery.intake — The order list must load in under two seconds for up to 10,…
+  REQ-warehouse-staff-must-see-stock-levels-before-they-confirm-an-order Warehouse staff must see stock levels b…  Requirement · discovery.intake — Warehouse staff need to view stock levels before they can c…
+  ROLE-administrator                               Administrator  Role · discovery.interview — manages users and deletes orders
+  ROLE-customer                                    Customer  Role · discovery.interview — places and cancels orders
+  ROLE-operations-manager                          Operations manager  Role · discovery.interview — exports orders for finance
+  → kbx review approve <ids…>  |  kbx review reject <ids…>
+
+Needs review (3) flagged by checks, critique or a colleague
+  API-get-api-reports-summary GET /api/reports/summary  Endpoint · discovery.runtime — This endpoint provides a summary report to users.
+  PAGE-home                   Home  Page · discovery.runtime — The Home page serves as the primary dashboard for users upo…
+  PAGE-reports                Reports  Page · discovery.runtime — The Reports page allows users to generate and view various …
+  → kbx review verify <ids…>
+
+23 waiting. Ids can be globs, e.g. kbx review approve 'FEAT-*'. kbx show <id> for details; kbx studio to read and edit.

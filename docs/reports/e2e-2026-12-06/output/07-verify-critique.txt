@@ -1,0 +1,14 @@
+⚠ critique uses the same model as summarize ("local"): a different model makes a stronger discriminator
+✓ checked 60 pages, 75 checks: 47 passed · 3 warnings · 0 failed · 25 notes
+  needs-review API-get-api-reports-summary
+      ⚠ corroboration: observed in the running app but not found in the scanned code
+  needs-review PAGE-home
+      ⚠ corroboration: observed in the running app but not found in the scanned code
+  needs-review PAGE-reports
+      ⚠ corroboration: observed in the running app but not found in the scanned code
+25 page(s) updated · report: .kbx\verify\report.json
+✓ documents: 0 written, 8 unchanged (kb\_docs)
+
+real	4m53.901s
+user	0m0.015s
+sys	0m0.030s

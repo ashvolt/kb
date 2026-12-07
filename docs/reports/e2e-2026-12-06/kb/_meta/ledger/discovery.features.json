@@ -1,0 +1,394 @@
+{
+  "producer": "discovery.features",
+  "nodes": {
+    "API-delete-api-orders-by-id": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-cancel-an-order"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-get-api-orders-by-id": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-view-order-details"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-get-api-orders-export-csv": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-export-orders-to-csv"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-get-api-reports-summary": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-export-orders-to-csv"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-get-api-users": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-view-user-list"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-get-billing-invoices-by-id": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-view-invoice-details"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-get-health": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-check-system-health"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-get-inventory-stock-by-id": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-view-inventory-stock"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-patch-api-users-by-id": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-promote-a-user"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-post-api-orders": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-place-an-order-online"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-post-billing-invoices": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-create-a-new-invoice"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-post-inventory-stock-by-id-reserve": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-reserve-inventory"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-new-order-form": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-place-an-order-online"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-order-detail-page": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-cancel-an-order"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-orders-page": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-cancel-an-order"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-users-page": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-promote-a-user"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "FEAT-check-system-health": {
+      "fingerprint": "543d8c5e25670223",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-health"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-create-a-new-invoice": {
+      "fingerprint": "163b423e4dd97e43",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-billing"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-promote-a-user": {
+      "fingerprint": "beef491fbd38a5c0",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-users"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-reserve-inventory": {
+      "fingerprint": "62cce6a034d0b1b6",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-inventory"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-view-inventory-stock": {
+      "fingerprint": "712c37566176dbd2",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-inventory"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-view-invoice-details": {
+      "fingerprint": "bafb7c8f750a35fc",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-billing"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-view-order-details": {
+      "fingerprint": "1d472bcf5c74eddf",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-orders"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-view-user-list": {
+      "fingerprint": "838c90cc60a0d1f2",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-users"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FORM-orders-new-order": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-place-an-order-online"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "MOD-billing": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "MOD-health": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "MOD-inventory": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "MOD-orders": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "MOD-users": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "PAGE-admin-users": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-view-user-list"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-orders": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-export-orders-to-csv"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-orders-detail": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-cancel-an-order",
+          "FEAT-view-order-details"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-reports": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-export-orders-to-csv"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    }
+  }
+}
