@@ -1,0 +1,4 @@
+✓ discovery.static brownfield files=143/143 ms=3067 endpoints=24 uiRoutes=19 components=41 apiCalls=13 entities=9
+    created 110 · updated 0 · unchanged 0 · stale 0
+✓ documents: 8 written, 0 unchanged (kb\_docs)
+

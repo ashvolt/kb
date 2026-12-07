@@ -1,0 +1,41 @@
+
+Proposed (32) new or changed behaviour waiting for approval
+  FEAT-add-a-field-to-a-document       Add a field to a document  Feature · discovery.features — Add a new field to an existing document.
+  FEAT-add-a-recipient-to-a-document   Add a recipient to a document  Feature · discovery.features — Add a new recipient to an existing document.
+  FEAT-add-field-types                 Add field types  Feature · discovery.features — Allows users to select the type of field to add to a docume…
+  FEAT-change-user-s-name              Change user's name  Feature · discovery.features — Allows users to update their name in the settings.
+  FEAT-create-a-new-document           Create a new document  Feature · discovery.features — Add a new document to the system.
+  FEAT-create-new-user                 Create new user  Feature · discovery.features — Enables administrators to create new user accounts.
+  FEAT-delete-a-document               Delete a document  Feature · discovery.features — Permanently remove a document from the system.
+  FEAT-display-reset-password-error    Display reset password error  Feature · discovery.features — Show an error message when the provided token is invalid.
+  FEAT-edit-document-recipients        Edit document recipients  Feature · discovery.features — Enables users to manage and select recipients for a documen…
+  FEAT-fetch-test-sign-by-id           Fetch test sign by ID  Feature · discovery.features — Retrieve a specific test sign by its unique identifier.
+  FEAT-get-a-document-by-id            Get a document by ID  Feature · discovery.features — Retrieve a specific document by its ID.
+  FEAT-get-all-documents               Get all documents  Feature · discovery.features — Retrieve a list of all documents.
+  FEAT-get-document-fields             Get document fields  Feature · discovery.features — Retrieve all fields associated with a specific document.
+  FEAT-handle-stripe-webhooks          Handle Stripe webhooks  Feature · discovery.features — Process incoming Stripe webhook events.
+  FEAT-initiate-stripe-checkout        Initiate Stripe Checkout  Feature · discovery.features — Allow users to initiate a payment session with Stripe.
+  FEAT-manage-document-recipients      Manage document recipients  Feature · discovery.features — Enables users to manage recipients for a document, includin…
+  FEAT-manage-documents                Manage documents  Feature · discovery.features — Enables users to upload, delete, and filter documents.
+  FEAT-navigate-to-home                Navigate to Home  Feature · discovery.features — Redirects the user to the home page from the 404 error page.
+  FEAT-navigate-to-settings            Navigate to settings  Feature · discovery.features — Allows users to access various settings pages including acc…
+  FEAT-open-stripe-portal-session      Open Stripe Portal Session  Feature · discovery.features — Provide a session for users to manage their Stripe account.
+  FEAT-process-stripe-subscriptions    Process Stripe subscriptions  Feature · discovery.features — Handle subscription creation and management through Stripe …
+  FEAT-redirect-to-home                Redirect to home  Feature · discovery.features — Provide a button to redirect users to the home page.
+  FEAT-redirect-users-based-on-session Redirect users based on session  Feature · discovery.features — Redirects users to the login page if they are not authentic…
+  FEAT-request-password-reset          Request password reset  Feature · discovery.features — Allows users to request a password reset link via email.
+  FEAT-reset-password                  Reset password  Feature · discovery.features — Enables users to reset their password using a token receive…
+  FEAT-send-a-document                 Send a document  Feature · discovery.features — Initiate the sending process for a document.
+  FEAT-sign-a-document                 Sign a document  Feature · discovery.features — Mark a document as signed.
+  FEAT-sign-document                   Sign document  Feature · discovery.features — Provides a way to sign a document using a signature field.
+  FEAT-sign-up-for-an-account          Sign up for an account  Feature · discovery.features — Allows users to create a new account by filling out a form.
+  FEAT-view-document-details           View document details  Feature · discovery.features — Allows users to view the details of a specific document.
+  FEAT-view-document-statistics        View document statistics  Feature · discovery.features — Display a summary of document statuses on the dashboard.
+  FEAT-view-signed-document            View signed document  Feature · discovery.features — Displays a document after it has been signed by all recipie…
+  → kbx review approve <ids…>  |  kbx review reject <ids…>
+
+Needs review (1) flagged by checks, critique or a colleague
+  CMP-reset-password-page ResetPasswordPage  Component · discovery.static — The ResetPasswordPage component renders the ResetPassword c…
+  → kbx review verify <ids…>
+
+33 waiting. Ids can be globs, e.g. kbx review approve 'FEAT-*'. kbx show <id> for details; kbx studio to read and edit.

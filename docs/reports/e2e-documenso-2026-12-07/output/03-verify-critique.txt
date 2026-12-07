@@ -1,0 +1,9 @@
+⚠ no runtime crawl yet (kbx discover --plugin runtime): pages and endpoints are only checked against code
+✓ checked 142 pages, 187 checks: 136 passed · 0 warnings · 1 failed · 50 notes
+  draft→needs-review CMP-reset-password-page
+      ✗ critique: summary is not supported by the code: The summary states the component calls an API endpoint, which is not shown in the code.; The summary mentions a logo and a button, which are not present in the provided code.
+1 page(s) moved to the review queue.
+93 page(s) updated · report: .kbx\verify\report.json
+✓ documents: 2 written, 6 unchanged (kb\_docs)
+Review queue: 32 proposed · 1 needs review → kbx review (or kbx studio)
+

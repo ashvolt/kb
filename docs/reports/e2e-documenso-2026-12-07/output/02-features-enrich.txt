@@ -1,0 +1,17 @@
+✓ discovery.features brownfield calls=28 candidates=52 proposed=32 links=52 rejected=13
+    created 32 · updated 63 · unchanged 0 · stale 0
+    ⚠ MOD-404: 1 suggested feature(s) not proposed (listed on the module page)
+    ⚠ MOD-500: 1 suggested feature(s) not proposed (listed on the module page)
+    ⚠ MOD-documents: 4 suggested feature(s) not proposed (listed on the module page)
+    ⚠ MOD-login: 2 suggested feature(s) not proposed (listed on the module page)
+    ⚠ MOD-test-sign: 1 suggested feature(s) not proposed (listed on the module page)
+    ⚠ MOD-users: 3 suggested feature(s) not proposed (listed on the module page)
+✓ summaries: 104 written, 5 failed (local, local)
+  ✗ MOD-500: answer not used: guesses ("appears to be") instead of stating what the code shows
+  ✗ MOD-dashboard: answer not used: guesses ("appears to be") instead of stating what the code shows
+  ✗ MOD-password-reset-tokens: answer not used: guesses ("appears to be") instead of stating what the code shows
+  ✗ MOD-sessions: answer not used: guesses ("appears to be") instead of stating what the code shows
+  ✗ CMP-logo: [local] request failed: fetch failed
+✓ documents: 7 written, 1 unchanged (kb\_docs)
+Review queue: 32 proposed → kbx review (or kbx studio)
+

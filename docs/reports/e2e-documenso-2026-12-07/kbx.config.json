@@ -1,0 +1,70 @@
+{
+  "repo": ".",
+  "kbDir": "kb",
+  "workDir": ".kbx",
+  "discovery": {
+    "plugins": [
+      "static"
+    ],
+    "options": {
+      "static": {
+        "exclude": [
+          "**/*.md",
+          "**/*.mdx",
+          "**/README*",
+          "**/CONTRIBUTING*",
+          "**/MANIFEST*",
+          "**/docs/**",
+          "kb/**"
+        ]
+      }
+    }
+  },
+  "llm": {
+    "providers": {
+      "local": {
+        "kind": "openai-compatible",
+        "baseUrl": "http://localhost:11434/v1",
+        "model": "qwen2.5:7b"
+      },
+      "claude": {
+        "kind": "anthropic",
+        "model": "claude-opus-5-5",
+        "effort": "high"
+      },
+      "critic": {
+        "kind": "openai-compatible",
+        "baseUrl": "http://localhost:11434/v1",
+        "model": "qwen2.5:14b"
+      }
+    },
+    "routes": {
+      "summarize": "local",
+      "generate": "local",
+      "critique": "critic",
+      "code": "local"
+    },
+    "localOnly": true
+  },
+  "flow": {
+    "host": {
+      "kind": "auto",
+      "remote": "origin"
+    },
+    "push": true
+  },
+  "agent": {
+    "builder": "builtin",
+    "builders": {},
+    "checks": [],
+    "maxAttempts": 3,
+    "maxTurns": 30,
+    "verifyWith": [
+      "static"
+    ]
+  },
+  "export": {
+    "trackers": {},
+    "body": "full"
+  }
+}

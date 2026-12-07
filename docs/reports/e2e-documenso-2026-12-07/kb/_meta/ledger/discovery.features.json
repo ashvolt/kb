@@ -1,0 +1,1120 @@
+{
+  "producer": "discovery.features",
+  "nodes": {
+    "API-any-api-stripe-checkout-session": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-initiate-stripe-checkout"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-any-api-stripe-portal-session": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-open-stripe-portal-session"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-any-api-stripe-subscription": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-process-stripe-subscriptions"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-any-api-stripe-webhook": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-handle-stripe-webhooks"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-delete-api-documents-by-id": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-delete-a-document"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-delete-api-documents-by-id-fields-by-id": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-delete-a-document"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-delete-api-documents-by-id-recipients-by-id": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-delete-a-document"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-get-api-documents": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-get-all-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-get-api-documents-by-id": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-get-a-document-by-id"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-get-api-documents-by-id-fields": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-get-document-fields"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-get-api-test-sign-by-id": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-fetch-test-sign-by-id"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-post-api-auth-forgot-password": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-request-password-reset"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-post-api-auth-reset-password": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-reset-password"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-post-api-documents": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-create-a-new-document"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-post-api-documents-by-id-fields": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-add-a-field-to-a-document"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-post-api-documents-by-id-recipients": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-add-a-recipient-to-a-document"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-post-api-documents-by-id-send": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-send-a-document"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-post-api-documents-by-id-sign": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-sign-a-document"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "API-post-api-users": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-create-new-user"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-button": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-navigate-to-home"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-custom404": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-navigate-to-home"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-custom500": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-redirect-to-home"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-dashboard-page": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-view-document-statistics"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-field-type-selector": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-add-field-types"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-forgot-password": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-request-password-reset"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-pdfeditor": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-sign-document"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-pdfsigner": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-sign-document"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-recipient-selector": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-edit-document-recipients"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-reset-password": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-reset-password"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-setttings": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-change-user-s-name"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-sign-page": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-sign-a-document"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-signed": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-view-signed-document"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-signup": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-sign-up-for-an-account"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "CMP-signup-page": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-sign-up-for-an-account"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "FEAT-add-a-field-to-a-document": {
+      "fingerprint": "a99ae8df8a34ade6",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-add-a-recipient-to-a-document": {
+      "fingerprint": "285e0ca09a30f7d9",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-add-field-types": {
+      "fingerprint": "a0932274ed220b0f",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-change-user-s-name": {
+      "fingerprint": "70ed847bea0cda0f",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-404"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-create-a-new-document": {
+      "fingerprint": "84d480cc83615717",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-create-new-user": {
+      "fingerprint": "f89a0599f86796af",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-users"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-delete-a-document": {
+      "fingerprint": "91854d8825a94c68",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-display-reset-password-error": {
+      "fingerprint": "7e2aaaea4df3a625",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-auth"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-edit-document-recipients": {
+      "fingerprint": "ca6eb1a20338ee11",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-fetch-test-sign-by-id": {
+      "fingerprint": "4a8c91052e6b63a2",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-test-sign"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-get-a-document-by-id": {
+      "fingerprint": "0f6c22e51ffbe158",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-get-all-documents": {
+      "fingerprint": "f66b32a66064f7fb",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-get-document-fields": {
+      "fingerprint": "832fe2abc191911e",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-handle-stripe-webhooks": {
+      "fingerprint": "16756a5134db13bc",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-stripe"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-initiate-stripe-checkout": {
+      "fingerprint": "b13ab69041a5b128",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-stripe"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-manage-document-recipients": {
+      "fingerprint": "0db872789b439b1f",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-manage-documents": {
+      "fingerprint": "6b3297f0c5956b05",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-navigate-to-home": {
+      "fingerprint": "998f915da1323636",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-404"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-navigate-to-settings": {
+      "fingerprint": "225ea9db603a02fb",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-settings"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-open-stripe-portal-session": {
+      "fingerprint": "710ced321ea8f21d",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-stripe"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-process-stripe-subscriptions": {
+      "fingerprint": "ce79b8a8fb1e1c55",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-stripe"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-redirect-to-home": {
+      "fingerprint": "53817c238af56190",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-500"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-redirect-users-based-on-session": {
+      "fingerprint": "13795eb8b736cbcb",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-request-password-reset": {
+      "fingerprint": "89987b86648a8ffd",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-auth"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-reset-password": {
+      "fingerprint": "0390a14e99d0e961",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-auth"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-send-a-document": {
+      "fingerprint": "c9601d2bef084f07",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-sign-a-document": {
+      "fingerprint": "7bf4e0f6ce302bf1",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-sign-document": {
+      "fingerprint": "f2b7b5eb641b1834",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-sign-up-for-an-account": {
+      "fingerprint": "df30e83a868ddf42",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-signup"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-view-document-details": {
+      "fingerprint": "222fe682a37478b4",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-view-document-statistics": {
+      "fingerprint": "7c40e942aa8ba3b4",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-dashboard"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "FEAT-view-signed-document": {
+      "fingerprint": "4253577d06574d59",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "inferred",
+        "summary"
+      ]
+    },
+    "MOD-404": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "MOD-500": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "MOD-auth": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "MOD-dashboard": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "MOD-documents": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "MOD-login": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "MOD-settings": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "MOD-signup": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "MOD-stripe": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "MOD-test-sign": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "MOD-users": {
+      "fingerprint": "features.report",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "feature-proposals"
+      ]
+    },
+    "PAGE-404": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-navigate-to-home"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-500": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-redirect-to-home"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-auth-reset": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-display-reset-password-error"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-auth-reset-detail": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-reset-password"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-dashboard": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-view-document-statistics"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-documents": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-manage-documents"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-documents-detail": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-view-document-details"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-documents-detail-recipients": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-manage-document-recipients"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-documents-detail-sign": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-sign-a-document"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-documents-detail-signed": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-view-signed-document"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-forgot-password": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-request-password-reset"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-home": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-redirect-users-based-on-session"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-settings": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-navigate-to-settings"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-settings-account": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-navigate-to-settings"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-settings-billing": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-navigate-to-settings"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-settings-password": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-navigate-to-settings"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-settings-profile": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-navigate-to-settings"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    },
+    "PAGE-signup": {
+      "fingerprint": "features.link",
+      "attrs": [],
+      "edges": {
+        "implements": [
+          "FEAT-sign-up-for-an-account"
+        ]
+      },
+      "evidence": {},
+      "blocks": []
+    }
+  }
+}
