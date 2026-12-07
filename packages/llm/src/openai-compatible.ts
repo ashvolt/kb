@@ -2,6 +2,8 @@ import { LlmError, isLoopback, type LlmProvider, type LlmRequest } from "./types
 
 /** Ollama's own default (4096) is too small for code and documents: longer prompts lose their start. */
 export const DEFAULT_OLLAMA_CONTEXT = 16_384;
+/** Wait before the one retry of a dropped connection; tests set KBX_LLM_RETRY_MS=0. */
+const RETRY_DELAY_MS = Number(process.env.KBX_LLM_RETRY_MS ?? 2000);
 
 /**
  * Any server speaking the OpenAI chat-completions wire format:
@@ -76,11 +78,26 @@ export class OpenAICompatibleProvider implements LlmProvider {
         ]
       : [this.url("/chat/completions"), { model: this.opts.model, messages, max_tokens: maxTokens, temperature, seed: 0, stream: true }];
     const stop = new AbortController();
-    let res: Response;
-    try {
-      res = await fetch(url, { method: "POST", headers: this.headers(), body: JSON.stringify(body), signal: AbortSignal.any([AbortSignal.timeout(this.timeout), stop.signal]) });
-    } catch (e) {
-      throw new LlmError(`request failed: ${(e as Error).message}`, this.name);
+    // one retry when the connection drops or the server errors before answering (a local runner
+    // restarting between models does this); a timeout is not retried, it would only cost the same again
+    let res: Response | undefined;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        res = await fetch(url, { method: "POST", headers: this.headers(), body: JSON.stringify(body), signal: AbortSignal.any([AbortSignal.timeout(this.timeout), stop.signal]) });
+      } catch (e) {
+        const name = (e as Error).name;
+        if (attempt === 0 && name !== "TimeoutError" && name !== "AbortError") {
+          await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+          continue;
+        }
+        throw new LlmError(`request failed: ${(e as Error).message}`, this.name);
+      }
+      if (res.status >= 500 && attempt === 0) {
+        await res.body?.cancel();
+        await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+        continue;
+      }
+      break;
     }
     if (!res.ok) throw new LlmError(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`, this.name);
     // read as it streams, so a model stuck in a loop is stopped early instead of running to the token limit

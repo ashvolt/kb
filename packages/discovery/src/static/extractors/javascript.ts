@@ -5,6 +5,8 @@ import { emptyExtract, type FileCtx, type FileExtract } from "./types.js";
 const SERVER_OBJ = /(^app$|^server$|^fastify$|router$|Router$|^r$|^api$)/i;
 const CLIENT_OBJ = /(axios|http|client|api|request|fetcher|\$http|ky|got|superagent)/i;
 const PAGE_FILE = /(^|\/)(pages?|views?|screens?|routes?)\/|Page\.(t|j)sx?$|Screen\.(t|j)sx?$|View\.(t|j)sx?$/;
+const FRAMEWORK_SHELL = /(^|\/)_(app|document|error)\.(t|j)sx?$/;
+const METHOD_NAME = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
 const NEST_METHODS: Record<string, string> = { Get: "GET", Post: "POST", Put: "PUT", Patch: "PATCH", Delete: "DELETE", All: "ALL", Head: "HEAD", Options: "OPTIONS" };
 const FN_TYPES = new Set(["arrow_function", "function", "function_expression", "function_declaration", "generator_function"]);
 
@@ -62,7 +64,8 @@ export function extractJs(ctx: FileCtx): FileExtract {
           kind: "component",
           name: top.name,
           renders: [...top.renders].sort(),
-          isPage: PAGE_FILE.test(file) || /(Page|Screen|View)$/.test(top.name),
+          // Next.js _app/_document/_error wrap every page; they are not pages themselves
+          isPage: !FRAMEWORK_SHELL.test(file) && (PAGE_FILE.test(file) || /(Page|Screen|View)$/.test(top.name)),
           loc: loc(file, n),
         });
       }
@@ -382,9 +385,35 @@ function nextjsFileRoutes(ctx: FileCtx, out: FileExtract) {
   m = f.match(/(?:^|\/)pages\/(.+)\.(?:t|j)sx?$/);
   if (m && !/(^|\/)_(app|document|error)$/.test(m[1]!)) {
     const route = segs(m[1]!.replace(/(^|\/)index$/, ""));
-    if (route.startsWith("/api")) out.facts.push({ kind: "endpoint", method: "ANY", path: route, framework: "nextjs-pages", loc: loc(f, ctx.root) });
-    else out.facts.push({ kind: "ui-route", path: route, component: pageComponentName(ctx), framework: "nextjs-pages", loc: loc(f, ctx.root) });
+    if (route.startsWith("/api")) {
+      const methods = pagesApiMethods(ctx);
+      for (const method of methods.length ? methods : ["ANY"]) out.facts.push({ kind: "endpoint", method, path: route, framework: "nextjs-pages", loc: loc(f, ctx.root) });
+    } else out.facts.push({ kind: "ui-route", path: route, component: pageComponentName(ctx), framework: "nextjs-pages", loc: loc(f, ctx.root) });
   }
+}
+
+/**
+ * Methods a Next.js pages-router API handler answers. One handler serves every method, so the method is
+ * chosen in code: an object of handlers keyed by method in the default export
+ * (`export default handler({ GET: …, POST: … })`), `req.method === "POST"`, or `case "POST":` in a switch
+ * on the method. Empty when none is found (the endpoint is then "ANY").
+ */
+function pagesApiMethods(ctx: FileCtx): string[] {
+  const found = new Set<string>();
+  const exp = ctx.root.namedChildren.find((c) => c.type === "export_statement" && c.text.startsWith("export default"));
+  for (const obj of exp?.descendantsOfType("object") ?? [])
+    for (const p of obj.namedChildren) {
+      const key = p.type === "pair" ? p.childForFieldName("key")?.text.replace(/^["']|["']$/g, "") : p.type === "shorthand_property_identifier" ? p.text : undefined;
+      if (key && METHOD_NAME.test(key)) found.add(key);
+    }
+  const src = ctx.source;
+  for (const m of src.matchAll(/\bmethod\s*[!=]==?\s*["'`]([A-Z]+)["'`]|["'`]([A-Z]+)["'`]\s*[!=]==?\s*[\w.]*\bmethod\b/g)) {
+    const v = m[1] ?? m[2]!;
+    // `!== "POST"` guards ("only POST is allowed") name the method as much as `=== "POST"` does
+    if (METHOD_NAME.test(v)) found.add(v);
+  }
+  if (/switch\s*\(\s*[\w.]*\bmethod\b/.test(src)) for (const m of src.matchAll(/case\s+["'`]([A-Z]+)["'`]\s*:/g)) if (METHOD_NAME.test(m[1]!)) found.add(m[1]!);
+  return [...found].sort();
 }
 
 function pageComponentName(ctx: FileCtx) {

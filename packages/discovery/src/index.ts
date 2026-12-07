@@ -4,6 +4,7 @@ export { staticPlugin } from "./static/plugin.js";
 export { runtimePlugin, runtimeCrawlerAvailable, runtimeBrowser, RUNTIME_PLUGIN_ID, type RuntimeOptions } from "./runtime/plugin.js";
 export * from "./runtime/routes.js";
 export { scanRepo, type ScanOptions } from "./static/scan.js";
+export { deriveDrafts } from "./static/derive.js";
 export type { Fact, ScanResult, Loc } from "./static/facts.js";
 export * from "./enrich.js";
 export { intakePlugin, INTAKE_PLUGIN_ID, SOURCES_DIR, type IntakeOptions } from "./intake/plugin.js";

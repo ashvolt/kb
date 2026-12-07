@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { scanRepo } from "../dist/index.js";
+import { deriveDrafts, scanRepo } from "../dist/index.js";
 
 async function repo(files) {
   const root = await mkdtemp(path.join(tmpdir(), "kbx-static-"));
@@ -227,6 +227,62 @@ test("static plugin: test files and folders are not scanned by default", async (
     await runDiscovery({ plugins: [staticPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx") });
     const titles = (await store.loadAll()).nodes.filter((n) => n.fm.type === "Endpoint").map((n) => n.fm.title);
     assert.deepEqual(titles, ["GET /real"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("next.js pages router: API methods from the handler, no _app/_document pages, same-named pages titled by route", async () => {
+  const root = await repo({
+    "package.json": `{ "dependencies": { "next": "13.2.4" } }`,
+    "pages/api/documents/index.ts": `import { defaultHandler, defaultResponder } from "../../lib/server";
+async function getHandler(req, res) { res.json([]); }
+async function postHandler(req, res) { res.json({}); }
+export default defaultHandler({
+  GET: Promise.resolve({ default: defaultResponder(getHandler) }),
+  POST: Promise.resolve({ default: defaultResponder(postHandler) }),
+});
+`,
+    "pages/api/signup.ts": `export default async function handler(req, res) {
+  if (req.method !== "POST") return res.status(405).end();
+  res.json({});
+}
+`,
+    "pages/api/items/[id].ts": `export default async function handler(req, res) {
+  switch (req.method) {
+    case "GET": return res.json({});
+    case "DELETE": return res.status(204).end();
+  }
+}
+`,
+    "pages/api/health.ts": `export default function handler(req, res) { res.send("ok"); }
+`,
+    "pages/_app.tsx": `export default function App({ Component, pageProps }) { return <Component {...pageProps} />; }
+`,
+    "pages/_document.tsx": `export default function Document() { return <html />; }
+`,
+    "pages/settings/index.tsx": `export default function SettingsPage() { return <div />; }
+`,
+    "pages/settings/account.tsx": `export default function SettingsPage() { return <div />; }
+`,
+    "pages/settings/billing.tsx": `export default function settings() { return <div />; }
+`,
+    "pages/login.tsx": `export default function LoginPage() { return <div />; }
+`,
+    "pages/404.tsx": `export default function Custom404() { return <div />; }
+`,
+    "pages/500.tsx": `export default function Custom500() { return <div />; }
+`,
+  });
+  try {
+    const r = await scanRepo({ repo: root, include: ["**/*.{ts,tsx,json}"], exclude: [] });
+    assert.deepEqual(endpoints(r), ["ANY /api/health", "DELETE /api/items/[id]", "GET /api/documents", "GET /api/items/[id]", "POST /api/documents", "POST /api/signup"]);
+    const drafts = deriveDrafts(r);
+    const pages = [...drafts.values()].filter((d) => d.type === "Page").map((d) => `${d.attrs.route} ${d.title}`).sort();
+    assert.deepEqual(pages, ["/404 Custom404", "/500 Custom500", "/login Login Page", "/settings Settings", "/settings/account Settings › Account", "/settings/billing Settings › Billing"]);
+    assert.deepEqual(drafts.get("PAGE-404").edges.part_of, ["MOD-errors"], "error pages share one module");
+    assert.deepEqual(drafts.get("PAGE-500").edges.part_of, ["MOD-errors"]);
+    assert.ok(!drafts.has("MOD-404") && !drafts.has("MOD-500"));
   } finally {
     await rm(root, { recursive: true, force: true });
   }

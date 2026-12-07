@@ -42,6 +42,11 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | S-08 | RealWorld API in Express, FastAPI, Spring | 19 of 19 endpoints, no extras | bench: static | ✅ 100% |
 | S-09 | Sample app (Express, Python billing, Java inventory) | 12 of 12 endpoints | bench: static; pipeline.test | ✅ |
 | S-10 | KB folder and `.kbx` never scanned | not in facts | plugin.ts (by construction) | ⬜ |
+| S-11 | Next.js pages router API methods: `defaultHandler({ GET, POST })` keys, `req.method !== "POST"`, `switch (req.method)` | one endpoint per method; `ANY` when none found | static.test: next.js | ✅ |
+| S-12 | Next.js `_app`, `_document`, `_error` | not pages | static.test: next.js | ✅ |
+| S-13 | Several routes rendered by components with the same name | titled by route ("Settings › Billing") | static.test: next.js | ✅ |
+| S-14 | Error pages (`/404`, `/500`) | one shared `errors` module, not a module each | static.test: next.js | ✅ |
+| S-15 | Documenso (Next.js 13 + Prisma, 143 files) | all 20 API files covered, 9 of 9 entities | manual: [Documenso report](reports/documenso-2026-12-07.md) | ✅ |
 
 ### 3.2 Runtime crawl (Playwright)
 
@@ -136,6 +141,7 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | L-09 | A slow model call has a time limit (`llm.providers.*.timeoutMs`, bench `--timeout`) | call fails, step reports it | bench | 🟡 |
 | L-10 | Summaries that are code, JSON, lists, refusals or the wrong length never replace the placeholder | "answer not used" | pipeline.test | ✅ |
 | L-11 | A critic that gives no verdict does not fail verify | info result, not cached | bench: critique (llama3.2:1b, 10 no-verdicts) | 🟡 |
+| L-12 | Connection drop or HTTP 5xx before the answer (local runner restarting) | retried once; a second failure or a timeout is reported | ollama.test | ✅ |
 
 ## 4. Benchmark (L3)
 

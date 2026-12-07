@@ -50,6 +50,37 @@ test("Ollama is spoken to natively with a real context window; other servers get
   }
 });
 
+test("a server error before the answer is retried once; a second failure is reported", async () => {
+  const { createServer } = await import("node:http");
+  const { OpenAICompatibleProvider } = await import("../dist/index.js");
+  let calls = 0;
+  let failures = 1;
+  const s = await new Promise((resolve) => {
+    const srv = createServer((req, res) => {
+      req.resume();
+      req.on("end", () => {
+        if (req.url !== "/v1/chat/completions") return res.writeHead(404).end("{}");
+        calls++;
+        if (failures-- > 0) return res.writeHead(503).end("runner restarting");
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+      });
+    });
+    srv.listen(0, "127.0.0.1", () => resolve(srv));
+  });
+  try {
+    const p = new OpenAICompatibleProvider("r", { baseUrl: `http://127.0.0.1:${s.address().port}/v1`, model: "m" });
+    assert.equal(await p.complete({ prompt: "p" }), "ok");
+    assert.equal(calls, 2, "one retry");
+    calls = 0;
+    failures = 2;
+    await assert.rejects(p.complete({ prompt: "p" }), /HTTP 503/);
+    assert.equal(calls, 2, "no second retry");
+  } finally {
+    s.close();
+  }
+});
+
 test("streamed replies: Ollama NDJSON, OpenAI SSE, or a plain JSON body", async () => {
   const { streamedText } = await import("../dist/index.js");
   const ndjson = ['{"message":{"content":"Hel"},"done":false}', '{"message":{"content":"lo"},"done":false}', '{"message":{"content":""},"done":true}'].join("\n");

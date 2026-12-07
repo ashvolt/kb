@@ -113,9 +113,24 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
       routedComponents.add(r.component);
       if (drafts.has(compId(r.component))) link(d, "renders", compId(r.component));
     }
-    const res = resourceOf(norm);
+    // error pages (/404, /500, /_error) share one module instead of a module each
+    const res = /^\/(\d{3}|_?error)$/.test(norm) ? "errors" : resourceOf(norm);
     if (res) fallbackRes.set(d.id, res);
   }
+  // several routes rendered by components with the same name ("Settings Page" for /settings/account,
+  // /settings/billing, …): title them by route so each page is recognisable
+  const routedPages = [...drafts.values()].filter((d) => d.type === "Page" && typeof d.attrs.route === "string");
+  const byRoute = (d: Draft) => {
+    const parts = String(d.attrs.route).split("/").filter(Boolean).map((s) => (s === ":param" ? "Detail" : titleCase(s)));
+    return parts.length ? parts.join(" › ") : "Home";
+  };
+  // twice: a route title can itself clash with another page's name ("Settings" and a component called "settings")
+  for (let pass = 0; pass < 2; pass++) {
+    const sameTitle = new Map<string, Draft[]>();
+    for (const d of routedPages) sameTitle.set(d.title.toLowerCase(), [...(sameTitle.get(d.title.toLowerCase()) ?? []), d]);
+    for (const group of sameTitle.values()) if (group.length > 1) for (const d of group) d.title = byRoute(d);
+  }
+
   for (const c of comps) {
     if (!c.isPage || routedComponents.has(c.name)) continue;
     const d = put({ id: makeId("Page", c.name.replace(/(Page|Screen|View)$/, "") || c.name), type: "Page", title: humanize(c.name), attrs: { route: null, component: c.name } }, locRef(c.loc));
