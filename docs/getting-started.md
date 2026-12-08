@@ -389,7 +389,7 @@ Everything a model proposes lands as `proposed` or `draft` and goes through `kbx
 
 ## With Kiro instead of a local model
 
-On a machine without local models, kbx can use [Kiro](https://kiro.dev) through its command line, `kiro-cli`. No API is needed, only a `kiro-cli login`. Each prompt runs as `kiro-cli chat --no-interactive`. The same commands and checks apply.
+On a machine without local models, kbx can use [Kiro](https://kiro.dev) through its command line, `kiro-cli`. No API is needed, only a `kiro-cli login`. Each prompt runs as `kiro-cli chat --no-interactive`. The same commands and checks apply. For a full walkthrough that creates every file by hand and describes a repository kept in another folder, see [Running kbx with Kiro on another repository](kiro-setup.md).
 
 ```bash
 kiro-cli login                          # once
