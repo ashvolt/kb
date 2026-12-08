@@ -20,6 +20,10 @@ export function renderDetails(d: Draft, all: Map<string, Draft>): string {
     case "Endpoint":
       lines.push("| Method | Path | Framework | Handler |", "|---|---|---|---|", `| \`${a.method}\` | \`${a.path}\` | ${a.framework} | ${a.handler ? `\`${a.handler}\`` : "inline"} |`);
       lines.push(...contractLines(a));
+      lines.push(...reachLines(a));
+      break;
+    case "Interaction":
+      lines.push(...interactionLines(a));
       break;
     case "Entity": {
       const fields = (a.fields as { name: string; type?: string }[]) ?? [];
@@ -31,6 +35,10 @@ export function renderDetails(d: Draft, all: Map<string, Draft>): string {
       if (a.component) lines.push(`- **Component:** \`${a.component}\``);
       break;
     case "Component":
+      if (a.selector) lines.push(`- **Selector:** \`${a.selector}\``);
+      if (Array.isArray(a.inputs) && a.inputs.length) lines.push(`- **Inputs (from the parent):** ${code(a.inputs)}`);
+      if (Array.isArray(a.outputs) && a.outputs.length) lines.push(`- **Outputs (events to the parent):** ${code(a.outputs)}`);
+      if (a.template) lines.push(`- **Template:** \`${a.template}\``);
       if (Array.isArray(a.unresolvedCalls) && a.unresolvedCalls.length)
         lines.push(`- ⚠️ **API calls with no matching endpoint:** ${a.unresolvedCalls.map((c) => `\`${c}\``).join(", ")}`);
       break;
@@ -66,15 +74,59 @@ export function contractLines(a: Record<string, unknown>): string[] {
   return out.length ? ["", "**Interface** (as the handler's code shows it)", "", ...out] : [];
 }
 
+/** The handler's path through the code, and the data it reads or writes there. */
+export function reachLines(a: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const chain = Array.isArray(a.handlerChain) ? (a.handlerChain as string[]) : [];
+  if (chain.length > 1) out.push(`- **Handled by:** ${chain.map((c) => `\`${c}\``).join(" → ")}`);
+  const data = Array.isArray(a.dataAccess) ? (a.dataAccess as { entity: string; op: string; call: string; ref: string }[]) : [];
+  if (data.length) out.push(`- **Data:** ${data.map((d) => `${d.op === "read" ? "reads" : "writes"} ${d.entity} (\`${d.call}\`)`).join("; ")}`);
+  return out.length ? ["", "**In the code**", "", ...out] : [];
+}
+
+interface Rule {
+  field: string;
+  rule: string;
+  value?: string;
+  message?: string;
+}
+
+/** The action as a reader needs it: where, what it runs, what is checked first, what the user sees after. */
+export function interactionLines(a: Record<string, unknown>): string[] {
+  const el = (a.element ?? {}) as { tag?: string; label?: string; control?: string };
+  const out: string[] = [
+    `- **Element:** \`<${el.tag}>\`${el.label ? ` “${el.label}”` : ""}${el.control ? ` (control \`${el.control}\`)` : ""}`,
+    `- **Event:** \`${a.event}\``,
+  ];
+  if (a.handler) out.push(`- **Handler:** \`${a.handler}\``);
+  const chain = Array.isArray(a.chain) ? (a.chain as string[]) : [];
+  if (chain.length) out.push(`- **Runs:** ${chain.map((c) => `\`${c}\``).join(" → ")}`);
+  const rules = Array.isArray(a.validations) ? (a.validations as Rule[]) : [];
+  if (rules.length) {
+    out.push("", "**Checked before sending**", "", "| Field | Rule | Message shown |", "|---|---|---|");
+    for (const r of rules) out.push(`| ${r.field} | ${r.rule}${r.value ? ` ${r.value}` : ""} | ${r.message ?? ""} |`);
+  }
+  const reactions = Array.isArray(a.reactions) ? (a.reactions as { kind: string; text: string; branch: string }[]) : [];
+  if (reactions.length) {
+    out.push("", "**What the user sees after**", "");
+    for (const r of reactions)
+      out.push(
+        `- ${r.branch === "error" ? "On error" : "On success"}: ${r.kind === "navigate" ? `goes to \`${r.text}\`` : r.kind === "emit" ? `sends event \`${r.text}\` to the parent component` : `message “${r.text}”`}`,
+      );
+  }
+  if (Array.isArray(a.unresolvedCalls) && a.unresolvedCalls.length) out.push("", `- ⚠️ **API calls with no matching endpoint:** ${code(a.unresolvedCalls)}`);
+  return out;
+}
+
 /** Small neighbourhood diagram: what this node touches, two hops out. */
 function mermaid(d: Draft, all: Map<string, Draft>): string | undefined {
-  if (!["Page", "Component", "Endpoint", "Module"].includes(d.type)) return undefined;
+  if (!["Page", "Component", "Endpoint", "Module", "Interaction"].includes(d.type)) return undefined;
   const edges: string[] = [];
   const nodes = new Map<string, Draft>();
   const visit = (n: Draft, depth: number) => {
     nodes.set(n.id, n);
     if (depth === 0) return;
-    for (const rel of ["renders", "calls", "reads", "writes"] as EdgeType[])
+    for (const rel of ["renders", "calls", "reads", "writes", "navigates_to"] as EdgeType[])
       for (const t of n.edges[rel] ?? []) {
         const tn = all.get(t);
         if (!tn) continue;

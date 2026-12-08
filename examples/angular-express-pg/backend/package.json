@@ -1,0 +1,9 @@
+{
+  "name": "angular-shop-api",
+  "private": true,
+  "dependencies": {
+    "express": "^4.19.0",
+    "pg": "^8.12.0",
+    "jsonwebtoken": "^9.0.0"
+  }
+}

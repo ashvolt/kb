@@ -1,6 +1,6 @@
 import path from "node:path";
 import { makeId, slugify, type EdgeType, type NodeType } from "@kbx/spec";
-import { locRef, normalizeRoutePath, type Fact, type ScanResult } from "./facts.js";
+import { locRef, normalizeRoutePath, type Fact, type Reach, type ScanResult } from "./facts.js";
 import type { ApiContract } from "./contract.js";
 
 /** A node as the generator sees it, before merging with what is already on disk. */
@@ -57,7 +57,12 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
     const norm = normalizeRoutePath(e.path);
     const id = makeId("Endpoint", `${e.method}-${norm.replace(/:param/g, "by-id")}`);
     const d = put(
-      { id, type: "Endpoint", title: `${e.method} ${norm}`, attrs: { method: e.method, path: norm, rawPath: e.path, framework: e.framework, handler: e.handler, ...contractAttrs(e.contract) } },
+      {
+        id,
+        type: "Endpoint",
+        title: `${e.method} ${norm}`,
+        attrs: { method: e.method, path: norm, rawPath: e.path, framework: e.framework, handler: e.handler, ...contractAttrs(e.contract), ...reachAttrs(e.reach) },
+      },
       locRef(e.loc),
     );
     d.tags = uniq([...d.tags, "api", e.framework]);
@@ -73,8 +78,16 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
     d.tags = uniq([...d.tags, "data", en.framework]);
     fallbackRes.set(d.id, plural(slugify(en.name)));
   }
-  // Endpoint -> Entity (name heuristic; validator will confirm later)
+  // Endpoint -> Entity: the data operations the handler's code reaches; the URL's resource name only when none is found
+  const byEntityName = new Map(entities.map((en) => [en.name, makeId("Entity", en.name)]));
   for (const ep of endpointIndex) {
+    const d = drafts.get(ep.id)!;
+    const access = (d.attrs.dataAccess as { entity: string; op: string }[] | undefined) ?? [];
+    for (const a of access) {
+      const ent = byEntityName.get(a.entity);
+      if (ent) link(d, a.op === "read" ? "reads" : "writes", ent);
+    }
+    if (access.length) continue;
     const segs = ep.norm.split("/").filter((s) => !SKIP_SEGMENTS.has(s));
     for (const en of entities) {
       const target = slugify(en.name);
@@ -88,8 +101,15 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
   const comps = of("component");
   const compId = (name: string) => makeId("Component", name);
   for (const c of comps) {
-    const d = put({ id: compId(c.name), type: "Component", title: c.name, attrs: { isPage: c.isPage } }, locRef(c.loc));
-    d.tags = uniq([...d.tags, "ui"]);
+    const attrs: Record<string, unknown> = { isPage: c.isPage };
+    if (c.framework) attrs.framework = c.framework;
+    if (c.selector) attrs.selector = c.selector;
+    if (c.inputs?.length) attrs.inputs = c.inputs;
+    if (c.outputs?.length) attrs.outputs = c.outputs;
+    if (c.template) attrs.template = c.template;
+    const d = put({ id: compId(c.name), type: "Component", title: c.name, attrs }, locRef(c.loc));
+    d.tags = uniq([...d.tags, "ui", ...(c.framework ? [c.framework] : [])]);
+    if (c.template && !d.code.includes(c.template)) d.code.push(c.template);
     for (const r of c.renders) if (comps.some((x) => x.name === r)) link(d, "renders", compId(r));
   }
 
@@ -103,14 +123,29 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
     else if (owner) (unresolved.get(owner.id) ?? unresolved.set(owner.id, []).get(owner.id)!).push(`${call.method} ${norm}`);
     if (owner && !owner.code.includes(locRef(call.loc))) owner.code.push(locRef(call.loc));
   }
-  for (const [id, calls] of unresolved) drafts.get(id)!.attrs.unresolvedCalls = uniq(calls);
+  // calls made through services, hooks and API wrappers in other files (call graph)
+  for (const c of comps) {
+    const owner = drafts.get(compId(c.name));
+    if (!owner) continue;
+    for (const call of c.reach?.calls ?? []) {
+      const norm = normalizeRoutePath(call.path);
+      const hit = matchEndpoint(endpointIndex, call.method, norm);
+      if (hit) link(owner, "calls", hit.id);
+      else (unresolved.get(owner.id) ?? unresolved.set(owner.id, []).get(owner.id)!).push(`${call.method} ${norm}`);
+    }
+  }
+  for (const [id, calls] of unresolved) {
+    const owner = drafts.get(id)!;
+    const left = uniq(calls).filter((c) => !(owner.edges.calls ?? []).some((e) => drafts.get(e)?.title === c));
+    if (left.length) owner.attrs.unresolvedCalls = left;
+  }
 
   // ---- Pages (routes). A component flagged as a page without a route still becomes a Page.
   const routedComponents = new Set<string>();
   for (const r of of("ui-route")) {
     const norm = normalizeRoutePath(r.path);
     const id = makeId("Page", norm === "/" ? "home" : norm.replace(/:param/g, "detail"));
-    const label = r.component ? humanize(r.component) : titleCase(norm.split("/").filter(Boolean).pop() ?? "Home");
+    const label = r.component ? display(r.component) : titleCase(norm.split("/").filter(Boolean).pop() ?? "Home");
     const d = put({ id, type: "Page", title: `${label}`, attrs: { route: norm, rawRoute: r.path, component: r.component, framework: r.framework } }, locRef(r.loc));
     d.tags = uniq([...d.tags, "ux"]);
     if (r.component) {
@@ -137,10 +172,11 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
 
   for (const c of comps) {
     if (!c.isPage || routedComponents.has(c.name)) continue;
-    const d = put({ id: makeId("Page", c.name.replace(/(Page|Screen|View)$/, "") || c.name), type: "Page", title: humanize(c.name), attrs: { route: null, component: c.name } }, locRef(c.loc));
+    const base = c.name.replace(/Component$/, "").replace(/(Page|Screen|View)$/, "") || c.name;
+    const d = put({ id: makeId("Page", base), type: "Page", title: display(c.name), attrs: { route: null, component: c.name } }, locRef(c.loc));
     d.tags = uniq([...d.tags, "ux", "unrouted"]);
     link(d, "renders", compId(c.name));
-    fallbackRes.set(d.id, slugify(c.name.replace(/(Page|Screen|View)$/, "")));
+    fallbackRes.set(d.id, slugify(base));
   }
 
   // ---- Module assignment: join the module of the endpoints this node reads/writes or (via renders) calls
@@ -165,12 +201,64 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
     link(d, "part_of", mostCommon(mods) ?? moduleFor(fallback).id);
   }
 
+  // ---- Interactions: one user action on one element, linked to the APIs it reaches
+  const pages = [...drafts.values()].filter((d) => d.type === "Page" && typeof d.attrs.route === "string");
+  const usedIds = new Set<string>();
+  for (const it of of("interaction")) {
+    const comp = drafts.get(compId(it.component));
+    const what = it.element.label ?? it.element.control ?? it.handler ?? it.element.tag;
+    let id = makeId("Interaction", `${it.component.replace(/Component$/, "")}-${it.event}-${what}`);
+    for (let i = 2; usedIds.has(id); i++) id = makeId("Interaction", `${it.component.replace(/Component$/, "")}-${it.event}-${what}-${i}`);
+    usedIds.add(id);
+    const reactions = [...(it.reactions ?? []), ...(it.reach?.reactions ?? [])];
+    const attrs: Record<string, unknown> = {
+      component: it.component,
+      element: it.element,
+      event: it.event,
+      framework: it.framework,
+    };
+    if (it.handler) attrs.handler = it.handler;
+    if (it.reach?.chain.length) attrs.chain = it.reach.chain;
+    if (it.validations?.length) attrs.validations = it.validations;
+    if (reactions.length) attrs.reactions = uniqBy(reactions, (r) => `${r.kind}|${r.text}|${r.branch}`);
+    const label = it.element.label ? `“${it.element.label}”` : (it.handler ?? it.element.control ?? it.element.tag);
+    const d = put({ id, type: "Interaction", title: `${display(it.component)}: ${label} (${it.event})`, attrs }, locRef(it.loc));
+    d.tags = uniq([...d.tags, "ux", "interaction", it.framework]);
+    if (comp) link(d, "part_of", comp.id);
+    const unresolvedCalls: string[] = [];
+    for (const call of it.reach?.calls ?? []) {
+      const norm = normalizeRoutePath(call.path);
+      const hit = matchEndpoint(endpointIndex, call.method, norm);
+      if (hit) link(d, "calls", hit.id);
+      else unresolvedCalls.push(`${call.method} ${norm}`);
+      if (!d.code.includes(call.ref)) d.code.push(call.ref);
+    }
+    if (unresolvedCalls.length) d.attrs.unresolvedCalls = uniq(unresolvedCalls);
+    for (const r of reactions) {
+      if (r.kind !== "navigate") continue;
+      const target = normalizeRoutePath(r.text);
+      const page = pages.find((p) => p.attrs.route === target);
+      if (page) link(d, "navigates_to", page.id);
+    }
+    const mod = mostCommon((d.edges.calls ?? []).flatMap((e) => drafts.get(e)?.edges.part_of ?? []));
+    if (mod) link(d, "part_of", mod);
+  }
+
   // Deterministic output: same code -> byte-identical files (keeps git diffs and rebuilds quiet)
   for (const d of drafts.values()) {
     d.code.sort();
     for (const rel of Object.keys(d.edges) as EdgeType[]) d.edges[rel]!.sort();
   }
   return drafts;
+}
+
+/** What the handler reaches in code: the functions it goes through and the data operations it does. */
+function reachAttrs(r: Reach | undefined): Record<string, unknown> {
+  if (!r) return {};
+  const out: Record<string, unknown> = {};
+  if (r.chain.length) out.handlerChain = r.chain;
+  if (r.data.length) out.dataAccess = r.data.map((d) => ({ entity: d.entity, op: d.op, call: d.call, ref: d.ref }));
+  return out;
 }
 
 /** Interface facts read from the handler, kept only where the code shows something (no empty keys in the KB). */
@@ -225,6 +313,14 @@ function titleCase(s: string) {
 }
 function humanize(name: string) {
   return name.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+}
+/** A component name for people: Angular's `Component` suffix dropped. */
+function display(name: string) {
+  return humanize(name.replace(/(.)Component$/, "$1"));
+}
+function uniqBy<T>(a: T[], key: (x: T) => string) {
+  const seen = new Set<string>();
+  return a.filter((x) => (seen.has(key(x)) ? false : (seen.add(key(x)), true)));
 }
 function uniq<T>(a: T[]) {
   return [...new Set(a)];

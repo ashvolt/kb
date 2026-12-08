@@ -1,0 +1,10 @@
+<h1>Orders</h1>
+<a routerLink="/orders/new" class="btn">New order</a>
+<table>
+  <tr *ngFor="let o of orders">
+    <td><a [routerLink]="['/orders', o.id]">{{ o.customerEmail }}</a></td>
+    <td>{{ o.quantity }}</td>
+    <td><app-status-badge [status]="o.status" (selected)="filter($event)"></app-status-badge></td>
+    <td><button type="button" (click)="cancel(o.id)">Cancel</button></td>
+  </tr>
+</table>

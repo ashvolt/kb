@@ -8,6 +8,8 @@ import { extractPython } from "./extractors/python.js";
 import { extractJava } from "./extractors/java.js";
 import { extractPrisma } from "./extractors/prisma.js";
 import { apiContract } from "./contract.js";
+import { linkCallGraph } from "./callgraph.js";
+import { scanTemplate, withMessages } from "./extractors/angular-template.js";
 import { emptyExtract, type FileCtx, type FileExtract } from "./extractors/types.js";
 
 export interface ScanOptions {
@@ -72,12 +74,15 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
     warnings.push(...ex.warnings);
   }
   facts.push(...resolveMountedEndpoints(perFile, fileSet));
+  facts.push(...(await angularFacts(opts.repo, perFile, warnings)));
   // what each handler's code shows about its interface: parameters, body fields, status codes, access checks
   for (const f of facts) {
     if (f.kind !== "endpoint") continue;
     const src = sources.get(f.loc.file);
     if (src !== undefined) f.contract = apiContract(f, src);
   }
+  // what each UI action, component and API handler really reaches, across files
+  linkCallGraph(perFile, facts, (from, spec) => (from.endsWith(".py") ? undefined : resolveImport(from, spec, fileSet)));
 
   return {
     version: 1,
@@ -125,7 +130,65 @@ function resolveMountedEndpoints(perFile: Map<string, FileExtract>, fileSet: Set
       const local = edges.filter((e) => e.from === file && e.to === file && e.ident === ep.obj).map((e) => e.prefix);
       const prefixes = local.length ? base.flatMap((b) => local.map((l) => joinRoute(b, l))) : base;
       for (const p of prefixes)
-        out.push({ kind: "endpoint", method: ep.method, path: joinRoute(p, ep.path), handler: ep.handler, framework: ep.framework, loc: ep.loc });
+        out.push({ kind: "endpoint", method: ep.method, path: joinRoute(p, ep.path), handler: ep.handler, framework: ep.framework, loc: ep.loc, ...(ep.start?.length ? { start: ep.start } : {}) });
+    }
+  }
+  return out;
+}
+
+/**
+ * Angular components: the class (selector, inputs, outputs, form rules) was read from the .ts file; the
+ * template (templateUrl or inline) gives the child components it renders and the user actions on it.
+ */
+async function angularFacts(repo: string, perFile: Map<string, FileExtract>, warnings: string[]): Promise<Fact[]> {
+  const comps = [...perFile.entries()].flatMap(([file, ex]) => ex.ngComponents.map((c) => ({ file, c })));
+  if (!comps.length) return [];
+  const bySelector = new Map<string, string>();
+  for (const { c } of comps) for (const sel of (c.selector ?? "").split(",").map((s) => s.trim().toLowerCase()).filter((s) => /^[a-z][\w-]*$/.test(s))) bySelector.set(sel, c.name);
+  const out: Fact[] = [];
+  for (const { file, c } of comps) {
+    let tplFile = file;
+    let text = c.template;
+    let base = c.templateLine ?? 1;
+    if (c.templateUrl) {
+      tplFile = path.posix.normalize(path.posix.join(path.posix.dirname(file), c.templateUrl));
+      text = await readFile(path.join(repo, tplFile), "utf8").catch(() => undefined);
+      base = 1;
+      if (text === undefined) warnings.push(`${file}: template ${c.templateUrl} not found`);
+    }
+    const scan = text !== undefined ? scanTemplate(text, base) : { tags: [], actions: [], messages: [] };
+    const renders = [...new Set(scan.tags.map((t) => bySelector.get(t)).filter((n): n is string => !!n && n !== c.name))].sort();
+    out.push({
+      kind: "component",
+      name: c.name,
+      renders,
+      isPage: /(Page|Screen|View)(Component)?$/.test(c.name) || /(^|\/)(pages?|views?|screens?)\//.test(file),
+      loc: c.loc,
+      framework: "angular",
+      ...(c.selector ? { selector: c.selector } : {}),
+      ...(c.inputs.length ? { inputs: c.inputs } : {}),
+      ...(c.outputs.length ? { outputs: c.outputs } : {}),
+      ...(c.templateUrl ? { template: tplFile } : {}),
+    });
+    for (const a of scan.actions) {
+      const classRules = a.form ? (c.forms[a.form] ?? []) : [];
+      const fields = new Set([...classRules, ...a.rules].map((r) => r.field));
+      const msgs = a.form !== undefined ? scan.messages.filter((m) => !fields.size || fields.has(m.control.split(".").pop()!)) : [];
+      const validations = a.form !== undefined ? withMessages([...classRules, ...a.rules], msgs) : [];
+      out.push({
+        kind: "interaction",
+        component: c.name,
+        codeFile: file,
+        element: { tag: a.tag, ...(a.label ? { label: a.label } : {}), ...(a.control ? { control: a.control } : {}) },
+        event: a.event,
+        ...(a.handler ? { handler: a.handler } : {}),
+        start: a.start,
+        framework: "angular",
+        loc: { file: tplFile, line: a.line, endLine: a.line },
+        ...(a.form !== undefined ? { form: a.form } : {}),
+        ...(validations.length ? { validations } : {}),
+        ...(a.reactions.length ? { reactions: a.reactions } : {}),
+      });
     }
   }
   return out;

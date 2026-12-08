@@ -1,0 +1,5 @@
+{
+  "name": "angular-shop",
+  "private": true,
+  "workspaces": ["frontend", "backend"]
+}

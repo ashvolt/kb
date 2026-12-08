@@ -1,0 +1,6 @@
+{
+  "repo": ".",
+  "kbDir": "kb",
+  "workDir": ".kbx",
+  "discovery": { "plugins": ["static"], "options": {} }
+}

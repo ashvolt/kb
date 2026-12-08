@@ -1,4 +1,4 @@
-import type { Fact, Loc } from "../facts.js";
+import type { CallRef, Fact, FieldRule, Loc, Reaction } from "../facts.js";
 import type { Node } from "../ts-util.js";
 
 export interface FileCtx {
@@ -19,12 +19,52 @@ export interface RawEndpoint {
   /** Router variable the route was registered on, e.g. `router` in router.get(...) */
   obj?: string;
   loc: Loc;
+  /** Calls the handler starts with, for the call graph. */
+  start?: CallRef[];
 }
 
 export interface Mount {
   prefix: string;
   /** Identifier passed to app.use(prefix, ident) */
   ident: string;
+}
+
+/** A named function or method, for the call graph. */
+export interface FnInfo {
+  /** `Class.method`, `name`, `Outer.inner`, or `obj.method` for object-literal methods. */
+  qual: string;
+  cls?: string;
+  loc: Loc;
+  calls: CallRef[];
+  reactions: Reaction[];
+  params: string[];
+  /**
+   * HTTP calls whose path is one of this function's parameters (`request(url) { return http.get(base + url) }`):
+   * each caller's argument gives the real path.
+   */
+  http: { method: string; template: string; param: string; index: number }[];
+}
+
+export interface ClassInfo {
+  name: string;
+  /** Field / constructor-parameter name -> declared type as written (e.g. `OrderService`, `Repository<Order>`). */
+  fields: Record<string, string>;
+  decorators: string[];
+}
+
+/** An Angular component class, completed with its template after the scan. */
+export interface NgComponent {
+  name: string;
+  selector?: string;
+  templateUrl?: string;
+  template?: string;
+  /** Line of the inline template in the .ts file. */
+  templateLine?: number;
+  inputs: string[];
+  outputs: string[];
+  /** Form group field -> rules declared with Validators in the class. */
+  forms: Record<string, FieldRule[]>;
+  loc: Loc;
 }
 
 export interface FileExtract {
@@ -34,6 +74,9 @@ export interface FileExtract {
   /** local identifier -> import specifier (as written, e.g. "./routes/orders") */
   imports: Map<string, string>;
   warnings: string[];
+  fns: FnInfo[];
+  classes: ClassInfo[];
+  ngComponents: NgComponent[];
 }
 
-export const emptyExtract = (): FileExtract => ({ facts: [], rawEndpoints: [], mounts: [], imports: new Map(), warnings: [] });
+export const emptyExtract = (): FileExtract => ({ facts: [], rawEndpoints: [], mounts: [], imports: new Map(), warnings: [], fns: [], classes: [], ngComponents: [] });

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** KB Format Specification version implemented by this package. See docs/spec/kb-format.md */
-export const SPEC_VERSION = "0.1.0";
+export const SPEC_VERSION = "0.1.1";
 
 export type DocSet = "business" | "functional" | "ux-api" | "architecture" | "quality" | "ops" | "delivery" | "provenance";
 
@@ -31,6 +31,7 @@ export const NODE_TYPES = {
   Page: { prefix: "PAGE", folder: "ux/pages", set: "ux-api" },
   Component: { prefix: "CMP", folder: "ux/components", set: "ux-api" },
   Form: { prefix: "FORM", folder: "ux/forms", set: "ux-api" },
+  Interaction: { prefix: "ACT", folder: "ux/interactions", set: "ux-api" },
   Endpoint: { prefix: "API", folder: "api", set: "ux-api" },
   Entity: { prefix: "ENT", folder: "data/entities", set: "ux-api" },
   Event: { prefix: "EVT", folder: "data/events", set: "ux-api" },

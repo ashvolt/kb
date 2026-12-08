@@ -74,7 +74,7 @@ kbx ls -t Endpoint · kbx show PAGE-orders · kbx search export csv · kbx plugi
 kbx doctor                                 # config, models, git, KB state, and what to do next
 ```
 
-Try it on the bundled multi-stack sample (React + Express + Mongoose, FastAPI + SQLAlchemy, Spring + JPA): `pnpm demo`, then open `examples/sample-app/kb/index.md`.
+Try it on the bundled multi-stack sample (React + Express + Mongoose, FastAPI + SQLAlchemy, Spring + JPA): `pnpm demo`, then open `examples/sample-app/kb/index.md`. `examples/angular-express-pg` is a second sample: Angular + Express + PostgreSQL.
 
 ## Writing a discovery plugin
 
@@ -104,8 +104,10 @@ Add `"./my-plugin.js"` to `discovery.plugins` in `kbx.config.json`. The runner r
 | Area | Detected |
 |---|---|
 | Backend routes | Express/Koa (incl. cross-file `app.use` mounting), NestJS, Next.js app & pages routers, FastAPI / Flask (prefixes, blueprints), Django `urls.py`, Spring `@*Mapping` |
-| UI | React components and render tree, react-router routes, Next.js pages |
-| FE → BE | `fetch`, axios, `api.*`/`http.*` clients matched to endpoints |
+| UI | React components and render tree, react-router routes, Next.js pages; Angular components (selector, inputs, outputs, template), routes with children and lazy `loadComponent` |
+| User actions | Clicks and submits on screens (React `onClick`/`onSubmit`, Angular `(click)`/`(ngSubmit)`, `routerLink`, child-component output events), each an **Interaction** page: the handler, the functions it runs, the APIs it reaches, the form rules checked first (Angular `Validators`, `required`/`minlength`/… attributes) with the messages the template shows, and what the user sees after (navigation, snack bar / toast messages, error text) |
+| FE → BE | `fetch`, axios, Angular `HttpClient`, `api.*`/`http.*` clients matched to endpoints, also through services, hooks and wrappers in other files (call graph) |
+| API → data | The handler's path through controllers and services, and the model calls it makes there (`Order.find`, `prisma.order.create`, `repo.save`); the URL's resource name only when none is found |
 | Data | Mongoose, TypeORM, Prisma, SQLAlchemy, SQLModel, Django, JPA |
 
 ## Runtime discovery (crawler)

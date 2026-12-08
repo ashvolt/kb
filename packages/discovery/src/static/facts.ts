@@ -13,12 +13,97 @@ export interface Loc {
 
 export const locRef = (l: Loc) => `${l.file}#L${l.line}-L${l.endLine}`;
 
+/** A call as written in the code: `recv.method(...)` or `method(...)`. The call graph resolves it to a function. */
+export interface CallRef {
+  recv?: string;
+  method: string;
+  line: number;
+  /** String arguments the code makes knowable (literals, templates, constants); null where it does not. */
+  args?: (string | null)[];
+}
+
+/** What the UI does after an action: go to a route, show a message, or send an event to the parent component. */
+export interface Reaction {
+  kind: "navigate" | "message" | "emit";
+  /** Route for navigate; message text (or the expression that holds it) for message; output name for emit. */
+  text: string;
+  /** Where the code does it: in the success path, or in an error handler (catchError, error callback, catch). */
+  branch: "success" | "error";
+}
+
+/** One validation rule on one input, as the UI code declares it. */
+export interface FieldRule {
+  field: string;
+  rule: string;
+  value?: string;
+  /** Message the template shows when the rule fails, if any. */
+  message?: string;
+}
+
+/** One data operation reached from an API handler. */
+export interface DataAccess {
+  entity: string;
+  op: "read" | "write";
+  /** The call that does it, e.g. `Order.find`. */
+  call: string;
+  ref: string;
+}
+
+/** The UI element an interaction happens on. */
+export interface UiElement {
+  tag: string;
+  label?: string;
+  control?: string;
+}
+
+/** Filled in by the call graph after every file is scanned. */
+export interface Reach {
+  /** Functions reached, in call order, as `Class.method` / `name` (the handler first). */
+  chain: string[];
+  /** API calls made along the way. */
+  calls: { method: string; path: string; ref: string; helper?: boolean }[];
+  reactions: Reaction[];
+  data: DataAccess[];
+}
+
 export type Fact =
-  | { kind: "endpoint"; method: string; path: string; handler?: string; framework: string; loc: Loc; contract?: ApiContract }
+  | { kind: "endpoint"; method: string; path: string; handler?: string; framework: string; loc: Loc; contract?: ApiContract; start?: CallRef[]; startClass?: string; reach?: Reach }
   | { kind: "ui-route"; path: string; component?: string; framework: string; loc: Loc }
-  | { kind: "component"; name: string; renders: string[]; isPage: boolean; loc: Loc }
-  | { kind: "api-call"; method: string; path: string; inComponent?: string; loc: Loc }
-  | { kind: "entity"; name: string; fields: { name: string; type?: string }[]; framework: string; loc: Loc };
+  | {
+      kind: "component";
+      name: string;
+      renders: string[];
+      isPage: boolean;
+      loc: Loc;
+      framework?: string;
+      selector?: string;
+      inputs?: string[];
+      outputs?: string[];
+      /** Template file (Angular templateUrl), repo-relative. */
+      template?: string;
+      reach?: Reach;
+    }
+  | { kind: "api-call"; method: string; path: string; inComponent?: string; inFunctions?: string[]; loc: Loc }
+  | { kind: "entity"; name: string; fields: { name: string; type?: string }[]; framework: string; loc: Loc }
+  | {
+      kind: "interaction";
+      component: string;
+      /** File of the component's code when the action is in a separate template (Angular templateUrl). */
+      codeFile?: string;
+      element: UiElement;
+      event: string;
+      /** The handler as written in the template / JSX, e.g. `onSubmit()` or `handleSave`. */
+      handler?: string;
+      start: CallRef[];
+      framework: string;
+      loc: Loc;
+      /** Form group the event submits (Angular [formGroup]), used to attach its validation rules. */
+      form?: string;
+      validations?: FieldRule[];
+      /** Reactions written on the element itself (routerLink). */
+      reactions?: Reaction[];
+      reach?: Reach;
+    };
 
 export interface ScanResult {
   version: 1;

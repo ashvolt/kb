@@ -48,6 +48,12 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | S-14 | Error pages (`/404`, `/500`) | one shared `errors` module, not a module each | static.test: next.js | ✅ |
 | S-15 | Documenso (Next.js 13 + Prisma, 143 files) | all 20 API files covered, 9 of 9 entities | manual: [Documenso report](reports/documenso-2026-12-07.md) | ✅ |
 | S-16 | API interface from the handler's code: path, query and body fields, status codes, access checks (Express, Next.js, FastAPI, Flask, Spring); definitions and log strings are not access checks | as described | pipeline.test (sample app); probe on Documenso | ✅ |
+| S-17 | Angular: routes with `children` and lazy `loadComponent`; components with selector, `@Input`/`@Output` (and `input()`/`output()`), templateUrl or inline template; child components from the template | as described | thread.test: angular | ✅ |
+| S-18 | User actions become Interactions: React `onClick`/`onSubmit`, Angular `(click)`/`(ngSubmit)`, `routerLink`, child output events; labels from visible text or the form's submit button | one Interaction per action, titled by component and label | thread.test | ✅ |
+| S-19 | Call graph: handler → component methods → injected services (`constructor(private x: T)`, `inject(T)`) → HTTP client, across files; object-literal wrappers, hooks, CommonJS controllers; path-taking helpers (`ApiService.get(path)`, `requests.del(url)`) take each caller's path | the Interaction and the component call the right endpoints; chain listed in order | thread.test; React + Express RealWorld pair | ✅ |
+| S-20 | Form rules before sending: Angular `Validators.*` in `fb.group`/`FormGroup`, template attributes (`required`, `minlength`, `type="email"`), messages under `*ngIf`/`@if` conditions and `mat-error` | rules with their messages on the submit Interaction | thread.test: angular | ✅ |
+| S-21 | What the user sees after: `router.navigate`/`navigateByUrl`/`navigate()`, snack bar / toastr / toast / alert messages, `this.error = "…"`, `@Output` emits; success vs error branch (`error:` callback, `catchError`, `.catch`, catch clause) | reactions with their branch; `navigates_to` the matching Page | thread.test: angular | ✅ |
+| S-22 | API → data from the handler's code: route → controller → service chain, model calls (`Order.find`, `prisma.order.create`, `repo.save` on `Repository<Order>`); URL heuristic only when none is found | `handlerChain`, `dataAccess`, `reads`/`writes` edges | thread.test; Express RealWorld (19/20 endpoints) | ✅ |
 
 ### 3.2 Runtime crawl (Playwright)
 

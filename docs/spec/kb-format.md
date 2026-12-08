@@ -195,9 +195,10 @@ Grouped by the documentation set that uses them. "Granularity" says what one nod
 | Type | Prefix | Folder | One node is… | Key attrs |
 |---|---|---|---|---|
 | Page | PAGE | ux/pages | one route / screen | `route`, `component` |
-| Component | CMP | ux/components | one UI component definition | `isPage` |
+| Component | CMP | ux/components | one UI component definition | `isPage`, `framework`, `selector`, `inputs`, `outputs`, `template` |
 | Form | FORM | ux/forms | one form with its fields and validation | `fields` |
-| Endpoint | API | api | one method + path | `method`, `path`, `framework`, `handler` |
+| Interaction | ACT | ux/interactions | one user action on one element of a component: a click, a submit, a child component's output event | `component`, `element`, `event`, `handler`, `chain`, `validations`, `reactions` |
+| Endpoint | API | api | one method + path | `method`, `path`, `framework`, `handler`, `handlerChain`, `dataAccess` |
 | Entity | ENT | data/entities | one persisted data type | `fields`, `framework` |
 | Event | EVT | data/events | one message/event type | `channel` |
 | Integration | INT | integrations | one external system the app talks to | `protocol` |
@@ -245,6 +246,25 @@ Grouped by the documentation set that uses them. "Granularity" says what one nod
 |---|---|---|---|---|
 | Source | SRC | sources | one input document: BRD, meeting transcript, email, wireframe | `kind`, `file`, `date` |
 
+#### 3.1.1 Interaction attributes
+
+An Interaction is one link of the traceability thread: screen → element → event → handler → UI validation → API → data → what the user sees after. Discovery writes these attributes; each is present only when the code shows it.
+
+| Attribute | Content |
+|---|---|
+| `component` | the component the element is in |
+| `element` | `tag`, and `label` (visible text, `aria-label`, placeholder…) and `control` (form control name) when known |
+| `event` | `click`, `submit`, `ngSubmit`, or the name of a child component's output event |
+| `handler` | the handler as written (`submit()`, `handleSave`) |
+| `chain` | functions the handler runs, in call order, across files (`OrderFormComponent.submit`, `OrderService.create`) |
+| `validations` | rules checked before sending: `field`, `rule` (`required`, `email`, `minLength`…), `value`, and the `message` the UI shows when it fails |
+| `reactions` | what the user sees after: `kind` (`navigate`, `message`, `emit`), `text` (route, message, output name), `branch` (`success`, `error`) |
+| `unresolvedCalls` | API calls the handler makes that match no known endpoint |
+
+Edges: `part_of` its Component (and the Module of the APIs it calls), `calls` the Endpoints it reaches, `navigates_to` the Pages it leads to.
+
+Endpoint `handlerChain` lists the functions the handler goes through (route → controller → service → repository). `dataAccess` lists the data operations found there (`entity`, `op` read/write, `call`, `ref`). When `dataAccess` is present, `reads`/`writes` edges come from it instead of from the URL.
+
 ### 3.2 Edge types
 
 An edge is stored **once, on its source node**. Reverse relationships ("used by", "tested by") are computed and never stored.
@@ -256,8 +276,8 @@ An edge is stored **once, on its source node**. Reverse relationships ("used by"
 | `satisfies` | Feature/Endpoint/Page/Story → Requirement | fulfils the requirement |
 | `implements` | Endpoint/Component/Page → Feature | is (part of) the implementation of |
 | `renders` | Page/Component → Component | UI composition |
-| `navigates_to` | Page → Page | UI navigation |
-| `calls` | Page/Component/Service → Endpoint/Integration | runtime call |
+| `navigates_to` | Page/Interaction → Page | UI navigation |
+| `calls` | Page/Component/Interaction/Service → Endpoint/Integration | runtime call |
 | `reads` / `writes` | Endpoint/Service → Entity | data access |
 | `emits` / `consumes` | Service/Endpoint → Event | messaging |
 | `guarded_by` | Page/Endpoint/Feature → Role/BusinessRule | access or rule enforcement |
@@ -467,4 +487,5 @@ A **conforming writer**:
 
 ## Changelog
 
+- **0.1.1**: Interaction type (user actions and their threads); Endpoint `handlerChain` and `dataAccess`; Component `framework`, `selector`, `inputs`, `outputs`, `template`. Additive: 0.1.0 KBs stay valid.
 - **0.1.0**: initial draft: layout, manifest and views, ontology (37 types, 23 edges), two-dimensional lifecycle, ownership and reconciliation with a committed ledger, composed-document directives.

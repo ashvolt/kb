@@ -1,0 +1,29 @@
+<h1>New order</h1>
+<form [formGroup]="form" (ngSubmit)="submit()">
+  <label>
+    Customer email
+    <input formControlName="customerEmail" type="email" />
+  </label>
+  <span class="error" *ngIf="form.get('customerEmail')?.hasError('required')">Email is required</span>
+  <span class="error" *ngIf="form.get('customerEmail')?.hasError('email')">Enter a valid email address</span>
+
+  <label>
+    Quantity
+    <input formControlName="quantity" type="number" />
+  </label>
+  @if (form.controls.quantity.errors?.['min']) {
+    <span class="error">Order at least 1</span>
+  }
+  @if (form.controls.quantity.errors?.['max']) {
+    <span class="error">At most 100 per order</span>
+  }
+
+  <label>
+    Note
+    <textarea formControlName="note"></textarea>
+  </label>
+
+  <p class="error" *ngIf="errorMessage">{{ errorMessage }}</p>
+  <button type="submit" [disabled]="saving">Create order</button>
+  <a routerLink="/orders">Back to orders</a>
+</form>

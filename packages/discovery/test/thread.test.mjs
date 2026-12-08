@@ -1,0 +1,217 @@
+// Traceability thread: UI actions -> handlers -> services -> API calls -> endpoints -> data. Run: pnpm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { deriveDrafts, scanRepo } from "../dist/index.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const examples = path.resolve(here, "../../../examples");
+const INCLUDE = ["**/*.{ts,tsx,js,jsx,mjs,cjs,py,java}"];
+const EXCLUDE = ["**/node_modules/**", "**/kb/**", "**/.kbx/**"];
+
+async function repo(files) {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-thread-"));
+  for (const [f, text] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(root, f)), { recursive: true });
+    await writeFile(path.join(root, f), text);
+  }
+  return root;
+}
+
+const byTitle = (drafts, type) => new Map([...drafts.values()].filter((d) => d.type === type).map((d) => [d.title, d]));
+
+test("angular + express: routes, components, actions and their full threads", async () => {
+  const r = await scanRepo({ repo: path.join(examples, "angular-express-pg"), include: INCLUDE, exclude: EXCLUDE });
+  const drafts = deriveDrafts(r);
+
+  // nested and lazy routes
+  const routes = r.facts.filter((f) => f.kind === "ui-route").map((f) => `${f.path} ${f.component}`).sort();
+  assert.deepEqual(routes, ["/login LoginComponent", "/orders OrderListComponent", "/orders/:id OrderDetailComponent", "/orders/new OrderFormComponent"]);
+
+  // components: selector, inputs/outputs, template, child components from the template
+  const badge = drafts.get("CMP-status-badge-component");
+  assert.equal(badge.attrs.selector, "app-status-badge");
+  assert.deepEqual(badge.attrs.inputs, ["status"]);
+  assert.deepEqual(badge.attrs.outputs, ["selected"]);
+  const list = drafts.get("CMP-order-list-component");
+  assert.equal(list.attrs.template, "frontend/src/app/orders/order-list.component.html");
+  assert.deepEqual(list.edges.renders, ["CMP-status-badge-component"]);
+  // a component reaches the API through its service (ngOnInit -> load -> OrderService.list)
+  assert.ok(list.edges.calls.includes("API-get-api-orders"));
+
+  const acts = byTitle(drafts, "Interaction");
+  // reactive form: submit -> component -> service -> POST, with validators, their messages, and what the user sees after
+  const create = acts.get("Order Form: “Create order” (ngSubmit)");
+  assert.ok(create, [...acts.keys()].join(" | "));
+  assert.deepEqual(create.attrs.chain, ["OrderFormComponent.submit", "OrderService.create"]);
+  assert.deepEqual(create.edges.calls, ["API-post-api-orders"]);
+  assert.deepEqual(create.edges.navigates_to, ["PAGE-orders-detail"]);
+  const rules = Object.fromEntries(create.attrs.validations.map((v) => [`${v.field} ${v.rule}${v.value ? ` ${v.value}` : ""}`, v.message ?? ""]));
+  assert.deepEqual(rules, {
+    "customerEmail required": "Email is required",
+    "customerEmail email": "Enter a valid email address",
+    "quantity required": "",
+    "quantity min 1": "Order at least 1",
+    "quantity max 100": "At most 100 per order",
+    "note maxLength 200": "",
+  });
+  const seen = create.attrs.reactions.map((x) => `${x.branch} ${x.kind} ${x.text}`);
+  assert.deepEqual(seen.sort(), ["error message Could not create the order. Try again.", "success message Order created", "success navigate /orders/:param"]);
+  assert.ok(create.edges.part_of.includes("CMP-order-form-component") && create.edges.part_of.includes("MOD-orders"));
+
+  // template-driven form: attribute rules and the *ngIf message
+  const login = acts.get("Login: “Sign in” (ngSubmit)");
+  assert.deepEqual(login.edges.calls, ["API-post-api-auth-login"]);
+  assert.ok(login.attrs.validations.some((v) => v.field === "password" && v.rule === "minLength" && v.value === "8" && /8 characters/.test(v.message)));
+  assert.ok(login.attrs.reactions.some((x) => x.branch === "error" && x.text === "Wrong email or password"));
+
+  // inline template, catchError branch, toastr messages, navigateByUrl
+  const cancel = acts.get("Order Detail: “Cancel order” (click)");
+  assert.deepEqual(cancel.edges.calls, ["API-delete-api-orders-by-id"]);
+  assert.ok(cancel.attrs.reactions.some((x) => x.branch === "error" && x.text === "Cancelling failed"));
+  assert.ok(cancel.attrs.reactions.some((x) => x.branch === "success" && x.kind === "navigate" && x.text === "/orders"));
+
+  // events between components: the child emits, the parent handles it
+  const emit = [...acts.values()].find((a) => a.attrs.component === "StatusBadgeComponent");
+  assert.ok(emit.attrs.reactions.some((x) => x.kind === "emit" && x.text === "selected"));
+  const handled = [...acts.values()].find((a) => a.attrs.component === "OrderListComponent" && a.attrs.event === "selected");
+  assert.deepEqual(handled.attrs.chain, ["OrderListComponent.filter", "OrderListComponent.load", "OrderService.list"]);
+
+  // links with no handler
+  assert.ok([...acts.values()].some((a) => a.edges.navigates_to?.includes("PAGE-orders-new")));
+
+  // the API side: route -> controller -> service
+  assert.deepEqual(drafts.get("API-post-api-orders").attrs.handlerChain, ["create", "create"]);
+  assert.match(drafts.get("API-post-api-orders").code.join(" "), /routes\/orders\.js/);
+});
+
+test("react + express/mongoose: actions through handlers and wrappers; data access from the handler's code", async () => {
+  const r = await scanRepo({ repo: path.join(examples, "sample-app"), include: INCLUDE, exclude: [...EXCLUDE, "**/runtime-demo.mjs"] });
+  const drafts = deriveDrafts(r);
+  const acts = byTitle(drafts, "Interaction");
+  const cancel = acts.get("Order Detail Page: “Cancel order” (click)");
+  assert.deepEqual(cancel.edges.calls, ["API-delete-api-orders-by-id"]);
+  const create = acts.get("New Order Form: “Create order” (submit)");
+  assert.ok(create, [...acts.keys()].join(" | "));
+  assert.deepEqual(create.edges.calls, ["API-post-api-orders"]);
+  // window.open download link counts as a call
+  assert.ok(drafts.get("CMP-orders-page").edges.calls.includes("API-get-api-orders-export-csv"));
+  // data access: the model calls in the handler, not the URL
+  const post = drafts.get("API-post-api-orders");
+  assert.deepEqual(post.attrs.dataAccess.map((d) => `${d.op} ${d.entity} ${d.call}`), ["write Order Order.create"]);
+  assert.deepEqual(post.edges.writes, ["ENT-order"]);
+  assert.deepEqual(drafts.get("API-get-api-orders-by-id").edges.reads, ["ENT-order"]);
+});
+
+test("call graph: wrappers in other files, injected services, CommonJS controllers", async () => {
+  const root = await repo({
+    "web/api.ts": `import axios from "axios";
+export const ordersApi = {
+  list: () => axios.get("/api/orders"),
+  remove(id: string) { return axios.delete(\`/api/orders/\${id}\`); },
+};`,
+    "web/useOrders.ts": `import { ordersApi } from "./api";
+export function useOrders() { return ordersApi.list(); }`,
+    "web/Orders.tsx": `import { ordersApi } from "./api";
+import { useOrders } from "./useOrders";
+export function Orders() {
+  const orders = useOrders();
+  const onDelete = (id: string) => ordersApi.remove(id);
+  return <ul><li><button onClick={() => onDelete("1")}>Delete</button></li></ul>;
+}`,
+    "api/app.js": `const express = require("express");
+const orders = require("./orders.routes");
+const app = express();
+app.use("/api/orders", orders);`,
+    "api/orders.routes.js": `const router = require("express").Router();
+const ctrl = require("./orders.controller");
+router.get("/", ctrl.list);
+router.delete("/:id", ctrl.remove);
+module.exports = router;`,
+    "api/orders.controller.js": `const { OrderRepo } = require("./order.repo");
+const repo = new OrderRepo();
+exports.list = async (req, res) => res.json(await Order.find());
+exports.remove = async (req, res) => { await Order.deleteOne({ _id: req.params.id }); res.status(204).end(); };`,
+    "api/order.model.js": `const mongoose = require("mongoose");
+const OrderSchema = new mongoose.Schema({ total: Number });
+module.exports = mongoose.model("Order", OrderSchema);`,
+  });
+  try {
+    const r = await scanRepo({ repo: root, include: INCLUDE, exclude: [] });
+    const drafts = deriveDrafts(r);
+    // the component reaches GET through a hook in another file, DELETE through an object-literal wrapper
+    assert.deepEqual(drafts.get("CMP-orders").edges.calls.sort(), ["API-delete-api-orders-by-id", "API-get-api-orders"]);
+    const del = [...drafts.values()].find((d) => d.type === "Interaction");
+    assert.equal(del.title, "Orders: “Delete” (click)");
+    assert.deepEqual(del.attrs.chain, ["Orders.onDelete", "ordersApi.remove"]);
+    assert.deepEqual(del.edges.calls, ["API-delete-api-orders-by-id"]);
+    // CommonJS controller methods reached from the route file
+    assert.deepEqual(drafts.get("API-delete-api-orders-by-id").edges.writes, ["ENT-order"]);
+    assert.deepEqual(drafts.get("API-get-api-orders").edges.reads, ["ENT-order"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("call graph: a path-taking helper (ApiService.get(path), requests.del(url)) gets each caller's path", async () => {
+  const root = await repo({
+    "web/api.service.ts": `import { Injectable } from "@angular/core";
+import { HttpClient } from "@angular/common/http";
+import { environment } from "./environment";
+@Injectable({ providedIn: "root" })
+export class ApiService {
+  constructor(private http: HttpClient) {}
+  get(path: string) { return this.http.get(\`\${environment.api_url}\${path}\`); }
+  delete(path: string) { return this.http.delete(\`\${environment.api_url}\${path}\`); }
+}`,
+    "web/articles.service.ts": `import { Injectable } from "@angular/core";
+import { ApiService } from "./api.service";
+@Injectable({ providedIn: "root" })
+export class ArticlesService {
+  constructor(private api: ApiService) {}
+  get(slug: string) { return this.api.get("/articles/" + slug); }
+  destroy(slug: string) { return this.api.delete(\`/articles/\${slug}\`); }
+}`,
+    "web/article.component.ts": `import { Component } from "@angular/core";
+import { ArticlesService } from "./articles.service";
+@Component({ selector: "app-article", template: \`<button (click)="remove()">Delete article</button>\` })
+export class ArticleComponent {
+  slug = "";
+  constructor(private articles: ArticlesService) {}
+  ngOnInit() { this.articles.get(this.slug).subscribe(); }
+  remove() { this.articles.destroy(this.slug).subscribe(); }
+}`,
+    "web/agent.js": `import superagent from "superagent";
+const API_ROOT = "https://conduit.example.com/api";
+const requests = { del: (url) => superagent.del(\`\${API_ROOT}\${url}\`) };
+const Comments = { delete: (slug, id) => requests.del(\`/articles/\${slug}/comments/\${id}\`) };
+export default { Comments };`,
+    "web/DeleteButton.jsx": `import agent from "./agent";
+export const DeleteButton = (props) => {
+  const del = () => agent.Comments.delete(props.slug, props.id);
+  return <button onClick={del}>Remove</button>;
+};`,
+    "api/app.js": `const express = require("express");
+const app = express();
+app.get("/api/articles/:slug", (req, res) => res.json({}));
+app.delete("/api/articles/:slug", (req, res) => res.status(204).end());
+app.delete("/api/articles/:slug/comments/:id", (req, res) => res.status(204).end());`,
+  });
+  try {
+    const r = await scanRepo({ repo: root, include: INCLUDE, exclude: [] });
+    const drafts = deriveDrafts(r);
+    const acts = [...drafts.values()].filter((d) => d.type === "Interaction");
+    const remove = acts.find((a) => a.attrs.component === "ArticleComponent");
+    assert.deepEqual(remove.attrs.chain, ["ArticleComponent.remove", "ArticlesService.destroy", "ApiService.delete"]);
+    assert.deepEqual(remove.edges.calls, ["API-delete-api-articles-by-id"]);
+    assert.deepEqual(drafts.get("CMP-article-component").edges.calls.sort(), ["API-delete-api-articles-by-id", "API-get-api-articles-by-id"]);
+    const del = acts.find((a) => a.attrs.component === "DeleteButton");
+    assert.deepEqual(del.edges.calls, ["API-delete-api-articles-by-id-comments-by-id"]);
+    assert.equal(del.attrs.unresolvedCalls, undefined);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
