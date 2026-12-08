@@ -19,6 +19,7 @@ export function renderDetails(d: Draft, all: Map<string, Draft>): string {
   switch (d.type) {
     case "Endpoint":
       lines.push("| Method | Path | Framework | Handler |", "|---|---|---|---|", `| \`${a.method}\` | \`${a.path}\` | ${a.framework} | ${a.handler ? `\`${a.handler}\`` : "inline"} |`);
+      lines.push(...contractLines(a));
       break;
     case "Entity": {
       const fields = (a.fields as { name: string; type?: string }[]) ?? [];
@@ -48,6 +49,21 @@ export function renderDetails(d: Draft, all: Map<string, Draft>): string {
 
   lines.push("", "**Evidence**", "", ...d.code.map((c) => `- \`${c}\``));
   return lines.join("\n");
+}
+
+const code = (xs: unknown) => (Array.isArray(xs) ? xs.map((x) => `\`${x}\``).join(", ") : "");
+
+/** Request, responses and access checks as the handler's code shows them. */
+export function contractLines(a: Record<string, unknown>): string[] {
+  const r = (a.request ?? {}) as { path?: string[]; query?: string[]; body?: string[]; bodyType?: string; bodyPassThrough?: boolean };
+  const out: string[] = [];
+  if (r.path?.length) out.push(`- **Path parameters:** ${code(r.path)}`);
+  if (r.query?.length) out.push(`- **Query parameters:** ${code(r.query)}`);
+  const body = [r.body?.length ? code(r.body) : "", r.bodyType ? `type \`${r.bodyType}\`` : "", r.bodyPassThrough ? "the whole body is passed on (fields not listed in the handler)" : ""].filter(Boolean);
+  if (body.length) out.push(`- **Request body:** ${body.join("; ")}`);
+  if (Array.isArray(a.responses) && a.responses.length) out.push(`- **Responses:** ${a.responses.map((s) => `\`${s}\``).join(", ")}`);
+  if (Array.isArray(a.auth) && a.auth.length) out.push(`- **Access check:** ${code(a.auth)}`);
+  return out.length ? ["", "**Interface** (as the handler's code shows it)", "", ...out] : [];
 }
 
 /** Small neighbourhood diagram: what this node touches, two hops out. */

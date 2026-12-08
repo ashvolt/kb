@@ -1,5 +1,6 @@
 import { EDGE_LABELS, NODE_STATUS, NODE_TYPE_NAMES, type EdgeType, type KbNode } from "@kbx/spec";
 import { escapeMd, firstSentence, getPath, sectionOf, summaryOf, type Filter, type Graph } from "./query.js";
+import { control, dictionary, endpoints, features, moduleOf, overview, scope, testIdeas } from "./detail.js";
 
 export interface DirectiveCtx {
   g: Graph;
@@ -24,12 +25,29 @@ export const STATUS_LEGEND = NODE_STATUS.map((s) => `${STATUS_ICON[s]} ${s}`).jo
 /** Render one ```kbx block. Throws with a readable message on bad input; the caller inlines it. */
 export function renderDirective(spec: Spec, ctx: DirectiveCtx): string {
   const empty = (spec.empty as string | undefined) ?? "_None yet._";
-  const kind = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions"].find((k) => k in spec);
+  const kind = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions", "control", "scope", "overview", "features", "endpoints", "dictionary", "testideas"].find((k) => k in spec);
+  const icon = (n: KbNode) => STATUS_ICON[n.fm.status] ?? "";
+  const dctx = { ...ctx, icon };
+  const level = Number(spec.level ?? 3);
   switch (kind) {
+    case "control":
+      return control(dctx, String(spec.control));
+    case "scope":
+      return scope(dctx);
+    case "overview":
+      return overview(dctx);
+    case "features":
+      return features(dctx, spec.features as Filter, level, empty);
+    case "endpoints":
+      return endpoints(dctx, spec.endpoints as Filter, level, empty);
+    case "dictionary":
+      return dictionary(dctx, spec.dictionary as Filter, level, empty);
+    case "testideas":
+      return testIdeas(dctx, empty);
     case "list":
       return list(ctx, spec.list as Filter, empty);
     case "table":
-      return table(ctx, spec.table as Filter, (spec.columns as string[]) ?? ["title", "status", "summary"], empty);
+      return table(ctx, spec.table as Filter, (spec.columns as string[]) ?? ["title", "status", "summary"], empty, spec.only as string | undefined);
     case "sections":
       return sections(ctx, spec.sections as Filter, (spec.include as string[]) ?? ["summary", "details"], Number(spec.level ?? 3), empty);
     case "tree":
@@ -45,7 +63,7 @@ export function renderDirective(spec: Spec, ctx: DirectiveCtx): string {
     case "questions":
       return questions(ctx, spec.questions as Filter | true, empty);
     default:
-      throw new Error(`unknown directive; expected one of list, table, sections, tree, diagram, matrix, coverage, stats, questions`);
+      throw new Error(`unknown directive; expected one of list, table, sections, tree, diagram, matrix, coverage, stats, questions, control, scope, overview, features, endpoints, dictionary, testideas`);
   }
 }
 
@@ -82,6 +100,10 @@ function cell(ctx: DirectiveCtx, n: KbNode, col: string): string {
       return `${Math.round(n.fm.confidence * 100)}%`;
     case "summary":
       return escapeMd(firstSentence(summaryOf(n)));
+    case "area": {
+      const m = moduleOf(ctx.g, n);
+      return m ? ctx.link(m) : "";
+    }
   }
   if (col.startsWith("edges.") || col.startsWith("in.")) {
     const [dir, rel] = col.split(".") as ["edges" | "in", EdgeType];
@@ -95,14 +117,17 @@ function cell(ctx: DirectiveCtx, n: KbNode, col: string): string {
 }
 
 function colLabel(col: string) {
+  if (col === "area") return "Area";
   if (col.startsWith("edges.")) return EDGE_LABELS[col.slice(6) as EdgeType]?.out ?? col;
   if (col.startsWith("in.")) return EDGE_LABELS[col.slice(3) as EdgeType]?.in ?? col;
   const last = col.split(".").pop()!;
   return last.charAt(0).toUpperCase() + last.slice(1);
 }
 
-function table(ctx: DirectiveCtx, f: Filter, cols: string[], empty: string) {
-  const ns = ctx.g.select(f);
+function table(ctx: DirectiveCtx, f: Filter, cols: string[], empty: string, only?: string) {
+  // only: keep rows where this field has a value (a non-empty list or a set attribute)
+  const has = (v: unknown) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length);
+  const ns = ctx.g.select(f).filter((n) => !only || has(getPath(n, only)));
   if (!ns.length) return empty;
   return [`| ${cols.map(colLabel).join(" | ")} |`, `|${cols.map(() => "---").join("|")}|`, ...ns.map((n) => `| ${cols.map((c) => cell(ctx, n, c)).join(" | ")} |`)].join("\n");
 }

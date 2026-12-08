@@ -422,7 +422,7 @@ The renderer replaces each block with Markdown. The output is written to `_docs/
 | Directive | Output |
 |---|---|
 | `list: <filter>` | Bullet list of linked nodes, each with the first sentence of its summary |
-| `table: <filter>` + `columns: [...]` | Table. Columns: `title`, `id`, `type`, `status`, `confidence`, `summary`, `attrs.<key>`, `edges.<rel>`, `in.<rel>` |
+| `table: <filter>` + `columns: [...]` | Table. Columns: `title`, `id`, `type`, `status`, `confidence`, `summary`, `attrs.<key>`, `edges.<rel>`, `in.<rel>`. `only: <column>` keeps the rows where that column has a value |
 | `sections: <filter>` + `include: [summary, details]` | One sub-section per node with those parts of its body (used by LLD) |
 | `tree: { root: <filter>, rel: part_of }` | Indented hierarchy following the reverse of `rel` (used by WBS, capability map) |
 | `diagram: modules \| er \| graph` | Mermaid: module/component view, entity-relationship view, or a filtered graph (`types`, `rels`) |
@@ -430,12 +430,25 @@ The renderer replaces each block with Markdown. The output is written to `_docs/
 | `coverage: { type: X, rel: verifies }` | How many X nodes have at least one incoming `rel` edge, listing the uncovered ones |
 | `stats` | Node counts by type and status |
 | `questions: true` (or a filter) | Open questions recorded on pages (`attrs.openQuestions`, written by document intake on Source pages), each with links to where it came from |
+| `control: <document title>` | Document control table: product, generation date, KB size and last change, how settled the content is (confirmed, draft, proposed, waiting for review), where it came from (code, running app, documents, interview, models, people) |
+| `scope: true` | In scope: each module with its summary and counts of features, screens, APIs and data; out of scope: rejected or retired features |
+| `overview: true` | The product's own summary (its vision, written by people) and the generated `overview` block on the Product page ("what the system does") |
+| `features: <filter>` + `level` | One section per feature: description, use case (the generated `usecase` block), what it is built from (screens, APIs with 🔒 where the code checks access, data, business rules, requirements, tests), acceptance criteria and open questions |
+| `endpoints: <filter>` + `level` | API details grouped by module: summary, path and query parameters, request body, responses, access checks (`attrs.request`, `attrs.responses`, `attrs.auth`), data read and written, callers, feature, code |
+| `dictionary: <filter>` + `level` | Data dictionary: one section per entity with its fields and types, and the APIs that read and write it |
+| `testideas: true` | Test scenarios that follow from the KB: one per status code and access check of each API, and the main and alternative flows of each feature's use case |
 
 **Filters** use these keys: `type` (one or a list), `status`, `tag`, `part_of` (id), `where` (`attrs.key: value`). All keys must match.
 
-**Text substitution**: `{{product.title}}` and `{{now}}`.
+**Text substitution**: `{{product.title}}`, `{{now}}` and `{{status.legend}}`.
 
-Narrative (LLM-written) sections are not directives. They are ordinary auto blocks (`<!-- kbx:auto:narrative-NAME -->`) that a producer fills, so the ownership rules in [§5](#5-ownership-and-reconciliation) apply to them unchanged.
+Narrative (LLM-written) sections are not directives. They are ordinary auto blocks that a producer fills, so the ownership rules in [§5](#5-ownership-and-reconciliation) apply to them unchanged:
+- `usecase` on Feature pages (under `## Use case`) and `overview` on the Product page (under `## What the system does`), written by `kbx discover --enrich`;
+- `narrative` on Story pages, written by `kbx work narrate`.
+
+Each starts with a stamp, `<!-- kbx:<block> inputs=<hash> out=<hash> -->`:
+- the block is rewritten only when its inputs change;
+- a block whose text no longer matches its `out` hash was edited by a person and is never overwritten.
 
 ---
 

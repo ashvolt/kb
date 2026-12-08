@@ -4,7 +4,7 @@ import type { Command } from "commander";
 import pc from "picocolors";
 import { KbStore, type KbNode } from "@kbx/spec";
 import { applyPlan, describeChange, diffKb, narrateStories, planChanges, specChanges } from "@kbx/planner";
-import { LlmRouter } from "@kbx/llm";
+import { llmRouter } from "./llm.js";
 import {
   Git,
   acceptCr,
@@ -219,7 +219,7 @@ export function registerFlowCommands(program: Command) {
     .option("--no-commit", "leave the changes uncommitted")
     .action(async (ids: string[], o: { force?: boolean; commit: boolean }) => {
       const { cfg, f } = await context();
-      const llm = new LlmRouter(cfg.llm).for("generate"); // throws when a cloud model is routed while llm.localOnly is true
+      const llm = llmRouter(cfg).for("generate"); // throws when a cloud model is routed while llm.localOnly is true
       if (!llm) throw new Error("llm.routes.generate is not set in kbx.config.json");
       if (!(await llm.ping())) throw new Error(`LLM provider "${llm.name}" is not reachable. Run "kbx doctor".`);
       const tty = process.stdout.isTTY;

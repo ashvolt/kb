@@ -47,6 +47,7 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | S-13 | Several routes rendered by components with the same name | titled by route ("Settings › Billing") | static.test: next.js | ✅ |
 | S-14 | Error pages (`/404`, `/500`) | one shared `errors` module, not a module each | static.test: next.js | ✅ |
 | S-15 | Documenso (Next.js 13 + Prisma, 143 files) | all 20 API files covered, 9 of 9 entities | manual: [Documenso report](reports/documenso-2026-12-07.md) | ✅ |
+| S-16 | API interface from the handler's code: path, query and body fields, status codes, access checks (Express, Next.js, FastAPI, Flask, Spring); definitions and log strings are not access checks | as described | pipeline.test (sample app); probe on Documenso | ✅ |
 
 ### 3.2 Runtime crawl (Playwright)
 
@@ -125,6 +126,11 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | D-02 | Documents from a discovered KB: features and rules in the functional spec, stakeholders in the BRD, endpoints in the LLD | as described | pipeline.test | ✅ |
 | D-03 | Rejected (deprecated) pages are left out of documents unless a template asks for that status | as described | render.test | ✅ |
 | D-04 | Open questions from sources appear in the BRD with a link to their source; BRD lists users and roles | as described | render.test; pipeline.test | ✅ |
+| D-05 | Every document opens with document control (status of the content, sources) and an introduction (purpose, scope by module, how to read it) | as described | pipeline.test | ✅ |
+| D-06 | Functional spec describes each feature in full: use case, screens, APIs (🔒 when the code checks access), data, rules, acceptance criteria | as described | pipeline.test | ✅ |
+| D-07 | LLD: API details per module (parameters, body, responses, access checks, callers) and a data dictionary | as described | pipeline.test | ✅ |
+| D-08 | Test strategy lists scenarios that follow from status codes, access checks and use-case flows | as described | pipeline.test | ✅ |
+| D-09 | Use cases: invented roles become "User"; APIs or routes not linked to the feature, quoted screen elements not in the facts, status codes no linked API returns, guessing words or steps unrelated to the feature reject the answer; unchanged inputs are not rewritten; hand edits are kept | as described | pipeline.test: use case checks | ✅ |
 
 ### 3.8 Models, privacy and robustness
 
@@ -142,6 +148,9 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | L-10 | Summaries that are code, JSON, lists, refusals or the wrong length never replace the placeholder | "answer not used" | pipeline.test | ✅ |
 | L-11 | A critic that gives no verdict does not fail verify | info result, not cached | bench: critique (llama3.2:1b, 10 no-verdicts) | 🟡 |
 | L-12 | Connection drop or HTTP 5xx before the answer (local runner restarting) | retried once; a second failure or a timeout is reported | ollama.test | ✅ |
+| L-13 | Kiro via `kiro-cli` (no API): prompt on stdin, answer from stdout, colour codes and spinner frames removed, runs in `.kbx/kiro`, no `--trust-*` flags | clean answer; failures and timeouts reported, never used as an answer | command.test; kiro.test (stand-in kiro-cli) | 🟡 real Kiro not tried |
+| L-14 | LLM profiles: `--llm <name>` / `KBX_LLM` switch routes per run; a config without profiles behaves as before; unknown profile is an error | as described | command.test; kiro.test | ✅ |
+| L-15 | A profile's `cloud: ["kiro"]` approves only Kiro; every other cloud provider is still refused; the run says where data goes | as described | command.test | ✅ |
 
 ## 4. Benchmark (L3)
 

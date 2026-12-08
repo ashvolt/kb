@@ -375,7 +375,7 @@ kbx doctor            # the routes now show "reachable"
 
 | Command | What the model does | Checked by |
 |---|---|---|
-| `kbx discover --enrich` | plain-language summaries of pages | `kbx verify --critique` (a second model compares them with the code) |
+| `kbx discover --enrich` | plain-language summaries of pages; a use case for each feature (actor, preconditions, main flow, alternative flows, outcome); an overview of the system for the BRD and HLD | summaries: `kbx verify --critique` (a second model compares them with the code). Use cases: the actor must be a known role, only linked APIs and screens may be named, no guessing words |
 | `kbx intake intake/orders-brd.md intake/2026-11-30-planning.vtt` | proposes capabilities, features, requirements, rules, people from documents and meeting transcripts | every item must quote its source; made-up quotes are rejected |
 | `kbx discover -p features` | groups pages, components and endpoints into features | members must exist, be connected, and match the cited code |
 | `kbx work narrate` | "As a …, I want …, so that …" for planned stories | grounded in the story's spec; hand edits are kept |
@@ -386,6 +386,32 @@ Everything a model proposes lands as `proposed` or `draft` and goes through `kbx
 `kbx init` picks a model you already have in Ollama. kbx asks Ollama for a 16k-token context window, because its default of 4096 silently cuts longer prompts. Change it with `contextLength` on the provider in `kbx.config.json`. On a laptop without a GPU a 7b model writes about 7 tokens a second, so a summary takes about 20 seconds and an agent run takes several minutes. If requests time out, raise `timeoutMs` (default 15 minutes for local models).
 
 `kbx agent run` passes only when the story's new endpoints, entities, pages and components are found in the code, and nothing that was there before has gone. Add your build and tests as `agent.checks` (for example `"npx tsc --noEmit"`, `"npm test"`) so broken code is caught too.
+
+## With Kiro instead of a local model
+
+On a machine without local models, kbx can use [Kiro](https://kiro.dev) through its command line, `kiro-cli`. No API is needed, only a `kiro-cli login`. Each prompt runs as `kiro-cli chat --no-interactive`. The same commands and checks apply.
+
+```bash
+kiro-cli login                          # once
+kbx kiro init                           # writes the kbx-writer and kbx-critic agents, adds the local and kiro profiles
+kbx --llm kiro doctor                   # every route should say "kiro-writer (cloud) reachable" or "kiro-critic"
+kbx --llm kiro discover -p features --enrich
+kbx --llm kiro verify --critique
+```
+
+- **Profiles.** `kbx kiro init` adds two profiles under `llm.profiles` in `kbx.config.json`:
+  - `local`: your existing routes, unchanged;
+  - `kiro`: the writer agent for summaries, features, intake and the agent; the critic agent for `--critique`.
+  - A run uses `kiro` only with `--llm kiro` or `KBX_LLM=kiro`. To make it the default, set `"profile": "kiro"` under `llm`.
+- **Privacy.** Kiro is a cloud service, so with `--llm kiro` the prompts (code facts and KB text) go to Kiro.
+  - The `kiro` profile approves that service and no other (`"cloud": ["kiro"]`). A route to any other cloud provider is still refused.
+  - Each run prints, once per provider, which step's data goes where.
+- **No tools.** The kbx agents have no tools, and kbx passes no `--trust-*` flag. A headless Kiro run then refuses any tool use, so Kiro answers the prompt and nothing else.
+  - It runs in `.kbx/kiro`, a folder that holds no code.
+  - If `kiro-cli` reports the agent is not found (exit code 4), run `kbx kiro init --global`. This puts the agents in `~/.kiro/agents`.
+- **Models.** `kbx kiro init --model <id> --critic-model <id>` pins Kiro models; list them with `kiro-cli chat --list-models`. A critic on a different model than the writer catches more.
+- **Reruns.** Kiro cannot be made deterministic, so kbx caches every answer: a rerun on unchanged input reuses it and the KB does not change.
+- **Other tools.** Any other command-line model works the same way with a provider of kind `command`: `{ "kind": "command", "command": "...", "args": [...], "service": "..." }`. The prompt goes in on stdin and the answer comes back on stdout.
 
 ## Your own app
 

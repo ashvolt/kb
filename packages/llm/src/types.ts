@@ -10,6 +10,8 @@ export interface LlmProvider {
   readonly model?: string;
   /** True when data never leaves this machine (loopback endpoint). */
   readonly isLocal: boolean;
+  /** Where data goes when not local (e.g. "kiro", "anthropic", a host name); a profile approves it with cloud: [service]. */
+  readonly service?: string;
   complete(req: LlmRequest): Promise<string>;
   /** Cheap reachability check so pipelines can skip LLM steps gracefully. */
   ping(): Promise<boolean>;

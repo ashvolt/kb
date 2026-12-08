@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { DEFAULT_LLM_CONFIG, LlmConfigSchema } from "@kbx/llm";
+import { DEFAULT_LLM_CONFIG, LlmConfigSchema, resolveLlmConfig, type LlmConfig } from "@kbx/llm";
 
 /** Tool configuration (how to run kbx on this repo). The KB's own manifest is kb/kb.yaml. */
 export const CONFIG_FILE = "kbx.config.json";
@@ -105,6 +105,8 @@ export interface ResolvedConfig extends KbxConfig {
   repoAbs: string;
   kbAbs: string;
   workAbs: string;
+  /** The LLM settings this run uses: the chosen profile laid over the base (see resolveLlmConfig). */
+  llm: LlmConfig & { activeProfile?: string };
 }
 
 export function findConfigRoot(start = process.cwd()): string | undefined {
@@ -121,7 +123,16 @@ export async function loadConfig(start = process.cwd()): Promise<ResolvedConfig>
   const root = findConfigRoot(start);
   if (!root) throw new Error(`No ${CONFIG_FILE} found. Run "kbx init" first.`);
   const cfg = ConfigSchema.parse(JSON.parse(await readFile(path.join(root, CONFIG_FILE), "utf8")));
-  return { ...cfg, root, repoAbs: path.resolve(root, cfg.repo), kbAbs: path.resolve(root, cfg.kbDir), workAbs: path.resolve(root, cfg.workDir) };
+  const workAbs = path.resolve(root, cfg.workDir);
+  // --llm <profile> (copied to KBX_LLM before any command runs) or KBX_LLM picks the profile
+  const llm = resolveLlmConfig(cfg.llm, process.env.KBX_LLM?.trim() || undefined);
+  // command-line models run in their own folder, away from the code
+  const providers = Object.fromEntries(
+    Object.entries(llm.providers).map(([name, p]) =>
+      p.kind === "kiro" || p.kind === "command" ? [name, { ...p, cwd: p.cwd ? path.resolve(root, p.cwd) : path.join(workAbs, p.kind === "kiro" ? "kiro" : "command") }] : [name, p],
+    ),
+  );
+  return { ...cfg, llm: { ...llm, providers }, root, repoAbs: path.resolve(root, cfg.repo), kbAbs: path.resolve(root, cfg.kbDir), workAbs };
 }
 
 export async function writeConfig(dir: string, cfg: KbxConfig): Promise<string> {

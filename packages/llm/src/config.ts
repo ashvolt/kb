@@ -21,6 +21,36 @@ export const ProviderSchema = z.discriminatedUnion("kind", [
     model: z.string().default("claude-opus-5-5"),
     effort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("high"),
   }),
+  /** Kiro through its CLI (kiro-cli chat --no-interactive): one process per prompt, no API key needed beyond kiro-cli login. */
+  z.object({
+    kind: z.literal("kiro"),
+    /** Custom agent (kbx kiro init writes kbx-writer and kbx-critic). */
+    agent: z.string().optional(),
+    /** Kiro model id (kiro-cli chat --list-models). Unset: the agent's or Kiro's default. */
+    model: z.string().optional(),
+    command: z.string().default("kiro-cli"),
+    /** Agent harness; pinned because the default differs between CLI versions. */
+    harness: z.enum(["v2", "v3"]).default("v3"),
+    extraArgs: z.array(z.string()).default([]),
+    /** Folder kiro-cli runs in. Default: <workDir>/kiro, away from the code. */
+    cwd: z.string().optional(),
+    timeoutMs: z.number().int().positive().optional(),
+  }),
+  /** Any command-line tool that reads a prompt and prints the answer. */
+  z.object({
+    kind: z.literal("command"),
+    command: z.string(),
+    args: z.array(z.string()).default([]),
+    promptVia: z.enum(["stdin", "arg"]).default("stdin"),
+    cwd: z.string().optional(),
+    timeoutMs: z.number().int().positive().optional(),
+    /** Cache identity; change it when the tool's model changes. */
+    model: z.string().optional(),
+    /** True only if the tool keeps data on this machine. */
+    local: z.boolean().default(false),
+    /** The service the tool sends data to; a profile approves it with cloud: [service]. */
+    service: z.string().optional(),
+  }),
 ]);
 export type ProviderConfig = z.infer<typeof ProviderSchema>;
 
@@ -28,14 +58,53 @@ export type ProviderConfig = z.infer<typeof ProviderSchema>;
 export const LLM_TASKS = ["summarize", "generate", "critique", "code"] as const;
 export type LlmTask = (typeof LLM_TASKS)[number];
 
+const RoutesSchema = z.partialRecord(z.enum(LLM_TASKS), z.string());
+
+/** A named set of routes (and extra providers) that can be switched per run: kbx --llm kiro … */
+export const LlmProfileSchema = z.object({
+  providers: z.record(z.string(), ProviderSchema).default({}),
+  routes: RoutesSchema,
+  localOnly: z.boolean().optional(),
+  /** Cloud services this profile may send data to while localOnly is true, e.g. ["kiro"]. Every other cloud provider stays blocked. */
+  cloud: z.array(z.string()).optional(),
+});
+export type LlmProfile = z.infer<typeof LlmProfileSchema>;
+
 export const LlmConfigSchema = z.object({
   providers: z.record(z.string(), ProviderSchema).default({}),
   /** task -> provider name. Unset task = step skipped. */
-  routes: z.partialRecord(z.enum(LLM_TASKS), z.string()).default({}),
-  /** Hard privacy switch: refuse any provider that is not on localhost. */
+  routes: RoutesSchema.default({}),
+  /** Hard privacy switch: refuse any provider that is not on localhost (except services listed in cloud). */
   localOnly: z.boolean().default(true),
+  /** Cloud services approved while localOnly is true. Usually set by a profile, not here. */
+  cloud: z.array(z.string()).default([]),
+  profiles: z.record(z.string(), LlmProfileSchema).optional(),
+  /** Profile used when no --llm flag or KBX_LLM is given. */
+  profile: z.string().optional(),
 });
 export type LlmConfig = z.infer<typeof LlmConfigSchema>;
+
+/**
+ * The configuration a run actually uses: the chosen profile's routes and providers laid over the base.
+ * `name` comes from --llm or KBX_LLM; without it llm.profile is used; with neither, the base config as is.
+ */
+export function resolveLlmConfig(cfg: LlmConfig, name?: string): LlmConfig & { activeProfile?: string } {
+  const chosen = name || cfg.profile;
+  if (!chosen) return cfg;
+  const p = cfg.profiles?.[chosen];
+  if (!p) {
+    const known = Object.keys(cfg.profiles ?? {});
+    throw new Error(`LLM profile "${chosen}" is not defined${known.length ? `; known profiles: ${known.join(", ")}` : ": add it under llm.profiles in kbx.config.json"}`);
+  }
+  return {
+    ...cfg,
+    providers: { ...cfg.providers, ...p.providers },
+    routes: p.routes,
+    localOnly: p.localOnly ?? cfg.localOnly,
+    cloud: p.cloud ?? cfg.cloud,
+    activeProfile: chosen,
+  };
+}
 
 export const DEFAULT_LLM_CONFIG: LlmConfig = LlmConfigSchema.parse({
   providers: {

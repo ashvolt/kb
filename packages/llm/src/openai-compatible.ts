@@ -23,6 +23,15 @@ export class OpenAICompatibleProvider implements LlmProvider {
     this.isLocal = isLoopback(opts.baseUrl);
   }
 
+  /** The host data goes to when the server is not on this machine. */
+  get service() {
+    try {
+      return new URL(this.opts.baseUrl).hostname;
+    } catch {
+      return undefined;
+    }
+  }
+
   get model() {
     return this.opts.model;
   }

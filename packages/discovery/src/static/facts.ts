@@ -3,6 +3,8 @@
  * (static scanner now, Playwright crawler later). The builder turns facts into KB nodes.
  * Facts are disposable and regenerated on every scan; KB nodes are durable.
  */
+import type { ApiContract } from "./contract.js";
+
 export interface Loc {
   file: string; // repo-relative, forward slashes
   line: number; // 1-based
@@ -12,7 +14,7 @@ export interface Loc {
 export const locRef = (l: Loc) => `${l.file}#L${l.line}-L${l.endLine}`;
 
 export type Fact =
-  | { kind: "endpoint"; method: string; path: string; handler?: string; framework: string; loc: Loc }
+  | { kind: "endpoint"; method: string; path: string; handler?: string; framework: string; loc: Loc; contract?: ApiContract }
   | { kind: "ui-route"; path: string; component?: string; framework: string; loc: Loc }
   | { kind: "component"; name: string; renders: string[]; isPage: boolean; loc: Loc }
   | { kind: "api-call"; method: string; path: string; inComponent?: string; loc: Loc }

@@ -5,21 +5,31 @@ import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import pc from "picocolors";
 import { KbIndex, KbStore, SPEC_VERSION, checkKb, checkSpecCompat, readManifest, writeManifest, type Manifest, type ReconcileReport } from "@kbx/spec";
-import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery } from "@kbx/discovery";
+import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, writeUseCases, writeOverview, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery } from "@kbx/discovery";
 import { generateDocs, listTemplates } from "@kbx/docs";
-import { LLM_TASKS, LlmRouter, ollamaModels, pickLocalModel } from "@kbx/llm";
+import { LLM_TASKS, ollamaModels, pickLocalModel } from "@kbx/llm";
+import { llmRouter } from "./llm.js";
 import { verifyKb } from "@kbx/verify";
 import { CONFIG_FILE, ConfigSchema, loadConfig, writeConfig, type ResolvedConfig } from "./config.js";
 import { registerFlowCommands } from "./flow-cmds.js";
 import { registerAgentCommands } from "./agent-cmds.js";
 import { registerExportCommands } from "./export-cmds.js";
+import { registerKiroCommands } from "./kiro-cmds.js";
 import { printReviewHint, registerReviewCommands } from "./review-cmds.js";
 import { reviewHint } from "./review.js";
 import { suggestNext } from "./next.js";
 
 const program = new Command();
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
-program.name("kbx").description("Knowledge base for your application: discover → document → plan → build").version(version);
+program
+  .name("kbx")
+  .description("Knowledge base for your application: discover → document → plan → build")
+  .version(version)
+  .option("--llm <profile>", "LLM profile for this run (llm.profiles in kbx.config.json), e.g. local or kiro; same as KBX_LLM")
+  .hook("preAction", () => {
+    const profile = program.opts<{ llm?: string }>().llm;
+    if (profile) process.env.KBX_LLM = profile;
+  });
 
 // ---------------------------------------------------------------- init
 program
@@ -90,7 +100,7 @@ async function runPlugins(cfg: ResolvedConfig, store: KbStore, specs: string[]) 
     kb: store,
     workDir: cfg.workAbs,
     options: cfg.discovery.options,
-    llm: new LlmRouter(cfg.llm),
+    llm: llmRouter(cfg),
     log: (m) => (clearLine(), console.log(pc.dim(`    ${m}`))),
     progress: tty((m) => m),
     // one plugin failing (e.g. no browser for the crawl) must not lose what the others found
@@ -133,7 +143,7 @@ program
       probe: baseUrl ? { baseUrl } : undefined,
       critique: o.critique || o.strictCritique,
       critiqueGate: o.strictCritique ? "partly" : "unsupported",
-      llm: new LlmRouter(cfg.llm),
+      llm: llmRouter(cfg),
       dryRun: o.dryRun,
       progress: tty((m) => m),
     });
@@ -440,8 +450,19 @@ program
       console.log(`  runtime crawler: ${(crawls ? pc.red : pc.dim)("no browser could be started")} ${pc.dim("— install Edge or Chrome, or run: npx playwright install chromium")}`);
       for (const e of br.errors) console.log(pc.dim(`    ${e.slice(0, 160)}`));
     }
-    console.log(`  localOnly: ${cfg.llm.localOnly ? pc.green("true (code never leaves this machine)") : pc.yellow("false (cloud providers allowed)")}`);
-    const router = new LlmRouter(cfg.llm);
+    const profiles = Object.keys(cfg.llm.profiles ?? {});
+    if (profiles.length) console.log(`  llm profile: ${pc.bold(cfg.llm.activeProfile ?? "(none: base routes)")} ${pc.dim(`of ${profiles.join(", ")} — switch with --llm <name> or KBX_LLM`)}`);
+    const approved = cfg.llm.cloud ?? [];
+    console.log(
+      `  localOnly: ${
+        cfg.llm.localOnly
+          ? approved.length
+            ? pc.yellow(`true, except approved cloud service(s): ${approved.join(", ")}`)
+            : pc.green("true (code never leaves this machine)")
+          : pc.yellow("false (cloud providers allowed)")
+      }`,
+    );
+    const router = llmRouter(cfg);
     const down = new Set<string>();
     for (const task of LLM_TASKS) {
       try {
@@ -460,6 +481,10 @@ program
     for (const name of down) {
       const p = cfg.llm.providers[name];
       const local = p?.kind === "openai-compatible" ? p : undefined;
+      if (p?.kind === "kiro" || p?.kind === "command") {
+        console.log(pc.dim(`  → "${name}": ${p.command} did not answer --version. Install it and make sure it is on PATH${p.kind === "kiro" ? "; then kiro-cli login, and kbx kiro init for the kbx agents" : ""}.`));
+        continue;
+      }
       console.log(pc.dim(`  → "${name}"${local ? ` (${local.baseUrl}, model ${local.model})` : ""} is not running: scanning, checks, the interview and the studio work without it; summaries, intake, feature proposals, story narratives and the agent wait for it.`));
       if (local && /:11434\b/.test(local.baseUrl)) console.log(pc.dim(`    Ollama: ollama serve, then ollama pull ${local.model}`));
     }
@@ -485,13 +510,14 @@ registerFlowCommands(program);
 registerAgentCommands(program);
 registerExportCommands(program);
 registerReviewCommands(program);
+registerKiroCommands(program);
 
 // ---------------------------------------------------------------- helpers
 
 async function enrich(cfg: ResolvedConfig, store: KbStore, force: boolean) {
   let llm;
   try {
-    llm = new LlmRouter(cfg.llm).for("summarize");
+    llm = llmRouter(cfg).for("summarize");
   } catch (e) {
     return fail((e as Error).message);
   }
@@ -501,6 +527,22 @@ async function enrich(cfg: ResolvedConfig, store: KbStore, force: boolean) {
   clearLine();
   ok(`summaries: ${er.enriched.length} written, ${er.failed.length} failed (${llm.name}${llm.isLocal ? ", local" : ", cloud"})`);
   for (const f of er.failed.slice(0, 5)) console.log(pc.red(`  ✗ ${f.id}: ${f.error}`));
+
+  // for the documents: a use case per feature and an overview of the system, from what the KB now holds
+  let gen;
+  try {
+    gen = llmRouter(cfg).for("generate");
+  } catch (e) {
+    return warn(`use cases skipped: ${(e as Error).message}`);
+  }
+  if (!gen) return warn("llm.routes.generate is not set; skipping use cases and the system overview.");
+  const uc = await writeUseCases({ store, llm: gen, force, onProgress: tty((id, i, n) => `use case ${i}/${n} ${id}`) });
+  clearLine();
+  const ov = await writeOverview({ store, llm: gen, force });
+  ok(`use cases: ${uc.written.length} written, ${uc.current.length} current, ${uc.failed.length} failed · system overview: ${ov.written.length ? "written" : ov.current.length ? "current" : ov.failed.length ? "failed" : "skipped"} (${gen.name})`);
+  for (const f of [...uc.failed, ...ov.failed].slice(0, 5)) console.log(pc.red(`  ✗ ${f.id}: ${f.error}`));
+  const noLinks = uc.kept.filter((k) => k.why.startsWith("no screens")).length;
+  if (noLinks) console.log(pc.dim(`  ${noLinks} feature(s) have no linked screens or APIs yet, so no use case`));
 }
 
 async function docs(store: KbStore, manifest: Manifest, only?: string[]) {

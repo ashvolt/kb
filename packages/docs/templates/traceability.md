@@ -1,6 +1,12 @@
 # Traceability Matrix: {{product.title}}
 
-> **Audience:** everyone, including auditors. ⚠️ marks a gap: a requirement nothing satisfies, or something with no test.
+```kbx
+control: Traceability Matrix
+```
+
+## Introduction
+
+**Purpose.** This document links each requirement and feature to the screens, APIs, data and tests that deliver and prove it, so gaps are visible. It is written for everyone, including auditors. ⚠️ marks a gap: a requirement nothing satisfies, or something with no test.
 
 ## 1. Requirements → implementation → tests
 

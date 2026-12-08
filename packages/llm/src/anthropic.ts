@@ -10,6 +10,7 @@ type Effort = "low" | "medium" | "high" | "xhigh" | "max";
  */
 export class AnthropicProvider implements LlmProvider {
   readonly isLocal = false;
+  readonly service = "anthropic";
   private client: Anthropic | undefined;
 
   constructor(

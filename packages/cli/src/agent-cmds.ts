@@ -2,7 +2,7 @@ import path from "node:path";
 import type { Command } from "commander";
 import pc from "picocolors";
 import { loadPlugin, runDiscovery } from "@kbx/discovery";
-import { LlmRouter } from "@kbx/llm";
+import { llmRouter } from "./llm.js";
 import type { KbStore } from "@kbx/spec";
 import { verifyKb } from "@kbx/verify";
 import { BUILDER_PRESETS, BuiltinBuilder, CommandBuilder, runAgent, type Builder, type CheckResult } from "@kbx/agent";
@@ -15,7 +15,7 @@ const note = (m: string) => console.log(`  ${pc.dim(m)}`);
 
 function makeBuilder(cfg: ResolvedConfig, name: string, kbRel: string): Builder {
   if (name === "builtin") {
-    const llm = new LlmRouter(cfg.llm).for("code");
+    const llm = llmRouter(cfg).for("code");
     if (!llm) throw new Error('llm.routes.code is not set: the built-in builder needs a model (or use --builder claude-code / aider)');
     return new BuiltinBuilder({ llm, kbRel, commands: cfg.agent.commands ?? cfg.agent.checks, maxTurns: cfg.agent.maxTurns });
   }
@@ -86,7 +86,8 @@ export function registerAgentCommands(program: Command) {
         maxAttempts: o.attempts ?? cfg.agent.maxAttempts,
         submit: o.submit,
         localOnly: cfg.llm.localOnly,
-        allowCloud: o.allowCloud,
+        // the built-in builder's model already passed the router's privacy check (localOnly or an approved profile service)
+        allowCloud: o.allowCloud || builder instanceof BuiltinBuilder,
         log: (m) => note(m),
       });
       for (const a of r.attempts) {
@@ -114,7 +115,7 @@ export function registerAgentCommands(program: Command) {
       const { cfg } = await context();
       let code: string;
       try {
-        const p = new LlmRouter(cfg.llm).for("code");
+        const p = llmRouter(cfg).for("code");
         code = p ? `${p.name} ${p.isLocal ? pc.dim("(local)") : pc.yellow("(cloud)")}` : pc.dim("llm.routes.code not set");
       } catch (e) {
         code = pc.red((e as Error).message);

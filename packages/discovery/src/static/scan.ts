@@ -7,6 +7,7 @@ import { extractJs } from "./extractors/javascript.js";
 import { extractPython } from "./extractors/python.js";
 import { extractJava } from "./extractors/java.js";
 import { extractPrisma } from "./extractors/prisma.js";
+import { apiContract } from "./contract.js";
 import { emptyExtract, type FileCtx, type FileExtract } from "./extractors/types.js";
 
 export interface ScanOptions {
@@ -29,6 +30,7 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
   const warnings: string[] = [];
   const byLanguage: Record<string, number> = {};
   let parsed = 0;
+  const sources = new Map<string, string>();
 
   for (const file of files) {
     opts.onFile?.(file);
@@ -37,6 +39,7 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
       warnings.push(`${file}: skipped (unreadable or > ${MAX_FILE_BYTES} bytes)`);
       continue;
     }
+    sources.set(file, source);
     if (file.endsWith(".prisma")) {
       const ex = emptyExtract();
       ex.facts.push(...extractPrisma(file, source));
@@ -69,6 +72,12 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
     warnings.push(...ex.warnings);
   }
   facts.push(...resolveMountedEndpoints(perFile, fileSet));
+  // what each handler's code shows about its interface: parameters, body fields, status codes, access checks
+  for (const f of facts) {
+    if (f.kind !== "endpoint") continue;
+    const src = sources.get(f.loc.file);
+    if (src !== undefined) f.contract = apiContract(f, src);
+  }
 
   return {
     version: 1,

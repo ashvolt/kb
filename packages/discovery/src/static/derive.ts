@@ -1,6 +1,7 @@
 import path from "node:path";
 import { makeId, slugify, type EdgeType, type NodeType } from "@kbx/spec";
 import { locRef, normalizeRoutePath, type Fact, type ScanResult } from "./facts.js";
+import type { ApiContract } from "./contract.js";
 
 /** A node as the generator sees it, before merging with what is already on disk. */
 export interface Draft {
@@ -55,7 +56,10 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
   for (const e of of("endpoint")) {
     const norm = normalizeRoutePath(e.path);
     const id = makeId("Endpoint", `${e.method}-${norm.replace(/:param/g, "by-id")}`);
-    const d = put({ id, type: "Endpoint", title: `${e.method} ${norm}`, attrs: { method: e.method, path: norm, rawPath: e.path, framework: e.framework, handler: e.handler } }, locRef(e.loc));
+    const d = put(
+      { id, type: "Endpoint", title: `${e.method} ${norm}`, attrs: { method: e.method, path: norm, rawPath: e.path, framework: e.framework, handler: e.handler, ...contractAttrs(e.contract) } },
+      locRef(e.loc),
+    );
     d.tags = uniq([...d.tags, "api", e.framework]);
     endpointIndex.push({ method: e.method, norm, id });
     const res = resourceOf(norm);
@@ -167,6 +171,22 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
     for (const rel of Object.keys(d.edges) as EdgeType[]) d.edges[rel]!.sort();
   }
   return drafts;
+}
+
+/** Interface facts read from the handler, kept only where the code shows something (no empty keys in the KB). */
+function contractAttrs(c: ApiContract | undefined): Record<string, unknown> {
+  if (!c) return {};
+  const request: Record<string, unknown> = {};
+  if (c.path.length) request.path = c.path;
+  if (c.query.length) request.query = c.query;
+  if (c.body.length) request.body = c.body;
+  if (c.bodyType) request.bodyType = c.bodyType;
+  if (c.bodyPassThrough) request.bodyPassThrough = true;
+  return {
+    ...(Object.keys(request).length ? { request } : {}),
+    ...(c.responses.length ? { responses: c.responses } : {}),
+    ...(c.auth.length ? { auth: c.auth } : {}),
+  };
 }
 
 function matchEndpoint(index: { method: string; norm: string; id: string }[], method: string, norm: string) {

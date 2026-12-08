@@ -1,6 +1,12 @@
 # Work Breakdown: {{product.title}}
 
-> **Audience:** managers, delivery heads, scrum masters.
+```kbx
+control: Work Breakdown Structure (WBS)
+```
+
+## Introduction
+
+**Purpose.** This document breaks {{product.title}} down into its functional areas and the work planned on them: epics, stories, tasks, releases and sprints. It is written for managers, delivery heads and scrum masters.
 
 ## 1. Product structure
 
