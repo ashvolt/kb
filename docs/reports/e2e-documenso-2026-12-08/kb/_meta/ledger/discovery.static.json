@@ -1,0 +1,2290 @@
+{
+  "producer": "discovery.static",
+  "nodes": {
+    "API-any-api-auth-by-id": {
+      "fingerprint": "8e0bd9712047a08a",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-auth"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/auth/[...nextauth].ts#L1-L92"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-any-api-stripe-checkout-session": {
+      "fingerprint": "03b1134364bf00a7",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-stripe"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/stripe/checkout-session.ts#L1-L1"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-any-api-stripe-portal-session": {
+      "fingerprint": "d2f96044fe7c3d58",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-stripe"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/stripe/portal-session.ts#L1-L1"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-any-api-stripe-subscription": {
+      "fingerprint": "52027204cfeab38f",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-stripe"
+        ],
+        "writes": [
+          "ENT-subscription"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/stripe/subscription.ts#L1-L1"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-any-api-stripe-webhook": {
+      "fingerprint": "29cc8d9a460b0f27",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-stripe"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/stripe/webhook.ts#L1-L6"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-delete-api-documents-by-id": {
+      "fingerprint": "bd44ffefa0ad9cf0",
+      "attrs": [
+        "auth",
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "writes": [
+          "ENT-document"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/documents/[id].ts#L1-L96"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-delete-api-documents-by-id-fields-by-id": {
+      "fingerprint": "f8b77d2919fd08eb",
+      "attrs": [
+        "auth",
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "writes": [
+          "ENT-document",
+          "ENT-field"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/documents/[id]/fields/[fid].ts#L1-L33"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-delete-api-documents-by-id-recipients-by-id": {
+      "fingerprint": "590abebe7d98efdd",
+      "attrs": [
+        "auth",
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "writes": [
+          "ENT-document",
+          "ENT-recipient"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/documents/[id]/recipients/[rid].ts#L1-L30"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-get-api-documents": {
+      "fingerprint": "cc4c5b5edb8ca993",
+      "attrs": [
+        "auth",
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "reads": [
+          "ENT-document"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/documents/index.ts#L1-L71"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-get-api-documents-by-id": {
+      "fingerprint": "962e7883901375b4",
+      "attrs": [
+        "auth",
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "reads": [
+          "ENT-document"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/documents/[id].ts#L1-L96"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-get-api-documents-by-id-fields": {
+      "fingerprint": "2456f6ccd5a8e3f4",
+      "attrs": [
+        "auth",
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "reads": [
+          "ENT-document",
+          "ENT-field"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/documents/[id]/fields/index.ts#L1-L102"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-get-api-health": {
+      "fingerprint": "405e3d47c753d046",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-health"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/health.ts#L1-L16"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-get-api-test-sign-by-id": {
+      "fingerprint": "5611b7660da6ee90",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-test-sign"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/test-sign/[id].ts#L1-L24"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-get-api-users-me": {
+      "fingerprint": "e699443db89cab00",
+      "attrs": [
+        "auth",
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-users"
+        ],
+        "reads": [
+          "ENT-user"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/users/me.ts#L1-L24"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-patch-api-users": {
+      "fingerprint": "0a79ecc2e3e546dc",
+      "attrs": [
+        "auth",
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-users"
+        ],
+        "writes": [
+          "ENT-user"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/users/index.ts#L1-L54"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-post-api-auth-forgot-password": {
+      "fingerprint": "7687d677e2505e17",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-auth"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/auth/forgot-password.ts#L1-L64"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-post-api-auth-reset-password": {
+      "fingerprint": "fcdc65d7d8d26505",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-auth"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/auth/reset-password.ts#L1-L70"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-post-api-auth-signup": {
+      "fingerprint": "3ee5dfadeac9110e",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-auth"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/auth/signup.ts#L1-L57"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-post-api-documents": {
+      "fingerprint": "efe8aa87637826ab",
+      "attrs": [
+        "auth",
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "writes": [
+          "ENT-document"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/documents/index.ts#L1-L71"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-post-api-documents-by-id-fields": {
+      "fingerprint": "9fcc2ff735b960e4",
+      "attrs": [
+        "auth",
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "writes": [
+          "ENT-document",
+          "ENT-field"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/documents/[id]/fields/index.ts#L1-L102"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-post-api-documents-by-id-recipients": {
+      "fingerprint": "6f87a628776ff29f",
+      "attrs": [
+        "auth",
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "writes": [
+          "ENT-document",
+          "ENT-recipient"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/documents/[id]/recipients/index.ts#L1-L49"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-post-api-documents-by-id-send": {
+      "fingerprint": "245d09b0ede77ce0",
+      "attrs": [
+        "auth",
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "writes": [
+          "ENT-document"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/documents/[id]/send.ts#L1-L73"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-post-api-documents-by-id-sign": {
+      "fingerprint": "a62f680bffad7198",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "writes": [
+          "ENT-document"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/documents/[id]/sign.ts#L1-L192"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-post-api-users": {
+      "fingerprint": "40b928f9826bf550",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-users"
+        ],
+        "writes": [
+          "ENT-user"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/api/users/index.ts#L1-L54"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-app": {
+      "fingerprint": "3f7dc5d7a25b63c6",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-subscription-provider"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/_app.tsx#L37-L52"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-billing-plans": {
+      "fingerprint": "57a58eb191e1ee3e",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-button"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/components/billing-plans.tsx#L7-L70"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-billing-warning": {
+      "fingerprint": "faaaa48346488bff",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "apps/web/components/billing-warning.tsx#L6-L51"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-breadcrumb": {
+      "fingerprint": "dcd25af8adcf5d3e",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "packages/ui/components/breadcrumb/breadcrumb.tsx#L5-L48"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-button": {
+      "fingerprint": "83ef99b65cc8d4e9",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "packages/ui/components/button/Button.tsx#L5-L50"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-custom404": {
+      "fingerprint": "e22fd948fdf58424",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-button",
+          "CMP-logo"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/404.jsx#L6-L36"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-custom500": {
+      "fingerprint": "3d2ff50a1a0f4d58",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-button",
+          "CMP-logo"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/500.jsx#L7-L33"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-dashboard-page": {
+      "fingerprint": "41bd368bb8f7f8ba",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "apps/web/pages/dashboard.tsx#L29-L128"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-dialog": {
+      "fingerprint": "b374129fd5ec80ed",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-button"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "packages/ui/components/dialog/Dialog.tsx#L26-L106"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-document": {
+      "fingerprint": "6f02d36697252734",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "apps/web/pages/_document.tsx#L3-L19"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-documents-detail-page": {
+      "fingerprint": "af02757fff4cb7fe",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-breadcrumb",
+          "CMP-button",
+          "CMP-pdfeditor"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/documents/[id]/index.tsx#L16-L84"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-documents-page": {
+      "fingerprint": "0bee8b8542eb93da",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-button",
+          "CMP-icon-button",
+          "CMP-select-box"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/documents.tsx#L25-L408"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-editable-field": {
+      "fingerprint": "f4d06641f0798ddc",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-icon-button"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/components/editor/editable-field.tsx#L24-L86"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-field-type-selector": {
+      "fingerprint": "97ed3abada8a6712",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "apps/web/components/editor/field-type-selector.tsx#L8-L68"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-forgot-password": {
+      "fingerprint": "e563f853f70ee742",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "calls": [
+          "API-post-api-auth-forgot-password"
+        ],
+        "renders": [
+          "CMP-button",
+          "CMP-logo"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/components/forgot-password.tsx#L13-L115",
+          "apps/web/components/forgot-password.tsx#L19-L25"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-forgot-password-page": {
+      "fingerprint": "9e11629752c3eed8",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-forgot-password"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/forgot-password.tsx#L6-L15"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-icon-button": {
+      "fingerprint": "693dbb54d5fe89d3",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "packages/ui/components/button/IconButton.tsx#L5-L48"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-layout": {
+      "fingerprint": "915fbdf8493a0c1c",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-billing-warning"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/components/layout.tsx#L35-L53"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-login": {
+      "fingerprint": "3de75229509a5ad6",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-button",
+          "CMP-logo"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/components/login.tsx#L19-L169"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-login-page": {
+      "fingerprint": "84c724be4d362eeb",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-login"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/login.tsx#L5-L14"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-logo": {
+      "fingerprint": "686dad0845d070d5",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "apps/web/components/logo.tsx#L4-L80"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-pdfeditor": {
+      "fingerprint": "1f660953cbb7ec92",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-field-type-selector",
+          "CMP-pdfviewer",
+          "CMP-recipient-selector"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/components/editor/pdf-editor.tsx#L18-L120"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-pdfsigner": {
+      "fingerprint": "474a9a9a90388695",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-button",
+          "CMP-logo",
+          "CMP-pdfviewer",
+          "CMP-signature-dialog"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/components/editor/pdf-signer.tsx#L17-L186"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-pdfviewer": {
+      "fingerprint": "4e60f94ddf2395bf",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-document",
+          "CMP-editable-field",
+          "CMP-signable-field"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/components/editor/pdf-viewer.jsx#L8-L168"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-recipient-selector": {
+      "fingerprint": "00c676f187f0b82d",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "apps/web/components/editor/recipient-selector.tsx#L8-L93"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-recipients-page": {
+      "fingerprint": "675c2dee54b8c9a2",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-breadcrumb",
+          "CMP-button",
+          "CMP-dialog",
+          "CMP-icon-button",
+          "CMP-tooltip"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/documents/[id]/recipients.tsx#L32-L350"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-reset-page": {
+      "fingerprint": "45b71913e060e6a2",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-logo"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/auth/reset/index.tsx#L4-L20"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-reset-password": {
+      "fingerprint": "a14254619d0d2a1e",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "calls": [
+          "API-post-api-auth-reset-password"
+        ],
+        "renders": [
+          "CMP-button",
+          "CMP-logo"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/components/reset-password.tsx#L24-L143",
+          "apps/web/components/reset-password.tsx#L40-L46"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-reset-password-page": {
+      "fingerprint": "2c20a2fd906b2e95",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-reset-password"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/auth/reset/[token].tsx#L5-L14"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-select-box": {
+      "fingerprint": "522bba87cca3e1cb",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "packages/ui/components/selectBox/SelectBox.tsx#L6-L75"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-settings-page": {
+      "fingerprint": "5164d123312f78ba",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "apps/web/pages/settings/index.tsx#L6-L8"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-setttings": {
+      "fingerprint": "3fb580c84af083eb",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-billing-plans",
+          "CMP-button"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/components/settings.tsx#L42-L297"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-sign-page": {
+      "fingerprint": "3352589827a0111f",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-pdfsigner"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/documents/[id]/sign.tsx#L10-L48"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-signable-field": {
+      "fingerprint": "cdcb232b64c08d74",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-icon-button"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/components/editor/signable-field.tsx#L23-L90"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-signature-dialog": {
+      "fingerprint": "bebb09be4fec58a3",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-button",
+          "CMP-dialog",
+          "CMP-icon-button"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/components/editor/signature-dialog.tsx#L15-L207"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-signed": {
+      "fingerprint": "9fed296955456ab7",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-button"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/documents/[id]/signed.tsx#L10-L64"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-signup": {
+      "fingerprint": "8715b984fcdd5022",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-button"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/components/signup.tsx#L16-L200"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-signup-page": {
+      "fingerprint": "02fe0abeb88e6ec2",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-signup"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/signup.tsx#L6-L15"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-subscription-provider": {
+      "fingerprint": "ccc89f74ae45d2f7",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "packages/lib/stripe/providers/subscription-provider.tsx#L34-L89"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-tooltip": {
+      "fingerprint": "52762c5ad28d4784",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "packages/ui/components/tooltip/Tooltip.tsx#L4-L34"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-top-navigation": {
+      "fingerprint": "a1784f089438d9ac",
+      "attrs": [
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-logo"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/components/navigation.tsx#L85-L269"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ENT-account": {
+      "fingerprint": "32655225105232d9",
+      "attrs": [
+        "fields",
+        "framework"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-accounts"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "packages/prisma/schema.prisma#L53-L70"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ENT-document": {
+      "fingerprint": "10752b13b2f88394",
+      "attrs": [
+        "fields",
+        "framework"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "packages/prisma/schema.prisma#L86-L96"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ENT-field": {
+      "fingerprint": "38ee663abe091fe9",
+      "attrs": [
+        "fields",
+        "framework"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "packages/prisma/schema.prisma#L136-L149"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ENT-password-reset-token": {
+      "fingerprint": "c6bf56e5320a559e",
+      "attrs": [
+        "fields",
+        "framework"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-password-reset-tokens"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "packages/prisma/schema.prisma#L163-L170"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ENT-recipient": {
+      "fingerprint": "ceba75298d8c1da3",
+      "attrs": [
+        "fields",
+        "framework"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "packages/prisma/schema.prisma#L113-L127"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ENT-session": {
+      "fingerprint": "2090f73d563a6669",
+      "attrs": [
+        "fields",
+        "framework"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-sessions"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "packages/prisma/schema.prisma#L72-L78"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ENT-signature": {
+      "fingerprint": "1a8e50e3ab850a3a",
+      "attrs": [
+        "fields",
+        "framework"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-signatures"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "packages/prisma/schema.prisma#L151-L161"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ENT-subscription": {
+      "fingerprint": "b3ed6ce0664f7520",
+      "attrs": [
+        "fields",
+        "framework"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-stripe"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "packages/prisma/schema.prisma#L36-L51"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ENT-user": {
+      "fingerprint": "1d3e503978e74ec9",
+      "attrs": [
+        "fields",
+        "framework"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-users"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "packages/prisma/schema.prisma#L15-L28"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-accounts": {
+      "fingerprint": "ff1ec7d6796907c6",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-auth": {
+      "fingerprint": "05ef6ab06601d124",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-dashboard": {
+      "fingerprint": "429b19d6bb546d5e",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-documents": {
+      "fingerprint": "b40138ff2136c75f",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-errors": {
+      "fingerprint": "9bba87e1a2eba2ab",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-health": {
+      "fingerprint": "b778803464eedc07",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-login": {
+      "fingerprint": "76fc8df089541260",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-password-reset-tokens": {
+      "fingerprint": "ad0eee2536b703d1",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-sessions": {
+      "fingerprint": "cbd2d7228bc78799",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-settings": {
+      "fingerprint": "07ced3370481296d",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-signatures": {
+      "fingerprint": "46944c800a865677",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-signup": {
+      "fingerprint": "b74e4cf16af1b5a1",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-stripe": {
+      "fingerprint": "8d03008edac9c61c",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-test-sign": {
+      "fingerprint": "e8a12e6c481c8e57",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-users": {
+      "fingerprint": "313c387dbd529615",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-documenso-monorepo"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-404": {
+      "fingerprint": "326eaf79bfcf07f1",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-errors"
+        ],
+        "renders": [
+          "CMP-custom404"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/404.jsx#L1-L37"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-500": {
+      "fingerprint": "b88d91d710ffc465",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-errors"
+        ],
+        "renders": [
+          "CMP-custom500"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/500.jsx#L1-L34"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-auth-reset": {
+      "fingerprint": "57bc542b26ee87fb",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-auth"
+        ],
+        "renders": [
+          "CMP-reset-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/auth/reset/index.tsx#L1-L21"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-auth-reset-detail": {
+      "fingerprint": "67f4cd2c759fa303",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-auth"
+        ],
+        "renders": [
+          "CMP-reset-password-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/auth/reset/[token].tsx#L1-L31"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-dashboard": {
+      "fingerprint": "575f3818d93e6abb",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-dashboard"
+        ],
+        "renders": [
+          "CMP-dashboard-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/dashboard.tsx#L1-L178"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-documents": {
+      "fingerprint": "e04e8b29e3bfe850",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "renders": [
+          "CMP-documents-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/documents.tsx#L1-L438"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-documents-detail": {
+      "fingerprint": "93f4576201b3ecb5",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "renders": [
+          "CMP-documents-detail-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/documents/[id]/index.tsx#L1-L131"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-documents-detail-recipients": {
+      "fingerprint": "df4f3dbf517a9024",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "renders": [
+          "CMP-recipients-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/documents/[id]/recipients.tsx#L1-L377"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-documents-detail-sign": {
+      "fingerprint": "beffc81ac3983432",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "renders": [
+          "CMP-sign-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/documents/[id]/sign.tsx#L1-L121"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-documents-detail-signed": {
+      "fingerprint": "ab43c249e8ab520d",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-documents"
+        ],
+        "renders": [
+          "CMP-signed"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/documents/[id]/signed.tsx#L1-L97"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-forgot-password": {
+      "fingerprint": "f9536d891344d2a5",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-auth"
+        ],
+        "renders": [
+          "CMP-forgot-password-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/forgot-password.tsx#L1-L33"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-home": {
+      "fingerprint": "267dec410aa0b8cf",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "apps/web/pages/index.tsx#L1-L19"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-login": {
+      "fingerprint": "b4a20c5bbdc77af9",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-login"
+        ],
+        "renders": [
+          "CMP-login-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/login.tsx#L1-L35"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-settings": {
+      "fingerprint": "b931321c33428072",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-settings"
+        ],
+        "renders": [
+          "CMP-settings-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/settings/index.tsx#L1-L15"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-settings-account": {
+      "fingerprint": "07ccd59d3b13a62c",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-settings"
+        ],
+        "renders": [
+          "CMP-settings-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/settings/account.tsx#L1-L4"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-settings-billing": {
+      "fingerprint": "8e455689d6c29ad1",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-settings"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/settings/billing.tsx#L1-L1"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-settings-password": {
+      "fingerprint": "36c106d4cba1afef",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-settings"
+        ],
+        "renders": [
+          "CMP-settings-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/settings/password.tsx#L1-L4"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-settings-profile": {
+      "fingerprint": "efa87491f2579bb1",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-settings"
+        ],
+        "renders": [
+          "CMP-settings-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/settings/profile.tsx#L1-L4"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-signup": {
+      "fingerprint": "505960644368b2de",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-signup"
+        ],
+        "renders": [
+          "CMP-signup-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "apps/web/pages/signup.tsx#L1-L43"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PRD-documenso-monorepo": {
+      "fingerprint": "20352c58c19aed47",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    }
+  }
+}

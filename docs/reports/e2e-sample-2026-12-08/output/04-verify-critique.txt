@@ -1,0 +1,6 @@
+⚠ no runtime crawl yet (kbx discover --plugin runtime): pages and endpoints are only checked against code
+✓ checked 51 pages, 56 checks: 43 passed · 0 warnings · 0 failed · 13 notes
+25 page(s) updated · report: .kbx\verify\report.json
+✓ documents: 0 written, 8 unchanged (kb\_docs)
+
+real	11m35.475s

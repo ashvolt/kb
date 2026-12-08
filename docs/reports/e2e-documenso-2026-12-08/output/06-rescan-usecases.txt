@@ -1,0 +1,17 @@
+✓ discovery.static brownfield files=143/143 ms=13700 endpoints=24 uiRoutes=19 components=41 apiCalls=13 entities=9
+    created 0 · updated 0 · unchanged 109 · stale 0
+✓ summaries: 1 written, 4 failed (local, local)
+  ✗ MOD-500: answer not used: guesses ("appears to be") instead of stating what the code shows
+  ✗ MOD-dashboard: answer not used: guesses ("appears to be") instead of stating what the code shows
+  ✗ MOD-password-reset-tokens: answer not used: guesses ("appears to be") instead of stating what the code shows
+  ✗ MOD-sessions: answer not used: guesses ("appears to be") instead of stating what the code shows
+✓ use cases: 21 written, 0 current, 11 failed · system overview: written (local)
+  ✗ FEAT-add-a-recipient-to-a-document: answer not used: names "Add Recipient", which is not in the facts (invented screen element?)
+  ✗ FEAT-change-user-s-name: answer not used: names "Edit Profile", which is not in the facts (invented screen element?)
+  ✗ FEAT-delete-a-document: answer not used: names "Yes", which is not in the facts (invented screen element?)
+  ✗ FEAT-edit-document-recipients: answer not used: names "Edit Recipients", which is not in the facts (invented screen element?)
+  ✗ FEAT-manage-document-recipients: answer not used: names "Add Recipient", which is not in the facts (invented screen element?)
+✓ documents: 8 written, 0 unchanged (kb\_docs)
+Review queue: 32 proposed · 1 needs review → kbx review (or kbx studio)
+
+real	24m59.607s

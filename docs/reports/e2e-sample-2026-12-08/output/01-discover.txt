@@ -1,0 +1,6 @@
+created kb\kb.yaml (product "sample-app"; rename it there)
+✓ discovery.static brownfield files=15/15 ms=12416 endpoints=12 uiRoutes=3 components=6 apiCalls=6 entities=4
+    created 32 · updated 0 · unchanged 0 · stale 0
+✓ documents: 8 written, 0 unchanged (kb\_docs)
+
+real	0m16.033s

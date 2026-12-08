@@ -1,0 +1,12 @@
+# KB manifest — KB Format Specification 0.1.0
+spec: 0.1.0
+product: Documenso
+view: as-is
+docs:
+  - brd
+  - functional-spec
+  - hld
+  - lld
+  - wbs
+  - traceability
+  - test-strategy

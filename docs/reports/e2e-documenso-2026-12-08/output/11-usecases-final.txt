@@ -1,0 +1,15 @@
+✓ discovery.static brownfield files=143/143 ms=14560 endpoints=24 uiRoutes=19 components=41 apiCalls=13 entities=9
+    created 0 · updated 0 · unchanged 109 · stale 0
+✓ summaries: 0 written, 4 failed (local, local)
+  ✗ MOD-500: answer not used: guesses ("appears to be") instead of stating what the code shows
+  ✗ MOD-dashboard: answer not used: guesses ("appears to be") instead of stating what the code shows
+  ✗ MOD-password-reset-tokens: answer not used: guesses ("appears to be") instead of stating what the code shows
+  ✗ MOD-sessions: [local] request failed: The operation was aborted due to timeout
+✓ use cases: 2 written, 27 current, 3 failed · system overview: current (local)
+  ✗ FEAT-change-user-s-name: answer not used: the steps do not mention any screen or API linked to the feature
+  ✗ FEAT-manage-document-recipients: answer not used: names "Delete", which is not in the facts (invented screen element?)
+  ✗ FEAT-redirect-to-home: answer not used: the steps do not mention any screen or API linked to the feature
+✓ documents: 2 written, 6 unchanged (kb\_docs)
+Review queue: 32 proposed · 1 needs review → kbx review (or kbx studio)
+
+real	299m50.109s

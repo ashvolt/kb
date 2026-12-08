@@ -1,0 +1,9 @@
+✓ discovery.features brownfield calls=8 candidates=12 proposed=8 links=20 rejected=0
+    created 8 · updated 25 · unchanged 0 · stale 0
+✓ summaries: 31 written, 0 failed (local, local)
+✓ use cases: 10 written, 0 current, 1 failed · system overview: written (local)
+  ✗ FEAT-create-an-invoice: answer not used: the steps do not mention any screen or API linked to the feature
+✓ documents: 8 written, 0 unchanged (kb\_docs)
+Review queue: 17 proposed → kbx review (or kbx studio)
+
+real	17m48.341s

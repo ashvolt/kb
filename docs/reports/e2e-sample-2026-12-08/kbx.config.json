@@ -1,0 +1,17 @@
+{
+  "repo": ".",
+  "kbDir": "kb",
+  "workDir": ".kbx",
+  "discovery": {
+    "plugins": ["static"],
+    "options": { "static": { "exclude": ["runtime-demo.mjs", "intake/**"] } }
+  },
+  "llm": {
+    "providers": {
+      "local": { "kind": "openai-compatible", "baseUrl": "http://localhost:11434/v1", "model": "qwen2.5:7b" },
+      "critic": { "kind": "openai-compatible", "baseUrl": "http://localhost:11434/v1", "model": "qwen2.5:14b" }
+    },
+    "routes": { "summarize": "local", "generate": "local", "critique": "critic", "code": "local" },
+    "localOnly": true
+  }
+}
