@@ -152,6 +152,7 @@ export function linkCallGraph(perFile: Map<string, FileExtract>, facts: Fact[], 
 
   function reach(file: string, scope: { qual?: string; cls?: string }, start: CallRef[], self?: Fn): Reach {
     const chain: string[] = [];
+    const chainLocs: Reach["chainLocs"] = [];
     const seen = new Set<string>();
     const calls: Reach["calls"] = [];
     const reactions: Reaction[] = [];
@@ -161,6 +162,7 @@ export function linkCallGraph(perFile: Map<string, FileExtract>, facts: Fact[], 
       if (seen.has(fn.key) || seen.size >= MAX_FNS) return;
       seen.add(fn.key);
       chain.push(fn.info.qual);
+      chainLocs.push(fn.info.loc);
       queue.push({ fn, depth });
     };
     const collectData = (f: string, cls: string | undefined, refs: CallRef[]) => {
@@ -196,6 +198,11 @@ export function linkCallGraph(perFile: Map<string, FileExtract>, facts: Fact[], 
       addCalls(apiCalls.get(fn.key) ?? []);
       for (const r of fn.info.reactions) if (!reactions.some((x) => x.kind === r.kind && x.text === r.text && x.branch === r.branch)) reactions.push(r);
       collectData(fn.file, fn.info.cls, fn.info.calls);
+      for (const q of fn.info.sql) {
+        const hit = data.find((x) => x.entity === q.table && x.op === q.op && x.call === q.via);
+        if (hit) hit.columns = [...new Set([...(hit.columns ?? []), ...q.columns])];
+        else data.push({ entity: q.table, op: q.op, call: q.via, ref: `${fn.file}#L${q.line}-L${q.line}`, ...(q.columns.length ? { columns: q.columns } : {}) });
+      }
       if (depth >= MAX_DEPTH) continue;
       for (const ref of fn.info.calls)
         for (const next of resolve(fn.file, { qual: fn.info.qual, cls: fn.info.cls }, ref)) {
@@ -204,7 +211,7 @@ export function linkCallGraph(perFile: Map<string, FileExtract>, facts: Fact[], 
           visit(next, depth + 1);
         }
     }
-    return { chain, calls: calls.map(({ helper: _h, ...c }) => c), reactions, data };
+    return { chain, ...(chainLocs.length ? { chainLocs } : {}), calls: calls.map(({ helper: _h, ...c }) => c), reactions, data };
   }
 
   /** `Order.find`, `OrderModel.create`, `prisma.order.update`, `db.Order.findAll`, `this.repo.save` (Repository<Order>). */

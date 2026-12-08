@@ -1,4 +1,5 @@
-import type { CallRef, Fact, FieldRule, Loc, Reaction } from "../facts.js";
+import type { CallRef, Fact, FieldRule, Loc, Reaction, ServerRule } from "../facts.js";
+import type { SqlOp } from "./sql.js";
 import type { Node } from "../ts-util.js";
 
 export interface FileCtx {
@@ -21,6 +22,10 @@ export interface RawEndpoint {
   loc: Loc;
   /** Calls the handler starts with, for the call graph. */
   start?: CallRef[];
+  /** Validation middleware on the route: express-validator chains, Joi/Zod/Yup schemas passed to a validator. */
+  validation?: ServerRule[];
+  /** Names of schema constants the route's middleware uses, resolved after all files are read. */
+  schemaRefs?: string[];
 }
 
 export interface Mount {
@@ -43,6 +48,8 @@ export interface FnInfo {
    * each caller's argument gives the real path.
    */
   http: { method: string; template: string; param: string; index: number }[];
+  /** SQL statements and query-builder chains in the function: the tables it reads and writes. */
+  sql: (SqlOp & { line: number; via: string })[];
 }
 
 export interface ClassInfo {
@@ -77,6 +84,18 @@ export interface FileExtract {
   fns: FnInfo[];
   classes: ClassInfo[];
   ngComponents: NgComponent[];
+  /** Validation schemas declared in the file (Joi, Zod, Yup), by constant name. */
+  schemas: Map<string, ServerRule[]>;
 }
 
-export const emptyExtract = (): FileExtract => ({ facts: [], rawEndpoints: [], mounts: [], imports: new Map(), warnings: [], fns: [], classes: [], ngComponents: [] });
+export const emptyExtract = (): FileExtract => ({
+  facts: [],
+  rawEndpoints: [],
+  mounts: [],
+  imports: new Map(),
+  warnings: [],
+  fns: [],
+  classes: [],
+  ngComponents: [],
+  schemas: new Map(),
+});

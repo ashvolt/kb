@@ -198,10 +198,10 @@ Grouped by the documentation set that uses them. "Granularity" says what one nod
 | Component | CMP | ux/components | one UI component definition | `isPage`, `framework`, `selector`, `inputs`, `outputs`, `template` |
 | Form | FORM | ux/forms | one form with its fields and validation | `fields` |
 | Interaction | ACT | ux/interactions | one user action on one element of a component: a click, a submit, a child component's output event | `component`, `element`, `event`, `handler`, `chain`, `validations`, `reactions` |
-| Endpoint | API | api | one method + path | `method`, `path`, `framework`, `handler`, `handlerChain`, `dataAccess` |
-| Entity | ENT | data/entities | one persisted data type | `fields`, `framework` |
+| Endpoint | API | api | one method + path | `method`, `path`, `framework`, `handler`, `validation`, `handlerChain`, `dataAccess` |
+| Entity | ENT | data/entities | one persisted data type (a model, a table, or both) | `fields`, `framework`, `table`, `store` |
 | Event | EVT | data/events | one message/event type | `channel` |
-| Integration | INT | integrations | one external system the app talks to | `protocol` |
+| Integration | INT | integrations | one external system the app talks to, including its database | `protocol`; for a database `kind: database`, `engine`, `client`, `env` |
 
 **Architecture** (architects, developers)
 
@@ -263,7 +263,15 @@ An Interaction is one link of the traceability thread: screen → element → ev
 
 Edges: `part_of` its Component (and the Module of the APIs it calls), `calls` the Endpoints it reaches, `navigates_to` the Pages it leads to.
 
-Endpoint `handlerChain` lists the functions the handler goes through (route → controller → service → repository). `dataAccess` lists the data operations found there (`entity`, `op` read/write, `call`, `ref`). When `dataAccess` is present, `reads`/`writes` edges come from it instead of from the URL.
+Endpoint `handlerChain` lists the functions the handler goes through (route → controller → service → repository); a bare exported function is named by its file (`orders.controller.create`). `dataAccess` lists the data operations found there (`entity` — a model or a table name, `op` read/write, `call`, `ref`, and the `columns` the statement names). Model calls, SQL strings (`pool.query("INSERT …")`, `` sql`…` `` templates, SQL in module constants) and knex chains count. When `dataAccess` is present, `reads`/`writes` edges come from it instead of from the URL.
+
+Endpoint `validation` lists what the server checks before it acts: `field`, `rule`, `value`, `message`, `status` (when the code shows it), `in` (body, params, query) and `source`: `express-validator`, `joi`, `zod`, `yup`, or `handler` for checks in the handler itself (`if (!email) return res.status(400).json({ error: "…" })`).
+
+#### 3.1.2 Entity and database attributes
+
+An Entity joins every schema that describes it: the ORM model (Mongoose, TypeORM, Sequelize, Prisma…) and the table (SQL `CREATE TABLE` / `ALTER TABLE … ADD COLUMN`, knex `createTable` migrations), matched by table name or singular/plural name. `fields` are columns: `name`, `type`, `required`, `key` (`primary`, `unique`), `references` (`table.column`), `default`, `check`. `table` is the table name; `store` names the database Integration; `schemaFrom` lists the schema sources when there are several. A table that is queried but declared nowhere in the repository is still an Entity, with `declared: false`.
+
+The database is an Integration with `kind: database`, `engine` (PostgreSQL, MySQL, SQLite, SQL Server, Oracle, MongoDB, Redis), `client` (the library: `pg`, `knex`, `sequelize`…) and `env`: the **names** of the environment variables the connection is read from. Values are never read or stored. Entities `depends_on` it.
 
 ### 3.2 Edge types
 
@@ -487,5 +495,5 @@ A **conforming writer**:
 
 ## Changelog
 
-- **0.1.1**: Interaction type (user actions and their threads); Endpoint `handlerChain` and `dataAccess`; Component `framework`, `selector`, `inputs`, `outputs`, `template`. Additive: 0.1.0 KBs stay valid.
+- **0.1.1**: Interaction type (user actions and their threads); Endpoint `handlerChain`, `dataAccess` (with `columns`) and `validation`; Entity `table`, `store`, column details; database Integrations (`kind: database`); Component `framework`, `selector`, `inputs`, `outputs`, `template`. Additive: 0.1.0 KBs stay valid.
 - **0.1.0**: initial draft: layout, manifest and views, ontology (37 types, 23 edges), two-dimensional lifecycle, ownership and reconciliation with a committed ledger, composed-document directives.

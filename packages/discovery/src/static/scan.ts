@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import fg from "fast-glob";
-import { joinRoute, type Fact, type ScanResult } from "./facts.js";
+import { joinRoute, type Fact, type ScanResult, type ServerRule } from "./facts.js";
 import { EXT_LANG, parserFor } from "./ts-util.js";
 import { extractJs } from "./extractors/javascript.js";
 import { extractPython } from "./extractors/python.js";
@@ -10,6 +10,8 @@ import { extractPrisma } from "./extractors/prisma.js";
 import { apiContract } from "./contract.js";
 import { linkCallGraph } from "./callgraph.js";
 import { scanTemplate, withMessages } from "./extractors/angular-template.js";
+import { ddlEntities } from "./extractors/sql.js";
+import { handlerChecks } from "./extractors/validation.js";
 import { emptyExtract, type FileCtx, type FileExtract } from "./extractors/types.js";
 
 export interface ScanOptions {
@@ -24,7 +26,7 @@ const MAX_FILE_BYTES = 1_000_000;
 export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
   const t0 = Date.now();
   const files = (
-    await fg([...opts.include, "**/*.prisma"], { cwd: opts.repo, ignore: opts.exclude, dot: false, onlyFiles: true })
+    await fg([...opts.include, "**/*.prisma", "**/*.sql"], { cwd: opts.repo, ignore: opts.exclude, dot: false, onlyFiles: true })
   ).sort();
   const hints = await detectHints(opts.repo, opts.exclude);
   const fileSet = new Set(files);
@@ -47,6 +49,14 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
       ex.facts.push(...extractPrisma(file, source));
       perFile.set(file, ex);
       byLanguage.prisma = (byLanguage.prisma ?? 0) + 1;
+      parsed++;
+      continue;
+    }
+    if (file.endsWith(".sql")) {
+      const ex = emptyExtract();
+      ex.facts.push(...ddlEntities(file, source));
+      perFile.set(file, ex);
+      byLanguage.sql = (byLanguage.sql ?? 0) + 1;
       parsed++;
       continue;
     }
@@ -83,6 +93,15 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
   }
   // what each UI action, component and API handler really reaches, across files
   linkCallGraph(perFile, facts, (from, spec) => (from.endsWith(".py") ? undefined : resolveImport(from, spec, fileSet)));
+  // checks the handler makes itself: `if (!email) return res.status(400).json({ error: "…" })`
+  for (const f of facts) {
+    if (f.kind !== "endpoint") continue;
+    const at = f.reach?.chainLocs?.[0] ?? f.loc;
+    const src = sources.get(at.file);
+    if (src === undefined) continue;
+    const rules = handlerChecks(src.split("\n").slice(at.line - 1, at.endLine).join("\n"));
+    if (rules.length) f.validation = mergeRules(f.validation ?? [], rules);
+  }
 
   return {
     version: 1,
@@ -123,14 +142,34 @@ function resolveMountedEndpoints(perFile: Map<string, FileExtract>, fileSet: Set
     return res;
   };
 
+  /** A validation schema constant: declared in the file, or imported from another. */
+  const schemaFor = (file: string, name: string): ServerRule[] => {
+    const ex = perFile.get(file);
+    const own = ex?.schemas.get(name);
+    if (own) return own;
+    const spec = ex?.imports.get(name);
+    const target = spec && !file.endsWith(".py") ? resolveImport(file, spec, fileSet) : undefined;
+    return (target && perFile.get(target)?.schemas.get(name)) || [];
+  };
+
   const out: Fact[] = [];
   for (const [file, ex] of perFile) {
     const base = inherited(file);
     for (const ep of ex.rawEndpoints) {
       const local = edges.filter((e) => e.from === file && e.to === file && e.ident === ep.obj).map((e) => e.prefix);
       const prefixes = local.length ? base.flatMap((b) => local.map((l) => joinRoute(b, l))) : base;
+      const validation = mergeRules(ep.validation ?? [], (ep.schemaRefs ?? []).flatMap((r) => schemaFor(file, r)));
       for (const p of prefixes)
-        out.push({ kind: "endpoint", method: ep.method, path: joinRoute(p, ep.path), handler: ep.handler, framework: ep.framework, loc: ep.loc, ...(ep.start?.length ? { start: ep.start } : {}) });
+        out.push({
+          kind: "endpoint",
+          method: ep.method,
+          path: joinRoute(p, ep.path),
+          handler: ep.handler,
+          framework: ep.framework,
+          loc: ep.loc,
+          ...(ep.start?.length ? { start: ep.start } : {}),
+          ...(validation.length ? { validation } : {}),
+        });
     }
   }
   return out;
@@ -243,6 +282,17 @@ async function detectHints(repo: string, exclude: string[]) {
     if (/"next"\s*:/.test(txt)) nextjs = true;
   }
   return { nextjs };
+}
+
+/** Rules from several places (middleware, schema, handler), one per field and rule. */
+function mergeRules(a: ServerRule[], b: ServerRule[]): ServerRule[] {
+  const out = [...a];
+  for (const r of b) {
+    const hit = out.find((x) => x.field === r.field && x.rule === r.rule);
+    if (!hit) out.push(r);
+    else if (!hit.message && r.message) Object.assign(hit, { message: r.message, ...(r.status ? { status: r.status } : {}) });
+  }
+  return out;
 }
 
 function dedupe(facts: Fact[]): Fact[] {

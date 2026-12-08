@@ -42,11 +42,35 @@ export interface FieldRule {
 
 /** One data operation reached from an API handler. */
 export interface DataAccess {
+  /** Entity (model) name, or table name for SQL. */
   entity: string;
   op: "read" | "write";
-  /** The call that does it, e.g. `Order.find`. */
+  /** The call that does it, e.g. `Order.find`, `SQL INSERT`, `knex insert`. */
   call: string;
   ref: string;
+  /** Columns the statement names, when it names them. */
+  columns?: string[];
+}
+
+/** One field of an entity / column of a table, with what the schema declares about it. */
+export interface Column {
+  name: string;
+  type?: string;
+  required?: boolean;
+  key?: "primary" | "unique";
+  /** `table.column` this column points to. */
+  references?: string;
+  default?: string;
+  check?: string;
+}
+
+/** One validation rule the server applies to a request field. */
+export interface ServerRule extends FieldRule {
+  /** Where the request field is: body, query, params. */
+  in?: string;
+  /** HTTP status sent when it fails, when the code shows it. */
+  status?: string;
+  source: string;
 }
 
 /** The UI element an interaction happens on. */
@@ -60,6 +84,8 @@ export interface UiElement {
 export interface Reach {
   /** Functions reached, in call order, as `Class.method` / `name` (the handler first). */
   chain: string[];
+  /** Where each function in `chain` is. */
+  chainLocs?: Loc[];
   /** API calls made along the way. */
   calls: { method: string; path: string; ref: string; helper?: boolean }[];
   reactions: Reaction[];
@@ -67,7 +93,19 @@ export interface Reach {
 }
 
 export type Fact =
-  | { kind: "endpoint"; method: string; path: string; handler?: string; framework: string; loc: Loc; contract?: ApiContract; start?: CallRef[]; startClass?: string; reach?: Reach }
+  | {
+      kind: "endpoint";
+      method: string;
+      path: string;
+      handler?: string;
+      framework: string;
+      loc: Loc;
+      contract?: ApiContract;
+      start?: CallRef[];
+      startClass?: string;
+      reach?: Reach;
+      validation?: ServerRule[];
+    }
   | { kind: "ui-route"; path: string; component?: string; framework: string; loc: Loc }
   | {
       kind: "component";
@@ -84,7 +122,17 @@ export type Fact =
       reach?: Reach;
     }
   | { kind: "api-call"; method: string; path: string; inComponent?: string; inFunctions?: string[]; loc: Loc }
-  | { kind: "entity"; name: string; fields: { name: string; type?: string }[]; framework: string; loc: Loc }
+  | { kind: "entity"; name: string; fields: Column[]; framework: string; loc: Loc; table?: string }
+  | {
+      kind: "datastore";
+      /** PostgreSQL, MySQL, SQLite, SQL Server, Oracle, MongoDB, Redis. */
+      name: string;
+      /** The client library the code uses (pg, knex, sequelize, mongoose…). */
+      client: string;
+      /** Names of the environment variables the connection is read from. Never their values. */
+      env: string[];
+      loc: Loc;
+    }
   | {
       kind: "interaction";
       component: string;

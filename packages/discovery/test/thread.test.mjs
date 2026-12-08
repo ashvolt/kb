@@ -84,7 +84,7 @@ test("angular + express: routes, components, actions and their full threads", as
   assert.ok([...acts.values()].some((a) => a.edges.navigates_to?.includes("PAGE-orders-new")));
 
   // the API side: route -> controller -> service
-  assert.deepEqual(drafts.get("API-post-api-orders").attrs.handlerChain, ["create", "create"]);
+  assert.deepEqual(drafts.get("API-post-api-orders").attrs.handlerChain, ["orders.controller.create", "order.service.create"]);
   assert.match(drafts.get("API-post-api-orders").code.join(" "), /routes\/orders\.js/);
 });
 

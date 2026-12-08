@@ -20,16 +20,21 @@ export function renderDetails(d: Draft, all: Map<string, Draft>): string {
     case "Endpoint":
       lines.push("| Method | Path | Framework | Handler |", "|---|---|---|---|", `| \`${a.method}\` | \`${a.path}\` | ${a.framework} | ${a.handler ? `\`${a.handler}\`` : "inline"} |`);
       lines.push(...contractLines(a));
+      lines.push(...serverRuleLines(a));
       lines.push(...reachLines(a));
       break;
     case "Interaction":
       lines.push(...interactionLines(a));
       break;
-    case "Entity": {
-      const fields = (a.fields as { name: string; type?: string }[]) ?? [];
-      lines.push("| Field | Type |", "|---|---|", ...fields.map((f) => `| ${f.name} | ${f.type ? `\`${f.type}\`` : ""} |`));
+    case "Entity":
+      lines.push(...entityLines(a));
       break;
-    }
+    case "Integration":
+      if (a.kind === "database") {
+        lines.push(`- **Database:** ${a.engine}`, `- **Client library:** \`${a.client}\``);
+        if (Array.isArray(a.env) && a.env.length) lines.push(`- **Connection settings (environment variables):** ${code(a.env as string[])}`);
+      }
+      break;
     case "Page":
       lines.push(`- **Route:** ${a.route ? `\`${a.route}\`` : "_not routed (found by naming convention)_"}`);
       if (a.component) lines.push(`- **Component:** \`${a.component}\``);
@@ -79,9 +84,49 @@ export function reachLines(a: Record<string, unknown>): string[] {
   const out: string[] = [];
   const chain = Array.isArray(a.handlerChain) ? (a.handlerChain as string[]) : [];
   if (chain.length > 1) out.push(`- **Handled by:** ${chain.map((c) => `\`${c}\``).join(" → ")}`);
-  const data = Array.isArray(a.dataAccess) ? (a.dataAccess as { entity: string; op: string; call: string; ref: string }[]) : [];
-  if (data.length) out.push(`- **Data:** ${data.map((d) => `${d.op === "read" ? "reads" : "writes"} ${d.entity} (\`${d.call}\`)`).join("; ")}`);
+  const data = Array.isArray(a.dataAccess) ? (a.dataAccess as { entity: string; op: string; call: string; ref: string; columns?: string[] }[]) : [];
+  if (data.length)
+    out.push(`- **Data:** ${data.map((d) => `${d.op === "read" ? "reads" : "writes"} ${d.entity}${d.columns?.length ? ` (${d.columns.join(", ")})` : ""} via \`${d.call}\``).join("; ")}`);
   return out.length ? ["", "**In the code**", "", ...out] : [];
+}
+
+interface Column {
+  name: string;
+  type?: string;
+  required?: boolean;
+  key?: string;
+  references?: string;
+  default?: string;
+  check?: string;
+}
+
+/** The entity's fields as the schema declares them: types, required, keys, references, defaults, checks. */
+export function entityLines(a: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  if (a.table) out.push(`- **Table:** \`${a.table}\`${a.store ? ` in the ${a.store}` : ""}`);
+  else if (a.store) out.push(`- **Stored in:** ${a.store}`);
+  if (a.declared === false) out.push("- ⚠️ The code queries this table, but no schema or migration in the repository declares it.");
+  if (out.length) out.push("");
+  const fields = (a.fields as Column[]) ?? [];
+  if (!fields.length) return out;
+  const rich = fields.some((f) => f.required || f.key || f.references || f.default || f.check);
+  if (!rich) return [...out, "| Field | Type |", "|---|---|", ...fields.map((f) => `| ${f.name} | ${f.type ? `\`${f.type}\`` : ""} |`)];
+  out.push("| Field | Type | Required | Key | References | Default | Check |", "|---|---|---|---|---|---|---|");
+  for (const f of fields)
+    out.push(
+      `| ${f.name} | ${f.type ? `\`${f.type}\`` : ""} | ${f.required ? "yes" : ""} | ${f.key ?? ""} | ${f.references ? `\`${f.references}\`` : ""} | ${f.default ? `\`${f.default}\`` : ""} | ${f.check ? `\`${f.check.replace(/\|/g, "\\|")}\`` : ""} |`,
+    );
+  return out;
+}
+
+/** What the server checks before it does anything: validation middleware, schemas, and checks in the handler. */
+export function serverRuleLines(a: Record<string, unknown>): string[] {
+  const rules = Array.isArray(a.validation) ? (a.validation as (Rule & { in?: string; status?: string; source: string })[]) : [];
+  if (!rules.length) return [];
+  const out = ["", "**Checked by the server**", "", "| Field | Rule | Message | Status | Checked by |", "|---|---|---|---|---|"];
+  for (const r of rules)
+    out.push(`| ${r.in && r.in !== "body" ? `${r.in}.` : ""}${r.field} | ${r.rule}${r.value ? ` ${r.value.replace(/\|/g, "\\|")}` : ""} | ${r.message ?? ""} | ${r.status ?? ""} | ${r.source} |`);
+  return out;
 }
 
 interface Rule {

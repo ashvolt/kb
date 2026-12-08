@@ -108,7 +108,9 @@ Add `"./my-plugin.js"` to `discovery.plugins` in `kbx.config.json`. The runner r
 | User actions | Clicks and submits on screens (React `onClick`/`onSubmit`, Angular `(click)`/`(ngSubmit)`, `routerLink`, child-component output events), each an **Interaction** page: the handler, the functions it runs, the APIs it reaches, the form rules checked first (Angular `Validators`, `required`/`minlength`/… attributes) with the messages the template shows, and what the user sees after (navigation, snack bar / toast messages, error text) |
 | FE → BE | `fetch`, axios, Angular `HttpClient`, `api.*`/`http.*` clients matched to endpoints, also through services, hooks and wrappers in other files (call graph) |
 | API → data | The handler's path through controllers and services, and the model calls it makes there (`Order.find`, `prisma.order.create`, `repo.save`); the URL's resource name only when none is found |
-| Data | Mongoose, TypeORM, Prisma, SQLAlchemy, SQLModel, Django, JPA |
+| API → server checks | express-validator chains, Joi / Zod / Yup schemas passed to validation middleware, and `if (!x) return res.status(400)…` checks in the handler, with their messages ("Checked by the server") |
+| Data | Mongoose, TypeORM, Prisma, Sequelize, SQLAlchemy, SQLModel, Django, JPA; SQL tables from `.sql` files (`CREATE TABLE`, `ALTER TABLE`) and knex migrations, with column types, keys, references, defaults and checks; SQL and knex queries in code give the tables and columns each endpoint reads and writes |
+| Database | The database the code connects to (PostgreSQL, MySQL, SQLite, SQL Server, Oracle, MongoDB, Redis) and the **names** of the environment variables it is configured with; values are never read |
 
 ## Runtime discovery (crawler)
 

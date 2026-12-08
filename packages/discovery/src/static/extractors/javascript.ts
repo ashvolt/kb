@@ -1,7 +1,9 @@
 import path from "node:path";
 import { HTTP_METHODS, isCapitalized, loc, strLit, walk, type Node } from "../ts-util.js";
-import type { CallRef, FieldRule, Reaction } from "../facts.js";
+import type { CallRef, Column, FieldRule, Reaction, ServerRule } from "../facts.js";
+import { isSql, sqlOps } from "./sql.js";
 import { emptyExtract, type ClassInfo, type FileCtx, type FileExtract, type FnInfo, type NgComponent } from "./types.js";
+import { expressValidatorRules, schemaRules } from "./validation.js";
 
 const SERVER_OBJ = /(^app$|^server$|^fastify$|router$|Router$|^r$|^api$)/i;
 const CLIENT_OBJ = /(axios|http|client|api|request|fetcher|\$http|ky|got|superagent)/i;
@@ -14,6 +16,34 @@ const FN_TYPES = new Set(["arrow_function", "function", "function_expression", "
 const ACTION_EVENTS = new Set(["click", "submit", "dblclick", "doubleclick"]);
 const MESSAGE_OBJ = /(snack|toast|notif|message|alert|flash)/i;
 const MESSAGE_METHODS = new Set(["open", "success", "error", "info", "warning", "warn", "show", "add", "danger", "notify"]);
+/** Identifiers that are usually a knex instance: `knex('orders')`, `db('orders').insert(…)`. */
+const KNEX_ID = /^(knex|db|trx|database|qb|pg)$/;
+const KNEX_WRITE = /\.(insert|update|del|delete|increment|decrement|upsert|merge|truncate|onConflict)\s*\(/;
+const KNEX_COLUMN = /^(increments|bigIncrements|string|text|integer|bigInteger|bigint|tinyint|smallint|mediumint|boolean|date|datetime|dateTime|timestamp|time|decimal|float|double|json|jsonb|uuid|enu|enum|binary|specificType)$/;
+/** Database client packages -> the database they talk to. */
+const DB_CLIENTS: Record<string, string> = {
+  pg: "PostgreSQL",
+  postgres: "PostgreSQL",
+  "pg-promise": "PostgreSQL",
+  "@neondatabase/serverless": "PostgreSQL",
+  mysql: "MySQL",
+  mysql2: "MySQL",
+  "mysql2/promise": "MySQL",
+  sqlite3: "SQLite",
+  "better-sqlite3": "SQLite",
+  mssql: "SQL Server",
+  tedious: "SQL Server",
+  oracledb: "Oracle",
+  mongoose: "MongoDB",
+  mongodb: "MongoDB",
+  redis: "Redis",
+  ioredis: "Redis",
+  knex: "SQL",
+  sequelize: "SQL",
+};
+const DIALECTS: Record<string, string> = { pg: "PostgreSQL", postgres: "PostgreSQL", postgresql: "PostgreSQL", mysql: "MySQL", mysql2: "MySQL", mariadb: "MariaDB", sqlite: "SQLite", sqlite3: "SQLite", "better-sqlite3": "SQLite", mssql: "SQL Server", oracledb: "Oracle", oracle: "Oracle" };
+/** Code that opens a connection (not just a model file that imports the library). */
+const CONNECT = /\bnew\s+(?:\w+\.)?(Pool|Client|Sequelize|MongoClient|Redis|Database)\s*\(|\b(createPool|createConnection|createClient|createConnectionPool|connect)\s*\(|\b(knex|postgres|pgp|neon)\s*\(\s*[{\w'"`]/;
 
 /**
  * JavaScript / TypeScript / JSX / TSX.
@@ -48,6 +78,13 @@ export function extractJs(ctx: FileCtx): FileExtract {
           maybeComponentStart(n);
           maybeMongooseSchema(n);
           maybeFnStart(n, n.childForFieldName("name")?.text, n.childForFieldName("value"));
+          schemaConst(n);
+          break;
+        case "string":
+          sqlLiteral(n);
+          return false;
+        case "template_string":
+          sqlLiteral(n);
           break;
         case "function_declaration":
           maybeComponentStart(n);
@@ -101,7 +138,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
           framework: "react",
         });
       }
-      if (fnStack.length && fnStack[fnStack.length - 1]!.node === n) fnStack.pop();
+      if (fnStack.length && sameNode(fnStack[fnStack.length - 1]!.node, n)) fnStack.pop();
       if (classStack.length && currentClass()!.node === n) {
         const c = classStack.pop()!;
         if (c.ng) out.ngComponents.push(c.ng);
@@ -122,6 +159,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
     out.facts.push({ kind: "entity", name: modelName, fields, framework: "mongoose", loc: loc(file, call) });
   }
 
+  datastore();
   return out;
 
   // ---------- helpers (closures over out/ctx) ----------
@@ -155,6 +193,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
       reactions: [],
       params: paramNames(isMethod ? n : fn!),
       http: [],
+      sql: [],
     };
     out.fns.push(info);
     fnStack.push({ node: n, info });
@@ -318,6 +357,9 @@ export function extractJs(ctx: FileCtx): FileExtract {
     const args = n.childForFieldName("arguments")?.namedChildren ?? [];
     if (!fn) return;
     recordCall(n, fn);
+    sqlConstArg(n, fn, args);
+    knexChain(n, fn, args);
+    if (sequelizeModel(n, fn, args) || knexCreateTable(fn, args)) return;
 
     // fetch(url, { method })
     if (fn.type === "identifier" && fn.text === "fetch") {
@@ -368,6 +410,9 @@ export function extractJs(ctx: FileCtx): FileExtract {
 
     if (SERVER_OBJ.test(objName) && url.startsWith("/") && hasHandler && (handlerIsFn || !CLIENT_OBJ.test(objName) || /router/i.test(objName))) {
       const last = args[args.length - 1];
+      const mids = args.slice(1, -1);
+      const validation = [...expressValidatorRules(mids.map((m) => m.text).join("\n")), ...mids.flatMap((m) => inlineSchemas(m))];
+      const schemaRefs = [...new Set(mids.flatMap((m) => (m.type === "identifier" ? [m.text] : m.descendantsOfType("identifier").map((i) => i.text))))];
       out.rawEndpoints.push({
         method: prop.toUpperCase(),
         path: url,
@@ -375,7 +420,9 @@ export function extractJs(ctx: FileCtx): FileExtract {
         framework: "express",
         obj: objName,
         loc: loc(file, n),
-        start: last ? handlerStart(last) : [],
+        start: last ? (FN_TYPES.has(last.type) ? inlineHandler(last, `${prop.toUpperCase()} ${url}`) : handlerStart(last)) : [],
+        ...(validation.length ? { validation } : {}),
+        ...(schemaRefs.length ? { schemaRefs } : {}),
       });
       return;
     }
@@ -423,7 +470,10 @@ export function extractJs(ctx: FileCtx): FileExtract {
     if (!left || !right) return;
     const lt = left.text;
     const exp = lt.match(/^(?:module\.)?exports\.(\w+)$/);
-    if (exp) maybeFnStart(n, exp[1], right);
+    if (exp) {
+      maybeFnStart(n, exp[1], right);
+      schemaValue(exp[1]!, right);
+    }
     const m = lt.match(/^this\.(\w*(?:error|message|msg|notice|alert)\w*)$/i);
     if (m && fnStack.length) {
       const text = strLit(right);
@@ -476,6 +526,14 @@ export function extractJs(ctx: FileCtx): FileExtract {
       }
     }
     cls.ng.forms[target] = rules;
+  }
+
+  /** An inline route handler `(req, res) => {…}` becomes a call-graph function of its own, so its SQL and calls are followed. */
+  function inlineHandler(h: Node, qual: string): CallRef[] {
+    const info: FnInfo = { qual, cls: undefined, loc: loc(file, h), calls: [], reactions: [], params: paramNames(h), http: [], sql: [] };
+    out.fns.push(info);
+    fnStack.push({ node: h, info });
+    return [{ method: qual, line: h.startPosition.row + 1 }];
   }
 
   function handlerStart(h: Node): CallRef[] {
@@ -537,6 +595,188 @@ export function extractJs(ctx: FileCtx): FileExtract {
     out.facts.push({ kind: "entity", name, fields, framework: "typeorm", loc: loc(file, cls) });
   }
 
+  /** A SQL string written in a function: `pool.query("SELECT …")`, `const q = \`INSERT …\``, sql\`…\`. */
+  function sqlLiteral(n: Node) {
+    if (!fnStack.length) return;
+    const text = n.type === "string" ? strLit(n) : n.text.slice(1, -1);
+    if (!text || !isSql(text)) return;
+    const call = n.parent?.type === "arguments" ? n.parent.parent : n.parent?.type === "call_expression" ? n.parent : undefined;
+    addSql(text, call?.childForFieldName("function")?.text, n.startPosition.row + 1);
+  }
+
+  /** `pool.query(INSERT_ORDER, values)` with the SQL in a module constant. */
+  function sqlConstArg(n: Node, fn: Node, args: Node[]) {
+    if (!fnStack.length) return;
+    for (const a of args.slice(0, 2)) {
+      if (a.type !== "identifier" && a.type !== "member_expression") continue;
+      const text = fileConsts.get(a.text);
+      if (text && isSql(text)) addSql(text, fn.text, n.startPosition.row + 1);
+    }
+  }
+
+  function addSql(text: string, callee: string | undefined, line: number) {
+    const via = compact(callee ?? "") || undefined;
+    for (const op of sqlOps(text)) {
+      const verb = op.op === "write" ? (text.match(/\b(INSERT|UPDATE|DELETE|MERGE|UPSERT|REPLACE)\b/i)?.[1]?.toUpperCase() ?? "WRITE") : "SELECT";
+      const entry = { ...op, line, via: via ? `${via} (SQL ${verb})` : `SQL ${verb}` };
+      for (const f of fnStack) f.info.sql.push(entry);
+    }
+  }
+
+  /** knex query builder: `knex('orders').insert({…})`, `db('orders').where(…)`, `knex.select('a').from('orders')`. */
+  function knexChain(n: Node, fn: Node, args: Node[]) {
+    if (!fnStack.length) return;
+    const table = strLit(args[0]);
+    if (!table || !/^[A-Za-z_][\w.]*(\s+as\s+\w+)?$/i.test(table)) return;
+    let root: Node | null = fn;
+    if (fn.type === "identifier") {
+      if (!KNEX_ID.test(fn.text)) return;
+    } else if (fn.type === "member_expression" && /^(from|into|table)$/.test(fn.childForFieldName("property")?.text ?? "")) {
+      while (root && (root.type === "member_expression" || root.type === "call_expression")) root = root.type === "member_expression" ? root.childForFieldName("object") : root.childForFieldName("function");
+      if (root?.type !== "identifier" || !KNEX_ID.test(root.text)) return;
+      if (fn.text.includes(".schema.")) return;
+    } else return;
+    // the whole chain this call is part of
+    let outer: Node = n;
+    for (;;) {
+      const p: Node | null = outer.parent;
+      if (p?.type === "member_expression" && sameNode(p.childForFieldName("object"), outer) && p.parent?.type === "call_expression") outer = p.parent;
+      else break;
+    }
+    const write = outer.text.match(KNEX_WRITE)?.[1];
+    const columns = new Set<string>();
+    for (const c of [outer, ...outer.descendantsOfType("call_expression")]) {
+      const f = c.childForFieldName("function");
+      const m = f?.type === "member_expression" ? f.childForFieldName("property")?.text : undefined;
+      const a0 = c.childForFieldName("arguments")?.namedChildren[0];
+      if (write && m && KNEX_WRITE.test(`.${m}(`) && a0?.type === "object") for (const k of objectKeys(a0)) columns.add(k.name);
+      if (!write && m === "select") for (const a of c.childForFieldName("arguments")?.namedChildren ?? []) {
+        const s = strLit(a);
+        if (s && /^[\w.]+$/.test(s)) columns.add(s.split(".").pop()!);
+      }
+    }
+    const entry = { table: table.split(/\s+/)[0]!.split(".").pop()!, op: (write ? "write" : "read") as "read" | "write", columns: [...columns], line: n.startPosition.row + 1, via: `knex ${write ?? "select"}` };
+    for (const f of fnStack) f.info.sql.push(entry);
+  }
+
+  /** `sequelize.define('Order', {…}, { tableName })` and `Order.init({…}, { sequelize, tableName })`. */
+  function sequelizeModel(n: Node, fn: Node, args: Node[]): boolean {
+    if (fn.type !== "member_expression") return false;
+    const prop = fn.childForFieldName("property")?.text;
+    let name: string | undefined;
+    let attrs: Node | undefined;
+    let opts: Node | undefined;
+    if (prop === "define" && strLit(args[0]) && args[1]?.type === "object") [name, attrs, opts] = [strLit(args[0]), args[1], args[2]];
+    else if (prop === "init" && args[0]?.type === "object" && args[1]?.type === "object" && /\bsequelize\b/.test(args[1].text)) [name, attrs, opts] = [fn.childForFieldName("object")?.text, args[0], args[1]];
+    if (!name || !attrs) return false;
+    const fields: Column[] = [];
+    for (const p of attrs.namedChildren) {
+      if (p.type !== "pair") continue;
+      const k = p.childForFieldName("key")?.text.replace(/['"]/g, "");
+      const v = p.childForFieldName("value");
+      if (!k || !v) continue;
+      const c: Column = { name: k };
+      const typeText = v.type === "object" ? (objectPropRaw(v, "type") ?? "") : v.text;
+      const t = typeText.match(/(?:DataTypes|Sequelize)\.(\w+(?:\([^)]*\))?)/)?.[1];
+      if (t) c.type = t;
+      if (v.type === "object") {
+        if (/allowNull\s*:\s*false/.test(v.text)) c.required = true;
+        if (/primaryKey\s*:\s*true/.test(v.text)) [c.key, c.required] = ["primary", true];
+        else if (/unique\s*:\s*(true|['"])/.test(v.text)) c.key = "unique";
+        const def = objectPropRaw(v, "defaultValue");
+        if (def) c.default = def;
+        const ref = v.text.match(/references\s*:\s*\{[^}]*model\s*:\s*['"]?(\w+)['"]?[^}]*?(?:key\s*:\s*['"](\w+)['"])?[^}]*\}/);
+        if (ref) c.references = `${ref[1]}${ref[2] ? `.${ref[2]}` : ""}`;
+        const vals = v.text.match(/isIn\s*:\s*\[\s*\[([^\]]*)\]/)?.[1];
+        if (vals) c.check = `in (${vals.replace(/\s+/g, " ").trim()})`;
+      }
+      fields.push(c);
+    }
+    const table = opts?.type === "object" ? objectProp(opts, "tableName") : undefined;
+    out.facts.push({ kind: "entity", name, fields, framework: "sequelize", loc: loc(file, n), ...(table ? { table } : {}) });
+    return true;
+  }
+
+  /** knex migration: `knex.schema.createTable('orders', (t) => { t.string('email').notNullable(); … })`. */
+  function knexCreateTable(fn: Node, args: Node[]): boolean {
+    if (fn.type !== "member_expression" || !/^createTable(IfNotExists)?$/.test(fn.childForFieldName("property")?.text ?? "")) return false;
+    const table = strLit(args[0]);
+    const body = args[1];
+    if (!table || !body || !FN_TYPES.has(body.type)) return false;
+    const fields: Column[] = [];
+    for (const stmt of body.text.split(/;|\n(?=\s*\w+\.\w+\()/)) {
+      const m = stmt.match(/\b\w+\.(\w+)\(\s*['"`](\w+)['"`]([^)]*)\)([\s\S]*)/);
+      if (!m || !KNEX_COLUMN.test(m[1]!)) continue;
+      const rest = m[4]!;
+      const c: Column = { name: m[2]!, type: m[1]!.replace(/^(big)?[iI]ncrements$/, "increments") + (m[3]!.trim().replace(/^,\s*/, "") ? `(${m[3]!.trim().replace(/^,\s*/, "")})` : "") };
+      if (/increments/i.test(m[1]!) || /\.primary\(\s*\)/.test(rest)) [c.key, c.required] = ["primary", true];
+      else if (/\.unique\(/.test(rest)) c.key = "unique";
+      if (/\.notNullable\(/.test(rest)) c.required = true;
+      const def = rest.match(/\.defaultTo\(\s*([^)]*?)\s*\)/)?.[1];
+      if (def) c.default = def;
+      const ref = rest.match(/\.references\(\s*['"`]([\w.]+)['"`]\s*\)(?:\s*\.inTable\(\s*['"`](\w+)['"`]\s*\))?/);
+      if (ref) c.references = ref[2] ? `${ref[2]}.${ref[1]}` : ref[1]!;
+      fields.push(c);
+    }
+    out.facts.push({ kind: "entity", name: table, table, fields, framework: "knex", loc: loc(file, fn.parent ?? fn) });
+    return true;
+  }
+
+  /** `const orderSchema = Joi.object({…})` / `z.object({…})` / `yup.object({…})`, and arrays of express-validator chains. */
+  function schemaConst(n: Node) {
+    const v = n.childForFieldName("value");
+    if (v && n.childForFieldName("name")?.type === "identifier") schemaValue(n.childForFieldName("name")!.text, v);
+  }
+
+  function schemaValue(name: string, v: Node) {
+    // cheap shape test first: this runs for every variable in the file
+    const root = rootIdent(v.type === "array" ? v.namedChildren[0] : v);
+    if (!root || !SCHEMA_ROOTS.test(root)) return;
+    let rules = inlineSchemas(v);
+    if (!rules.length && (v.type === "array" || v.type === "call_expression")) rules = expressValidatorRules(v.text);
+    if (rules.length) out.schemas.set(name, rules);
+  }
+
+  /** Joi / Zod / Yup object schemas written in an expression. */
+  function inlineSchemas(n: Node): ServerRule[] {
+    const rules: ServerRule[] = [];
+    const calls = n.type === "call_expression" ? [n, ...n.descendantsOfType("call_expression")] : n.descendantsOfType("call_expression");
+    for (const c of calls) {
+      const f = c.childForFieldName("function")?.text ?? "";
+      const m = f.match(/^(Joi|joi|z|zod|yup|Yup)?\.?(object|strictObject)$/);
+      if (!m) continue;
+      const lib = m[1] ? (/^j/i.test(m[1]) ? "joi" : /^z/.test(m[1]) ? "zod" : "yup") : libOf(out.imports.get(f));
+      const obj = c.childForFieldName("arguments")?.namedChildren[0];
+      if (!lib || obj?.type !== "object") continue;
+      const pairs: [string, string][] = [];
+      for (const p of obj.namedChildren) {
+        if (p.type !== "pair") continue;
+        const k = p.childForFieldName("key")?.text.replace(/['"]/g, "");
+        const val = p.childForFieldName("value")?.text;
+        if (k && val) pairs.push([k, val]);
+      }
+      rules.push(...schemaRules(lib, pairs));
+      break; // nested objects are fields of the outer one
+    }
+    return rules;
+  }
+
+  /** The database this file connects to, and the environment variables (names only) it reads for that. */
+  function datastore() {
+    const src = ctx.source;
+    if (!CONNECT.test(src)) return;
+    const libs = [...new Set(out.imports.values())].filter((s) => DB_CLIENTS[s]);
+    if (!libs.length) return;
+    const lib = libs.find((l) => DB_CLIENTS[l] !== "SQL") ?? libs[0]!;
+    let name = DB_CLIENTS[lib]!;
+    if (name === "SQL") {
+      const d = src.match(/\b(?:client|dialect)\s*:\s*['"`]([\w-]+)['"`]/)?.[1] ?? src.match(/['"`](postgres(?:ql)?|mysql|mariadb|sqlite|mssql):\/\//)?.[1];
+      name = (d && DIALECTS[d]) ?? "SQL database";
+    }
+    const env = [...new Set([...src.matchAll(/process\.env(?:\.([A-Z_][A-Z0-9_]*)|\[\s*['"`]([A-Z_][A-Z0-9_]*)['"`]\s*\])/g)].map((m) => m[1] ?? m[2]!))].sort();
+    out.facts.push({ kind: "datastore", name, client: lib, env, loc: loc(file, ctx.root) });
+  }
+
   function maybeMongooseSchema(n: Node) {
     const v = n.childForFieldName("value");
     if (v?.type !== "new_expression") return;
@@ -551,6 +791,25 @@ export function extractJs(ctx: FileCtx): FileExtract {
 }
 
 // ---------- pure helpers ----------
+
+/** Where a schema or validator chain starts: `Joi.object(…)`, `z.object(…).strict()`, `body('x').isEmail()`. */
+const SCHEMA_ROOTS = /^(Joi|joi|z|zod|yup|Yup|object|strictObject|body|check|param|query|header|cookie|checkSchema)$/;
+
+/** The identifier a call / member chain starts from. */
+function rootIdent(n: Node | null | undefined): string | undefined {
+  let cur = n;
+  for (let i = 0; cur && i < 50; i++) {
+    if (cur.type === "identifier") return cur.text;
+    if (cur.type === "call_expression") cur = cur.childForFieldName("function");
+    else if (cur.type === "member_expression") cur = cur.childForFieldName("object");
+    else return undefined;
+  }
+  return undefined;
+}
+
+function libOf(spec: string | undefined): "joi" | "zod" | "yup" | undefined {
+  return spec === "joi" || spec === "zod" || spec === "yup" ? spec : spec === "@hapi/joi" ? "joi" : undefined;
+}
 
 /** web-tree-sitter hands out a new object for every `.parent` / child access: compare positions, not identity. */
 function sameNode(a: Node | null | undefined, b: Node | null | undefined): boolean {

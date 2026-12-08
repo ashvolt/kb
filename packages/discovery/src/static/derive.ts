@@ -1,6 +1,6 @@
 import path from "node:path";
 import { makeId, slugify, type EdgeType, type NodeType } from "@kbx/spec";
-import { locRef, normalizeRoutePath, type Fact, type Reach, type ScanResult } from "./facts.js";
+import { locRef, normalizeRoutePath, type Column, type DataAccess, type Fact, type Reach, type ScanResult } from "./facts.js";
 import type { ApiContract } from "./contract.js";
 
 /** A node as the generator sees it, before merging with what is already on disk. */
@@ -61,7 +61,16 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
         id,
         type: "Endpoint",
         title: `${e.method} ${norm}`,
-        attrs: { method: e.method, path: norm, rawPath: e.path, framework: e.framework, handler: e.handler, ...contractAttrs(e.contract), ...reachAttrs(e.reach) },
+        attrs: {
+          method: e.method,
+          path: norm,
+          rawPath: e.path,
+          framework: e.framework,
+          handler: e.handler,
+          ...contractAttrs(e.contract),
+          ...(e.validation?.length ? { validation: e.validation } : {}),
+          ...reachAttrs(e.reach),
+        },
       },
       locRef(e.loc),
     );
@@ -71,30 +80,67 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
     if (res) link(d, "part_of", moduleFor(res).id);
   }
 
-  // ---- Entities
+  // ---- Entities: models (ORM) first, then tables (SQL DDL, migrations), which join the model they store
   const entities = of("entity");
-  for (const en of entities) {
-    const d = put({ id: makeId("Entity", en.name), type: "Entity", title: en.name, attrs: { fields: en.fields, framework: en.framework } }, locRef(en.loc));
+  const entityIds = new Map<string, string>(); // model name, table name, singular slug -> entity id
+  const keysOf = (name: string) => [name, name.toLowerCase(), singular(slugify(name))];
+  const entityFor = (name: string) => entityIds.get(name) ?? entityIds.get(name.toLowerCase()) ?? entityIds.get(singular(slugify(name)));
+  const isTable = (en: F<"entity">) => en.framework === "sql" || en.framework === "knex";
+  for (const en of [...entities.filter((e) => !isTable(e)), ...entities.filter(isTable)]) {
+    const tableName = en.table ?? (isTable(en) ? en.name : undefined);
+    const existing = (tableName && entityFor(tableName)) || entityFor(en.name);
+    const id = existing ?? makeId("Entity", isTable(en) ? singular(en.name) : en.name);
+    const title = existing ? drafts.get(existing)!.title : isTable(en) ? titleCase(singular(en.name)) : en.name;
+    const prev = drafts.get(id);
+    const attrs: Record<string, unknown> = { fields: mergeColumns((prev?.attrs.fields as Column[]) ?? [], en.fields) };
+    if (!prev) attrs.framework = en.framework;
+    if (tableName) attrs.table = tableName;
+    if (prev && prev.attrs.framework !== en.framework) attrs.schemaFrom = uniq([...((prev.attrs.schemaFrom as string[]) ?? [String(prev.attrs.framework)]), en.framework]);
+    const d = put({ id, type: "Entity", title, attrs }, locRef(en.loc));
     d.tags = uniq([...d.tags, "data", en.framework]);
-    fallbackRes.set(d.id, plural(slugify(en.name)));
+    fallbackRes.set(d.id, plural(slugify(singular(en.name))));
+    for (const k of [...keysOf(en.name), ...(tableName ? keysOf(tableName) : [])]) if (!entityIds.has(k)) entityIds.set(k, id);
   }
   // Endpoint -> Entity: the data operations the handler's code reaches; the URL's resource name only when none is found
-  const byEntityName = new Map(entities.map((en) => [en.name, makeId("Entity", en.name)]));
   for (const ep of endpointIndex) {
     const d = drafts.get(ep.id)!;
-    const access = (d.attrs.dataAccess as { entity: string; op: string }[] | undefined) ?? [];
+    const access = (d.attrs.dataAccess as DataAccess[] | undefined) ?? [];
     for (const a of access) {
-      const ent = byEntityName.get(a.entity);
+      let ent = entityFor(a.entity);
+      // a table the code queries with SQL that no schema in the repo declares
+      if (!ent && /SQL|knex/.test(a.call)) {
+        ent = makeId("Entity", singular(a.entity));
+        const t = put({ id: ent, type: "Entity", title: titleCase(singular(a.entity)), attrs: { fields: [], framework: "sql", table: a.entity, declared: false } }, a.ref);
+        t.tags = uniq([...t.tags, "data", "sql"]);
+        fallbackRes.set(ent, plural(slugify(singular(a.entity))));
+        for (const k of keysOf(a.entity)) if (!entityIds.has(k)) entityIds.set(k, ent);
+      }
       if (ent) link(d, a.op === "read" ? "reads" : "writes", ent);
     }
     if (access.length) continue;
     const segs = ep.norm.split("/").filter((s) => !SKIP_SEGMENTS.has(s));
     for (const en of entities) {
-      const target = slugify(en.name);
-      if (segs.some((s) => singular(slugify(s)) === target)) {
-        link(drafts.get(ep.id)!, ep.method === "GET" || ep.method === "HEAD" ? "reads" : "writes", makeId("Entity", en.name));
-      }
+      const target = slugify(singular(en.name));
+      const id = entityFor(en.table ?? en.name);
+      if (id && segs.some((s) => singular(slugify(s)) === target)) link(drafts.get(ep.id)!, ep.method === "GET" || ep.method === "HEAD" ? "reads" : "writes", id);
     }
+  }
+
+  // ---- Datastores: the database the code connects to (env variable names only, never values)
+  const stores = of("datastore");
+  for (const s of stores) {
+    const d = put({ id: makeId("Integration", `${dbSlug(s.name)}-database`), type: "Integration", title: `${s.name} database`, attrs: { kind: "database", engine: s.name, client: s.client, ...(s.env.length ? { env: s.env } : {}) } }, locRef(s.loc));
+    d.tags = uniq([...d.tags, "data", "database", s.client]);
+    link(d, "part_of", product.id);
+  }
+  const sqlStore = stores.find((s) => !/MongoDB|Redis/.test(s.name));
+  const mongoStore = stores.find((s) => s.name === "MongoDB");
+  for (const d of drafts.values()) {
+    if (d.type !== "Entity") continue;
+    const store = d.attrs.framework === "mongoose" ? mongoStore : sqlStore;
+    if (!store) continue;
+    d.attrs.store = `${store.name} database`;
+    link(d, "depends_on", makeId("Integration", `${dbSlug(store.name)}-database`));
   }
 
   // ---- Components
@@ -218,7 +264,7 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
       framework: it.framework,
     };
     if (it.handler) attrs.handler = it.handler;
-    if (it.reach?.chain.length) attrs.chain = it.reach.chain;
+    if (it.reach?.chain.length) attrs.chain = chainNames(it.reach);
     if (it.validations?.length) attrs.validations = it.validations;
     if (reactions.length) attrs.reactions = uniqBy(reactions, (r) => `${r.kind}|${r.text}|${r.branch}`);
     const label = it.element.label ? `“${it.element.label}”` : (it.handler ?? it.element.control ?? it.element.tag);
@@ -256,8 +302,8 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
 function reachAttrs(r: Reach | undefined): Record<string, unknown> {
   if (!r) return {};
   const out: Record<string, unknown> = {};
-  if (r.chain.length) out.handlerChain = r.chain;
-  if (r.data.length) out.dataAccess = r.data.map((d) => ({ entity: d.entity, op: d.op, call: d.call, ref: d.ref }));
+  if (r.chain.length) out.handlerChain = chainNames(r);
+  if (r.data.length) out.dataAccess = r.data.map((d) => ({ entity: d.entity, op: d.op, call: d.call, ref: d.ref, ...(d.columns?.length ? { columns: d.columns } : {}) }));
   return out;
 }
 
@@ -289,6 +335,17 @@ function matchEndpoint(index: { method: string; norm: string; id: string }[], me
 export function resourceOf(norm: string): string | undefined {
   const s = norm.split("/").find((x) => !SKIP_SEGMENTS.has(x));
   return s ? slugify(s) : undefined;
+}
+
+/** Columns of one entity from several schemas (model + DDL + migrations): one per name, details combined. */
+function mergeColumns(a: Column[], b: Column[]): Column[] {
+  const out = a.map((c) => ({ ...c }));
+  for (const c of b) {
+    const hit = out.find((x) => x.name === c.name);
+    if (!hit) out.push({ ...c });
+    else for (const [k, v] of Object.entries(c)) if (v !== undefined && (hit as Record<string, unknown>)[k] === undefined) (hit as Record<string, unknown>)[k] = v;
+  }
+  return out;
 }
 
 function mostCommon(xs: string[]): string | undefined {
@@ -324,4 +381,19 @@ function uniqBy<T>(a: T[], key: (x: T) => string) {
 }
 function uniq<T>(a: T[]) {
   return [...new Set(a)];
+}
+
+/** "PostgreSQL" -> "postgresql", "SQL Server" -> "sql-server" (no camel-case split inside product names). */
+function dbSlug(name: string) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+}
+
+/** Functions of a chain as readers can tell them apart: a bare exported `create` is named by its file (`orders.controller.create`). */
+function chainNames(r: Reach): string[] {
+  return r.chain.map((q, i) => {
+    const at = r.chainLocs?.[i];
+    if (q.includes(".") || q.includes(" ") || !at) return q;
+    const base = path.basename(at.file, path.extname(at.file));
+    return base === "index" ? `${path.basename(path.dirname(at.file))}.${q}` : `${base}.${q}`;
+  });
 }
