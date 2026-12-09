@@ -360,3 +360,23 @@ export class GiftsPage {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("several actions with the same long label in one component get distinct ids (no endless loop)", async () => {
+  const label = "Save the changes to this order and send a confirmation email to the customer now";
+  const root = await repo({
+    "src/app/order/order.component.ts": `import { Component } from "@angular/core";
+@Component({ selector: "app-order", templateUrl: "./order.component.html" })
+export class OrderComponent { saveTheChangesToThisOrderAndSendAConfirmationEmailToTheCustomerRightNowPlease() {} }
+`,
+    "src/app/order/order.component.html": `<button (click)="saveTheChangesToThisOrderAndSendAConfirmationEmailToTheCustomerRightNowPlease()">${label}</button>\n<button (click)="saveTheChangesToThisOrderAndSendAConfirmationEmailToTheCustomerRightNowPlease()">${label}</button>\n<button (click)="saveTheChangesToThisOrderAndSendAConfirmationEmailToTheCustomerRightNowPlease()">${label}</button>\n`,
+  });
+  try {
+    const r = await scanRepo({ repo: root, include: INCLUDE, exclude: EXCLUDE });
+    const ids = [...deriveDrafts(r).values()].filter((d) => d.type === "Interaction").map((d) => d.id);
+    assert.equal(ids.length, 3);
+    assert.equal(new Set(ids).size, 3);
+    assert.ok(ids.some((id) => id.endsWith("-2")) && ids.some((id) => id.endsWith("-3")), ids.join(", "));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

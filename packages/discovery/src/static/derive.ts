@@ -1,5 +1,5 @@
 import path from "node:path";
-import { makeId, slugify, type EdgeType, type NodeType } from "@kbx/spec";
+import { makeId, slugify, uniqueId, type EdgeType, type NodeType } from "@kbx/spec";
 import { locRef, normalizeRoutePath, type Column, type DataAccess, type Fact, type Reach, type ScanResult } from "./facts.js";
 import type { ApiContract } from "./contract.js";
 
@@ -254,8 +254,7 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
   for (const it of of("interaction")) {
     const comp = drafts.get(compId(it.component));
     const what = it.element.label ?? it.element.control ?? it.handler ?? it.element.tag;
-    let id = makeId("Interaction", `${it.component.replace(/Component$/, "")}-${it.event}-${what}`);
-    for (let i = 2; usedIds.has(id); i++) id = makeId("Interaction", `${it.component.replace(/Component$/, "")}-${it.event}-${what}-${i}`);
+    const id = uniqueId("Interaction", `${it.component.replace(/Component$/, "")}-${it.event}-${what}`, usedIds);
     usedIds.add(id);
     const reactions = [...(it.reactions ?? []), ...(it.reach?.reactions ?? [])];
     const attrs: Record<string, unknown> = {

@@ -1,7 +1,7 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import fg from "fast-glob";
-import { makeId, nodePath, type Edges, type KbNode, type NodeDraft } from "@kbx/spec";
+import { makeId, nodePath, uniqueId, type Edges, type KbNode, type NodeDraft } from "@kbx/spec";
 import { definePlugin } from "../plugin.js";
 import { matchRoute, type Routable } from "../runtime/routes.js";
 import { describeTarget, normLabel, type RawJourney, type RawStep, type Target } from "./steps.js";
@@ -239,8 +239,7 @@ export function toDrafts(journeys: RawJourney[], nodes: KbNode[], warnings: stri
       warnings.push(`${j.file}${j.line ? `:${j.line}` : ""}: “${j.title}” has no steps kbx can read`);
       continue;
     }
-    let id = makeId("UserFlow", j.title);
-    for (let i = 2; used.has(id); i++) id = makeId("UserFlow", `${j.title}-${i}`);
+    const id = uniqueId("UserFlow", j.title, used);
     used.add(id);
     const steps = linkSteps(j, kb);
     const where = j.line ? `${j.file}#L${j.line}` : j.file;

@@ -190,6 +190,22 @@ export function makeId(type: NodeType, name: string): string {
   return `${NODE_TYPES[type].prefix}-${slugify(name)}`;
 }
 
+/**
+ * An id of this type not in `taken`: the name's id, then `-2`, `-3`, … The number survives the
+ * 80-character cut on long names (appended after it), so two long names that share their first 80
+ * characters still get distinct ids instead of the same one again and again.
+ */
+export function uniqueId(type: NodeType, name: string, taken: { has(id: string): boolean }): string {
+  const base = makeId(type, name);
+  if (!taken.has(base)) return base;
+  for (let i = 2; ; i++) {
+    const suffix = `-${i}`;
+    let id = makeId(type, `${name}${suffix}`);
+    if (!id.endsWith(suffix)) id = `${base.slice(0, base.length - suffix.length).replace(/-+$/, "")}${suffix}`;
+    if (!taken.has(id)) return id;
+  }
+}
+
 export function nodePath(type: NodeType, id: string): string {
   return `${NODE_TYPES[type].folder}/${id}.md`;
 }
