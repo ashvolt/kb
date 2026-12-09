@@ -168,11 +168,16 @@ export function linkCallGraph(perFile: Map<string, FileExtract>, facts: Fact[], 
   // `all(request, path) => request(path)`. A function passing its own parameter as a helper's path is a helper too.
   for (let pass = 0; pass < 4; pass++) {
     let changed = false;
+    // only calls whose name is a path-taking helper's name can make a new helper: resolve just those
+    const helperNames = new Set<string>();
+    for (const fns of byFile.values()) for (const f of fns.values()) if (f.info.http.length) helperNames.add(f.info.qual.split(".").pop()!);
+    if (!helperNames.size) break;
     for (const fns of byFile.values())
       for (const fn of fns.values()) {
         const params = fn.info.params;
+        if (!params.length) continue;
         for (const ref of fn.info.calls) {
-          if (!ref.argIdents) continue;
+          if (!ref.argIdents || !helperNames.has(ref.method)) continue;
           for (const t of resolve(fn.file, { qual: fn.info.qual, cls: fn.info.cls }, ref)) {
             if (t.key === fn.key) continue;
             for (const h of t.info.http) {

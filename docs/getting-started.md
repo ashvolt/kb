@@ -485,6 +485,7 @@ Then adjust `kbx.config.json`:
 | `runtime crawler: no browser could be started` | Install Edge or Chrome, or run `npx playwright install chromium`; set `discovery.options.runtime.browser` to pick one. Or drop `"runtime"` from `discovery.plugins`. |
 | `no CR for branch main` | Pass the CR id (`kbx cr approve CR-…`), or switch to the CR's branch. |
 | `the spec changed since CR-… was submitted` | Run `kbx cr submit` again so reviewers see the final version. |
+| `discover` seems stuck on one file | Stop it (Ctrl+C) and run `KBX_DEBUG=1 kbx discover` (PowerShell: `$env:KBX_DEBUG=1; kbx discover`). It prints each step's time and any file slower than half a second. Exclude slow generated or bundled files with `discovery.options.static.exclude` (for example `["**/dist/**", "**/*.min.js"]`). A file that takes more than 30 seconds is skipped by itself, with a warning naming it. The file name shown is the last one read; the steps after it show their own names. |
 | `the model started repeating itself … answer discarded` | A small local model looped on a long input. Run the command again: the answers that worked are cached. If it keeps happening, set smaller intake parts (`discovery.options.intake.chunkChars`, for example 4000) or use a larger model for `routes.generate`. |
 | `no readable text in the PDF` | The PDF is a scan or uses fonts without a text map. Export it from the original as `.docx` or `.txt`, or run OCR first. |
 | `the PDF is encrypted` | Export it again without a password. |

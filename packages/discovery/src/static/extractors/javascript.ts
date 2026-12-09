@@ -74,7 +74,8 @@ export function extractJs(ctx: FileCtx): FileExtract {
     if (/\b(createQueryBuilder|getRepository|getCustomRepository)\(/.test(text)) builderVars.set(`${fnTop.info.qual}::${name.text}`, text);
   };
   // stylesheets imported by the file (React: import "./x.css", import s from "./x.module.scss")
-  const styleImports = [...ctx.source.matchAll(/^\s*import\s+(?:[\w${},\s*]+\s+from\s+)?['"](\.{1,2}\/[^'"]+\.(?:css|scss|sass|less|styl))['"]/gm)].map((m) => path.posix.normalize(path.posix.join(path.posix.dirname(file), m[1]!)));
+  // one line per import (braces may span lines): a pattern that crosses lines takes time growing with the square of the file
+  const styleImports = [...ctx.source.matchAll(/^[ \t]*import[ \t]+(?:[\w$*, \t]*(?:\{[^}'"]*\})?[\w$*, \t]*[ \t]from[ \t]+)?['"](\.{1,2}\/[^'"\n]+\.(?:css|scss|sass|less|styl))['"]/gm)].map((m) => path.posix.normalize(path.posix.join(path.posix.dirname(file), m[1]!)));
 
   nextjsFileRoutes(ctx, out);
 

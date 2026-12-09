@@ -44,7 +44,7 @@ export const staticPlugin = definePlugin({
     const kbRel = path.relative(ctx.repo, ctx.kb.root).replace(/\\/g, "/");
     if (kbRel && !kbRel.startsWith("..")) exclude.push(`${kbRel}/**`);
 
-    const scan = await scanRepo({ repo: ctx.repo, include, exclude, onFile: (f) => ctx.progress?.(`scanning ${f}`) });
+    const scan = await scanRepo({ repo: ctx.repo, include, exclude, onFile: (f) => ctx.progress?.(`scanning ${f}`), onPhase: (p) => ctx.progress?.(p) });
     await mkdir(ctx.workDir, { recursive: true });
     await writeFile(path.join(ctx.workDir, "scan.json"), JSON.stringify(scan, null, 2));
 

@@ -2,26 +2,31 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import fg from "fast-glob";
 import { joinRoute, type Fact, type ScanResult, type ServerRule } from "./facts.js";
-import { EXT_LANG, parserFor } from "./ts-util.js";
-import { extractJs } from "./extractors/javascript.js";
-import { extractPython } from "./extractors/python.js";
-import { extractJava } from "./extractors/java.js";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
+import { EXT_LANG } from "./ts-util.js";
+import { extractFile, type FileJob, type FileResult } from "./scan-worker.js";
 import { extractPrisma } from "./extractors/prisma.js";
 import { apiContract } from "./contract.js";
 import { linkCallGraph } from "./callgraph.js";
 import { scanTemplate, withMessages } from "./extractors/angular-template.js";
 import { ddlEntities } from "./extractors/sql.js";
 import { handlerChecks } from "./extractors/validation.js";
-import { emptyExtract, type FileCtx, type FileExtract } from "./extractors/types.js";
+import { emptyExtract, type FileExtract } from "./extractors/types.js";
 
 export interface ScanOptions {
   repo: string; // absolute
   include: string[];
   exclude: string[];
   onFile?: (file: string) => void;
+  /** The step after the files are read (linking routes, templates, the call graph), for progress. */
+  onPhase?: (phase: string) => void;
 }
 
 const MAX_FILE_BYTES = 1_000_000;
+/** Longest a single file may take (parse + extract) before it is skipped with a warning. */
+const FILE_TIMEOUT_MS = Number(process.env.KBX_FILE_TIMEOUT_MS) || 30_000;
 
 export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
   const t0 = Date.now();
@@ -35,7 +40,10 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
   const byLanguage: Record<string, number> = {};
   let parsed = 0;
   const sources = new Map<string, string>();
+  // each code file is read in a worker thread, so one file that never finishes cannot stop the scan
+  const reader = new FileReader();
 
+  try {
   for (const file of files) {
     opts.onFile?.(file);
     const source = await readFile(path.join(opts.repo, file), "utf8").catch(() => undefined);
@@ -62,23 +70,37 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
     }
     const lang = EXT_LANG[path.extname(file)];
     if (!lang) continue;
-    try {
-      const parser = await parserFor(lang);
-      const tree = parser.parse(source);
-      const ctx: FileCtx = { file, lang, root: tree.rootNode, source, hints };
-      const ex = lang === "python" ? extractPython(ctx) : lang === "java" ? extractJava(ctx) : extractJs(ctx);
-      if (hasParseError(tree.rootNode)) ex.warnings.push(`${file}: parse errors (partial results)`);
-      perFile.set(file, ex);
-      tree.delete();
-      parser.delete();
-      byLanguage[lang] = (byLanguage[lang] ?? 0) + 1;
-      parsed++;
-    } catch (e) {
-      warnings.push(`${file}: ${(e as Error).message}`);
+    const r = await reader.read({ file, lang, source, hints });
+    if ("timeout" in r) {
+      warnings.push(`${file}: skipped (still not read after ${FILE_TIMEOUT_MS / 1000} s); if it is generated or bundled code, add it to discovery.options.static.exclude`);
+      continue;
     }
+    if ("error" in r) {
+      warnings.push(`${file}: ${r.error}`);
+      continue;
+    }
+    if (r.ms > 5000) r.ex.warnings.push(`${file}: slow to read (${Math.round(r.ms / 1000)} s); if it is generated or bundled code, add it to discovery.options.static.exclude`);
+    if (process.env.KBX_DEBUG && r.ms > 500) process.stderr.write(`  [kbx] ${file}: ${r.ms} ms\n`);
+    perFile.set(file, r.ex);
+    byLanguage[lang] = (byLanguage[lang] ?? 0) + 1;
+    parsed++;
+  }
+  } finally {
+    reader.close();
   }
 
+  // with KBX_DEBUG set, how long each step takes (stderr); a slow file is named whatever the setting
+  const debug = !!process.env.KBX_DEBUG;
+  let tPhase = Date.now();
+  let current = "";
+  const phase = (name: string) => {
+    if (debug && current) process.stderr.write(`  [kbx] ${current}: ${Date.now() - tPhase} ms\n`);
+    current = name;
+    tPhase = Date.now();
+    if (name) opts.onPhase?.(name);
+  };
   const facts: Fact[] = [];
+  phase("linking routers and mounts");
   for (const ex of perFile.values()) {
     facts.push(...ex.facts);
     warnings.push(...ex.warnings);
@@ -92,7 +114,9 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
     if (rules.length) f.validation = mergeRules(f.validation ?? [], rules);
     delete f.dtoRefs;
   }
+  phase("reading Angular templates");
   facts.push(...(await angularFacts(opts.repo, perFile, warnings)));
+  phase("reading API handlers");
   // what each handler's code shows about its interface: parameters, body fields, status codes, access checks
   for (const f of facts) {
     if (f.kind !== "endpoint") continue;
@@ -100,17 +124,21 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
     if (src !== undefined) f.contract = apiContract(f, src);
   }
   // what each UI action, component and API handler really reaches, across files
+  phase("following calls across files");
   linkCallGraph(perFile, facts, (from, spec) => (from.endsWith(".py") ? undefined : resolveImport(from, spec, fileSet)));
+  phase("reading checks in handlers");
   // checks the handler makes itself: `if (!email) return res.status(400).json({ error: "…" })`
   for (const f of facts) {
     if (f.kind !== "endpoint") continue;
     const at = f.reach?.chainLocs?.[0] ?? f.loc;
     const src = sources.get(at.file);
     if (src === undefined) continue;
-    const rules = handlerChecks(src.split("\n").slice(at.line - 1, at.endLine).join("\n"));
+    // the handler only (at most 400 lines), not the rest of the file when its end is unknown
+    const rules = handlerChecks(src.split("\n").slice(at.line - 1, Math.min(at.endLine ?? at.line + 400, at.line + 400)).join("\n"));
     if (rules.length) f.validation = mergeRules(f.validation ?? [], rules);
   }
 
+  phase("");
   return {
     version: 1,
     scannedAt: new Date().toISOString(),
@@ -164,7 +192,8 @@ function resolveMountedEndpoints(perFile: Map<string, FileExtract>, fileSet: Set
     if (seen.has(file)) return [""];
     seen.add(file);
     const incoming = edges.filter((e) => e.to === file && e.from !== file);
-    const res = incoming.length ? incoming.flatMap((e) => inherited(e.from, seen).map((p) => joinRoute(p, e.prefix))) : [""];
+    // the same router registered more than once would multiply its prefixes level by level: keep each once
+    const res = incoming.length ? [...new Set(incoming.flatMap((e) => inherited(e.from, seen).map((p) => joinRoute(p, e.prefix))))].slice(0, 50) : [""];
     memo.set(file, res);
     return res;
   };
@@ -327,8 +356,84 @@ function dedupe(facts: Fact[]): Fact[] {
   });
 }
 
-/** web-tree-sitter changed hasError between a method and a getter across versions; accept both. */
-function hasParseError(n: unknown): boolean {
-  const v = (n as { hasError: unknown }).hasError;
-  return typeof v === "function" ? Boolean(v.call(n)) : Boolean(v);
+type ReadResult = { ex: FileExtract; ms: number } | { error: string } | { timeout: true };
+
+/**
+ * Reads code files in a worker thread with a watchdog: a file that takes longer than FILE_TIMEOUT_MS
+ * (a parser stuck recovering from errors, an extractor on pathological input) is given up on, the
+ * worker is stopped, and the next file gets a fresh one. Falls back to reading in this thread when a
+ * worker cannot be started (e.g. running from the TypeScript sources).
+ */
+class FileReader {
+  private worker?: Worker;
+  private inThread = false;
+  private nextId = 1;
+  private pending?: { id: number; done: (r: ReadResult) => void };
+
+  async read(job: Omit<FileJob, "id">): Promise<ReadResult> {
+    if (!this.worker && !this.inThread) this.start();
+    const worker = this.worker;
+    if (!worker) {
+      try {
+        return await extractFile(job);
+      } catch (e) {
+        return { error: (e as Error).message };
+      }
+    }
+    const id = this.nextId++;
+    return new Promise<ReadResult>((resolve) => {
+      const timer = setTimeout(() => {
+        this.pending = undefined;
+        this.stop();
+        resolve({ timeout: true });
+      }, FILE_TIMEOUT_MS);
+      this.pending = {
+        id,
+        done: (r) => {
+          clearTimeout(timer);
+          this.pending = undefined;
+          resolve(r);
+        },
+      };
+      worker.postMessage({ id, ...job } satisfies FileJob);
+    });
+  }
+
+  close(): void {
+    this.stop();
+  }
+
+  private start(): void {
+    const url = new URL("./scan-worker.js", import.meta.url);
+    if (process.env.KBX_NO_WORKER || !existsSync(fileURLToPath(url))) {
+      this.inThread = true;
+      return;
+    }
+    let w: Worker;
+    try {
+      w = new Worker(url);
+    } catch {
+      this.inThread = true;
+      return;
+    }
+    w.unref();
+    w.on("message", (m: FileResult) => {
+      if (this.pending?.id !== m.id) return;
+      this.pending.done("error" in m ? { error: m.error } : { ex: m.ex, ms: m.ms });
+    });
+    const lost = (why: string) => {
+      if (this.worker !== w) return;
+      this.worker = undefined;
+      this.pending?.done({ error: why });
+    };
+    w.on("error", (e) => lost(`reading failed (${e.message})`));
+    w.on("exit", (code) => lost(`reading stopped (worker exit ${code})`));
+    this.worker = w;
+  }
+
+  private stop(): void {
+    const w = this.worker;
+    this.worker = undefined;
+    if (w) void w.terminate();
+  }
 }
