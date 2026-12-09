@@ -39,6 +39,7 @@ for (const dir of dirs) {
   if (!manifest.license) bad("no license");
   // assets read at runtime, outside dist/*.js
   if (name === "@kbx/docs" && ![...files.keys()].some((f) => f.startsWith("package/templates/"))) bad("templates/ missing");
+  if (name === "@kbx/docs" && ![...files.keys()].some((f) => f.startsWith("package/layouts/sdlc/"))) bad("layouts/ missing");
   if (name === "@kbx/studio" && !has("dist/web/index.html")) bad("dist/web missing (pnpm build builds the web app)");
   if ([...files.keys()].some((f) => /\/(test|src)\/|\.tsbuildinfo$/.test(f))) bad("ships sources, tests or build info");
 

@@ -6,7 +6,7 @@ import { Command } from "commander";
 import pc from "picocolors";
 import { KbIndex, KbStore, SPEC_VERSION, checkKb, checkSpecCompat, readManifest, writeManifest, type Manifest, type ReconcileReport } from "@kbx/spec";
 import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, writeUseCases, writeOverview, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery } from "@kbx/discovery";
-import { generateDocs, listTemplates } from "@kbx/docs";
+import { generateDocs, layoutDir, listLayouts, listTemplates } from "@kbx/docs";
 import { LLM_TASKS, ollamaModels, pickLocalModel } from "@kbx/llm";
 import { llmRouter } from "./llm.js";
 import { verifyKb } from "@kbx/verify";
@@ -297,18 +297,22 @@ async function readStdin(): Promise<string> {
 // ---------------------------------------------------------------- docs
 program
   .command("docs")
-  .description("render composed documents (BRD, functional spec, HLD, LLD, WBS, traceability, test strategy) into kb/_docs")
+  .description("render composed documents (BRD, functional spec, HLD, LLD, WBS, traceability, test strategy) into kb/_docs, and the documentation trees (layouts) in kb.yaml")
   .option("--only <name...>", "render only these templates")
-  .option("--list", "list available templates")
-  .action(async (o: { only?: string[]; list?: boolean }) => {
+  .option("--layout <name...>", "render these documentation trees (e.g. sdlc → kb/_sdlc), besides kb.yaml layouts")
+  .option("--list", "list available templates and layouts")
+  .action(async (o: { only?: string[]; layout?: string[]; list?: boolean }) => {
     const cfg = await loadConfig();
     const manifest = await requireManifest(cfg);
     if (o.list) {
       for (const t of await listTemplates(cfg.kbAbs))
         console.log(`${t.name.padEnd(18)} ${t.title.padEnd(36)} ${pc.dim(t.source)}${manifest.docs.includes(t.name) || t.name === "index" ? "" : pc.dim(" (not in kb.yaml docs)")}`);
+      for (const l of await listLayouts(cfg.kbAbs))
+        console.log(`${l.name.padEnd(18)} ${`layout → kb/${layoutDir(l.name)}`.padEnd(36)} ${pc.dim(l.source)}${manifest.layouts.includes(l.name) ? "" : pc.dim(" (not in kb.yaml layouts)")}`);
       return;
     }
-    await docs(new KbStore(cfg.kbAbs), manifest, o.only);
+    const layouts = o.layout ? [...new Set([...(o.only ? [] : manifest.layouts), ...o.layout])] : undefined;
+    await docs(new KbStore(cfg.kbAbs), manifest, o.only, layouts);
   });
 
 // ---------------------------------------------------------------- studio
@@ -547,9 +551,10 @@ async function enrich(cfg: ResolvedConfig, store: KbStore, force: boolean) {
   if (noLinks) console.log(pc.dim(`  ${noLinks} feature(s) have no linked screens or APIs yet, so no use case`));
 }
 
-async function docs(store: KbStore, manifest: Manifest, only?: string[]) {
-  const r = await generateDocs({ store, manifest, only });
-  ok(`documents: ${r.written.length} written, ${r.unchanged.length} unchanged ${pc.dim(`(${path.relative(process.cwd(), store.abs("_docs")) || "_docs"})`)}`);
+async function docs(store: KbStore, manifest: Manifest, only?: string[], layouts?: string[]) {
+  const r = await generateDocs({ store, manifest, only, layouts });
+  const dirs = ["_docs", ...(layouts ?? (only ? [] : manifest.layouts)).map(layoutDir)].map((d) => path.relative(process.cwd(), store.abs(d)) || d);
+  ok(`documents: ${r.written.length} written, ${r.unchanged.length} unchanged ${pc.dim(`(${dirs.join(", ")})`)}`);
   for (const w of r.warnings) console.log(pc.yellow(`  ⚠ ${w}`));
 }
 

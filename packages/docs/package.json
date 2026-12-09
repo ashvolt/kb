@@ -13,7 +13,8 @@
   },
   "files": [
     "dist",
-    "templates"
+    "templates",
+    "layouts"
   ],
   "license": "Apache-2.0",
   "engines": {
@@ -21,6 +22,7 @@
   },
   "dependencies": {
     "@kbx/spec": "workspace:*",
+    "fast-glob": "^3.3.3",
     "yaml": "^2.9.1"
   }
 }

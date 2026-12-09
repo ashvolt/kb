@@ -76,6 +76,8 @@ docs:                     # composed documents to generate (default: all built-i
   - wbs
   - traceability
   - test-strategy
+layouts:                  # documentation trees generated as views over the KB (default: none)
+  - sdlc                  # → _sdlc/00-Home … 15-Sample-Project (see §6.2)
 ```
 
 **Views.** The normal KB is `as-is`: it describes the system as it is. A modernization effort creates a second root with `view: to-be` and a `baseline`. Nodes in a to-be view link to the as-is node they replace or keep through `traces_to` edges. The difference between the two views is the migration backlog.
@@ -446,6 +448,18 @@ columns: [title, summary, edges.calls]
 
 The renderer replaces each block with Markdown. The output is written to `_docs/<name>.md`, with a header saying it is generated and from which template. Templates in `_templates/<name>.md` override the built-in templates with the same name.
 
+### 6.2 Layouts
+
+A layout is a documentation tree generated over the same graph, for teams that expect a fixed folder structure. The KB itself keeps its one-page-per-thing layout; a layout is only a view, written to `_<name>/` (so it is never read as nodes).
+
+A layout is a folder of files: the built-in `sdlc` layout (00-Home, 01-Business … 15-Sample-Project) ships with the renderer, and a KB may override any file, or define a whole layout, in `_templates/layouts/<name>/`.
+
+- Every `README.md` is a template (directives, `{{…}}` substitution) rendered with links relative to its own folder, and rewritten on every run. A README that contains only a `document: <template>` block renders that composed document in place; for `traceability` the CSV is written next to it.
+- Every other file (`Templates/`, `Samples/`) is copied once if absent, and then belongs to people: writers never overwrite it.
+- Markdown pages people add to a layout folder are never touched; the folder's README lists them under "Pages in this folder".
+
+In `sdlc`, folders whose content the KB holds are filled from it; their `Templates/` show the KB page to add (frontmatter and sections), not a document to write. Folders only people can write (business case, security, release, operations, governance, standards) say so, with a blank template and a worked sample.
+
 ### 6.1 Directives (v0.1)
 
 | Directive | Output |
@@ -497,6 +511,6 @@ A **conforming writer**:
 
 ## Changelog
 
-- **0.1.2**: `performs` edge (UserFlow → Interaction, Role/Persona → UserFlow); UserFlow `steps` detail, `source`, `file`, `role`; `verifies` may target UserFlow and Interaction. Additive: 0.1.1 KBs stay valid.
+- **0.1.2**: manifest `layouts` and layouts (§6.2); `performs` edge (UserFlow → Interaction, Role/Persona → UserFlow); UserFlow `steps` detail, `source`, `file`, `role`; `verifies` may target UserFlow and Interaction. Additive: 0.1.1 KBs stay valid.
 - **0.1.1**: Interaction type (user actions and their threads); Endpoint `handlerChain`, `dataAccess` (with `columns`) and `validation`; Entity `table`, `store`, column details; database Integrations (`kind: database`); Component `framework`, `selector`, `inputs`, `outputs`, `template`. Additive: 0.1.0 KBs stay valid.
 - **0.1.0**: initial draft: layout, manifest and views, ontology (37 types, 23 edges), two-dimensional lifecycle, ownership and reconciliation with a committed ledger, composed-document directives.

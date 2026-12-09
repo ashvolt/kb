@@ -1,0 +1,3 @@
+```kbx
+document: functional-spec
+```

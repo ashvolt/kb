@@ -26,6 +26,7 @@ Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/k
 - **Two lifecycles.** *Truth status* (`proposed → approved → verified`, plus `draft`, `changed`, `stale`…) is separate from *work-item state* (`todo → in-progress → done`).
 - **Ownership rules.** Generated and human content coexist: tools rewrite only their own `kbx:auto` blocks and the edges they wrote before, recorded in a committed provenance ledger. Nothing is ever deleted automatically.
 - **Composed documents.** BRD, functional spec, HLD, LLD, WBS, traceability matrix and test strategy are Markdown templates with `kbx` query blocks, rendered from the graph. The traceability matrix reads both ways: from requirements and features down to code, and from each user action on a screen through the API, the server's checks and the tables it touches, with gaps marked; the same rows are written to `kb/_docs/traceability.csv` for spreadsheets and audits.
+- **Documentation tree (layout).** For teams that expect a fixed folder structure, `layouts: [sdlc]` in `kb.yaml` (or `kbx docs --layout sdlc`) also writes `kb/_sdlc/`: 00-Home, 01-Business … 15-Sample-Project, each folder's README filled from the KB (capability maps, journeys, BRD, HLD, RTM with its CSV, APIs, database, test cases, metrics…). Folders only people can write (business case, security, release, operations, governance) get a blank template and a worked sample; templates, samples and pages people add are never overwritten. Override any file in `kb/_templates/layouts/sdlc/`.
 
 ## Modules
 
@@ -68,7 +69,8 @@ kbx work start STORY-… · kbx work submit   # branch + context pack, then a pu
 kbx agent run STORY-… --submit             # or let an agent build it: tests + verify must pass
 kbx sync · kbx cr accept                   # merged → done; verified nodes → verified
 kbx export sync jira CR-…                  # mirror the CR's epic/stories/tasks in a tracker; state syncs both ways
-kbx docs --list                            # composed document templates
+kbx docs --list                            # composed document templates and layouts
+kbx docs --layout sdlc                     # + the 00–15 documentation tree in kb/_sdlc
 kbx check                                  # validate against the spec
 kbx impact ENT-order                       # blast radius of changing Order
 kbx ls -t Endpoint · kbx show PAGE-orders · kbx search export csv · kbx plugins

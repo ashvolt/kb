@@ -145,6 +145,8 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | D-02 | Documents from a discovered KB: features and rules in the functional spec, stakeholders in the BRD, endpoints in the LLD | as described | pipeline.test | ✅ |
 | D-03 | Rejected (deprecated) pages are left out of documents unless a template asks for that status | as described | render.test | ✅ |
 | D-04 | Open questions from sources appear in the BRD with a link to their source; BRD lists users and roles | as described | render.test; pipeline.test | ✅ |
+| D-10 | `sdlc` layout: the 00–15 tree in `_sdlc/`, READMEs rendered from the KB with links that resolve from nested folders, BRD/FRD/HLD/LLD/WBS/RTM rendered in place (RTM with its CSV), human-only folders with template and sample; the store never reads it as nodes | as described | layout.test | ✅ |
+| D-11 | Layout ownership: templates, samples and pages people add are never overwritten; added pages listed in the folder README; `_templates/layouts/` overrides a README; `kb.yaml` layouts render with `kbx docs`; a second run writes nothing | as described | layout.test | ✅ |
 | D-05 | Every document opens with document control (status of the content, sources) and an introduction (purpose, scope by module, how to read it) | as described | pipeline.test | ✅ |
 | D-06 | Functional spec describes each feature in full: use case, screens, APIs (🔒 when the code checks access), data, rules, acceptance criteria | as described | pipeline.test | ✅ |
 | D-07 | LLD: API details per module (parameters, body, responses, access checks, callers) and a data dictionary | as described | pipeline.test | ✅ |

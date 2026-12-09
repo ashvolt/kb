@@ -253,6 +253,9 @@ importers:
       '@kbx/spec':
         specifier: workspace:*
         version: link:../spec
+      fast-glob:
+        specifier: ^3.3.3
+        version: 3.3.3
       yaml:
         specifier: ^2.9.1
         version: 2.9.1

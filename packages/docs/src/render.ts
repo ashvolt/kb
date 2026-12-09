@@ -7,6 +7,7 @@ import type { KbNode, KbStore, Manifest } from "@kbx/spec";
 import { renderDirective, STATUS_LEGEND } from "./directives.js";
 import { Graph, linker } from "./query.js";
 import { threadCsv, threadRows } from "./rtm.js";
+import { generateLayout } from "./layout.js";
 
 export const DOCS_DIR = "_docs";
 export const TEMPLATES_DIR = "_templates";
@@ -83,7 +84,7 @@ export interface GenerateReport {
 }
 
 /** Render the manifest's docs (or `only`) into <kb>/_docs/, plus the KB landing page index.md. */
-export async function generateDocs(opts: { store: KbStore; manifest: Manifest; only?: string[] }): Promise<GenerateReport> {
+export async function generateDocs(opts: { store: KbStore; manifest: Manifest; only?: string[]; layouts?: string[] }): Promise<GenerateReport> {
   const { nodes, issues } = await opts.store.loadAll();
   const graph = new Graph(nodes);
   const templates = new Map((await listTemplates(opts.store.root)).map((t) => [t.name, t]));
@@ -124,6 +125,13 @@ export async function generateDocs(opts: { store: KbStore; manifest: Manifest; o
     }
   }
   if (!opts.only) await emit("index.md", "index");
+  // documentation trees (layouts) over the same graph
+  for (const name of opts.layouts ?? (opts.only ? [] : opts.manifest.layouts)) {
+    const r = await generateLayout({ store: opts.store, manifest: opts.manifest, name, nodes, graph });
+    report.written.push(...r.written);
+    report.unchanged.push(...r.unchanged);
+    report.warnings.push(...r.warnings);
+  }
   return report;
 }
 
