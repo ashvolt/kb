@@ -17,7 +17,7 @@ import {
   type KbStore,
   type NodeStatus,
 } from "@kbx/spec";
-import { cacheId, type LlmProvider, type LlmRouter } from "@kbx/llm";
+import { cacheId, concurrencyOf, mapPool, type LlmProvider, type LlmRouter } from "@kbx/llm";
 import { threadChecks } from "./thread.js";
 
 export type Outcome = "pass" | "info" | "warn" | "fail";
@@ -109,6 +109,32 @@ export async function verifyKb(o: VerifyOptions): Promise<VerifyReport> {
   let written = 0;
   const fileCache = new Map<string, string[] | null>();
 
+  // critic calls are independent: split across `concurrency` model instances before the page loop
+  const critiques = new Map<string, Check[]>();
+  if (critic) {
+    const cdir = path.join(o.workDir, "critique");
+    const gate = o.critiqueGate ?? "unsupported";
+    const todo = nodes.filter((n) => n.fm.origin !== "human");
+    let k = 0;
+    const res = await mapPool(todo, concurrencyOf(critic), async (n) => {
+      o.progress?.(`critique ${++k}/${todo.length} ${n.fm.id}`);
+      const out: Check[] = [];
+      const summary = getAutoBlock(n.body, "summary");
+      if (summary && summary !== SUMMARY_PLACEHOLDER && !hasAutoBlock(n.body, "sources")) {
+        const snippet = await codeSnippet(o.repo, n.fm.evidence.code, fileCache);
+        if (snippet) out.push(await critiqueSummary(critic, n, nodes, summary, snippet, cdir, gate));
+      }
+      // the model-written "How it works" of a component, against the actions found in its code
+      const spec = getAutoBlock(n.body, "uispec")?.replace(/^<!-- kbx:uispec inputs=[0-9a-f]+ out=[0-9a-f]+ -->\n?/, "").trim();
+      if (spec && !spec.startsWith("_No ")) {
+        const acts = interactionFacts(n, nodes);
+        if (acts) out.push(await critiqueSummary(critic, n, nodes, spec.replace(/\n+_Written by a model[\s\S]*$/, ""), acts, cdir, gate, "description", "Actions found in the code"));
+      }
+      return out;
+    });
+    todo.forEach((n, i) => critiques.set(n.fm.id, res[i]!));
+  }
+
   for (const [i, n] of nodes.entries()) {
     o.progress?.(`verify ${i + 1}/${nodes.length} ${n.fm.id}`);
     const checks: Check[] = [...(structural.get(n.fm.id) ?? [])];
@@ -145,20 +171,8 @@ export async function verifyKb(o: VerifyOptions): Promise<VerifyReport> {
       if (p && !/[:{*]/.test(p)) checks.push(await probe(o.probe, p));
     }
 
-    // 5. critique of machine-written summaries against the code they describe
-    if (critic && n.fm.origin !== "human") {
-      const summary = getAutoBlock(n.body, "summary");
-      if (summary && summary !== SUMMARY_PLACEHOLDER && !hasAutoBlock(n.body, "sources")) {
-        const snippet = await codeSnippet(o.repo, code, fileCache);
-        if (snippet) checks.push(await critiqueSummary(critic, n, nodes, summary, snippet, path.join(o.workDir, "critique"), o.critiqueGate ?? "unsupported"));
-      }
-      // the model-written "How it works" of a component, against the actions found in its code
-      const spec = getAutoBlock(n.body, "uispec")?.replace(/^<!-- kbx:uispec inputs=[0-9a-f]+ out=[0-9a-f]+ -->\n?/, "").trim();
-      if (spec && !spec.startsWith("_No ")) {
-        const acts = interactionFacts(n, nodes);
-        if (acts) checks.push(await critiqueSummary(critic, n, nodes, spec.replace(/\n+_Written by a model[\s\S]*$/, ""), acts, path.join(o.workDir, "critique"), o.critiqueGate ?? "unsupported", "description", "Actions found in the code"));
-      }
-    }
+    // 5. critique of machine-written summaries against the code they describe (run above, split across instances)
+    checks.push(...(critiques.get(n.fm.id) ?? []));
 
     for (const c of checks) counts[c.outcome]++;
     const before = { confidence: n.fm.confidence, status: n.fm.status };

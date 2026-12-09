@@ -1,6 +1,6 @@
 {
   "name": "@kbx/spec",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "KB Format Specification: ontology, schemas, file store, graph index, reconciliation",
   "type": "module",
   "main": "dist/index.js",

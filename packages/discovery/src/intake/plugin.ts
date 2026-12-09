@@ -6,6 +6,7 @@ import { findByTitle } from "../titles.js";
 import { makeId, nodePath, slugify, stableHash, type EdgeType, type NodeDraft, type NodeType } from "@kbx/spec";
 import { definePlugin } from "../plugin.js";
 import { extractChunk, cleanQuestion, isOpenDecision, questionGrounded, quoteSupport, repairQuotes, type ExtractedItem, type IntakeType } from "./extract.js";
+import { concurrencyOf, mapPool } from "@kbx/llm";
 import { chunkText, extractText, kindOf } from "./text.js";
 
 export const INTAKE_PLUGIN_ID = "discovery.intake";
@@ -83,12 +84,13 @@ export const intakePlugin = definePlugin({
       perSource.set(srcId, rec);
       const chunks = chunkText(text, o.chunkChars ?? 8000);
       // a part whose answer loops is split in half and asked again: a shorter text gives a shorter answer
-      const queue = chunks.map((chunk, i) => ({ chunk, label: `${i + 1}/${chunks.length}` }));
-      for (let next = queue.shift(); next; next = queue.shift()) {
-        const { chunk, label } = next;
+      // the parts are independent: split across `concurrency` model instances, then used in part order
+      // (the same result however many ran at once)
+      const cacheDir = path.join(ctx.workDir, "extractions");
+      type Part = { chunk: string; ex: Awaited<ReturnType<typeof extractChunk>>; fixed: Map<ExtractedItem, string | undefined> } | { failed: string };
+      const ask = async (chunk: string, label: string): Promise<Part[]> => {
         chunksTotal++;
         ctx.progress?.(`intake ${f.shown} ${label}`);
-        const cacheDir = path.join(ctx.workDir, "extractions");
         let ex: Awaited<ReturnType<typeof extractChunk>>;
         try {
           ex = await extractChunk(llm, chunk, { source: f.shown, cacheDir });
@@ -96,19 +98,27 @@ export const intakePlugin = definePlugin({
           const why = (e as Error).message;
           const halves = /repeating itself/.test(why) && chunk.length >= 1200 ? chunkText(chunk, Math.ceil(chunk.length / 2) + 200) : [];
           if (halves.length > 1) {
-            queue.unshift(...halves.map((h, k) => ({ chunk: h, label: `${label}.${k + 1}` })));
-            continue;
+            const out: Part[] = [];
+            for (const [k, h] of halves.entries()) out.push(...(await ask(h, `${label}.${k + 1}`)));
+            return out;
           }
           // keep going so the other answers are cached; the step fails at the end and changes nothing
-          failures.push(`${f.shown} part ${label}: ${why}`);
-          continue;
+          return [{ failed: `${f.shown} part ${label}: ${why}` }];
         }
-        // a question must be about this text; models also ask about things it never mentions
-        for (const q of ex.questions) (questionGrounded(q, chunk) ? rec.questions : rec.droppedQuestions).push(cleanQuestion(q));
         // one repair round for quotes that are missing or not in the text; the answer is checked again
         const weak = ex.items.filter((item) => quoteSupport(item.quote, chunk) < minSupport);
         const repaired = await repairQuotes(llm, chunk, weak, { cacheDir }).catch(() => weak.map(() => undefined));
-        const fixed = new Map(weak.map((item, i) => [item, repaired[i]]));
+        return [{ chunk, ex, fixed: new Map(weak.map((item, i) => [item, repaired[i]])) }];
+      };
+      const parts = (await mapPool(chunks, concurrencyOf(llm), (chunk, i) => ask(chunk, `${i + 1}/${chunks.length}`))).flat();
+      for (const part of parts) {
+        if ("failed" in part) {
+          failures.push(part.failed);
+          continue;
+        }
+        const { chunk, ex, fixed } = part;
+        // a question must be about this text; models also ask about things it never mentions
+        for (const q of ex.questions) (questionGrounded(q, chunk) ? rec.questions : rec.droppedQuestions).push(cleanQuestion(q));
         for (const item0 of ex.items) {
           const again = fixed.get(item0);
           const item = again && quoteSupport(again, chunk) >= minSupport ? { ...item0, quote: again } : item0;

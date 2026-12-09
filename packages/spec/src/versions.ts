@@ -1,0 +1,41 @@
+/**
+ * Versions of kbx's steps, to tell which code produced a KB page, a debug log or a run.
+ *
+ * kbx as a whole has one version (packages/cli/package.json, shown by `kbx --version`). Each step
+ * below also has its own, so a change to one step is visible on its own. When a change alters what
+ * a step produces or how it behaves, bump that step here and add a line to CHANGELOG.md:
+ *   - patch (1.0.x): a fix; same kind of output
+ *   - minor (1.x.0): new things found or written; old output still valid
+ *   - major (x.0.0): output changes shape, or a rerun changes existing pages
+ *
+ * These are not the prompt versions inside steps (features-1, intake-2, critique-3): those are part of
+ * cache keys and change only when a prompt changes, so cached model answers are not reused.
+ */
+export const STEP_VERSIONS = {
+  /** discover: reading code (tree-sitter, worker + watchdog), routes, call graph, checks */
+  scan: "1.4.0",
+  /** discover: facts -> pages (drafts), ids, links */
+  derive: "1.2.1",
+  /** discover: writing pages into the KB (reconcile) */
+  reconcile: "1.0.0",
+  /** features: proposing features from a code-only KB (split across model instances) */
+  features: "1.2.0",
+  /** discover --enrich / enrich: page summaries */
+  enrich: "1.1.0",
+  /** enrich: use cases, overview, component "How it works" */
+  narratives: "1.1.0",
+  /** intake: BRDs, PRDs, notes, PDFs -> business pages */
+  intake: "1.3.0",
+  /** verify: evidence checks, thread, probe */
+  verify: "1.1.0",
+  /** verify --critique: second model checking machine-written text */
+  critique: "1.1.0",
+  /** docs: composed documents and layouts (sdlc) */
+  docs: "1.1.0",
+  /** studio: the browser editor */
+  studio: "1.1.0",
+  /** llm: providers, routing, concurrency, retries */
+  llm: "1.1.0",
+} as const;
+
+export type StepName = keyof typeof STEP_VERSIONS;

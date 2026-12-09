@@ -3,6 +3,7 @@ import { AnthropicProvider } from "./anthropic.js";
 import { OpenAICompatibleProvider } from "./openai-compatible.js";
 import { CommandProvider } from "./command.js";
 import type { LlmProvider } from "./types.js";
+import { InstrumentedProvider, defaultConcurrency } from "./instrument.js";
 
 export function createProvider(name: string, cfg: ProviderConfig): LlmProvider {
   switch (cfg.kind) {
@@ -67,6 +68,7 @@ export function kiroArgs(cfg: Extract<ProviderConfig, { kind: "kiro" }>): string
  */
 export class LlmRouter {
   private cache = new Map<string, LlmProvider>();
+  private wrapped = new Map<string, InstrumentedProvider>();
 
   private told = new Set<string>();
 
@@ -100,6 +102,13 @@ export class LlmRouter {
         this.notify?.(`${task}: data for this step goes to ${p.service ?? "a cloud service"} (provider "${name}")`);
       }
     }
-    return p;
+    const key = `${task}|${name}`;
+    let w = this.wrapped.get(key);
+    if (!w) {
+      const jobs = Number(process.env.KBX_JOBS) || this.cfg.concurrency || defaultConcurrency(p);
+      w = new InstrumentedProvider(p, task, Math.max(1, Math.min(16, jobs)));
+      this.wrapped.set(key, w);
+    }
+    return w;
   }
 }

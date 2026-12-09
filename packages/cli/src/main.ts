@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -18,17 +18,43 @@ import { registerKiroCommands } from "./kiro-cmds.js";
 import { printReviewHint, registerReviewCommands } from "./review-cmds.js";
 import { reviewHint } from "./review.js";
 import { suggestNext } from "./next.js";
+import { recordRuns, versionLine, versionReport } from "./runinfo.js";
 
 const program = new Command();
-const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 program
   .name("kbx")
   .description("Knowledge base for your application: discover → document → plan → build")
-  .version(version)
+  .version(versionLine())
   .option("--llm <profile>", "LLM profile for this run (llm.profiles in kbx.config.json), e.g. local or kiro; same as KBX_LLM")
-  .hook("preAction", () => {
-    const profile = program.opts<{ llm?: string }>().llm;
-    if (profile) process.env.KBX_LLM = profile;
+  .option("--debug", "write every step, its timing and each model call to .kbx/logs/ (to find a step that is slow or stuck)")
+  .option("-j, --jobs <n>", "model calls one step runs at once (features, enrich, intake, critique); overrides llm.concurrency")
+  .hook("preAction", async (_root, action) => {
+    const g = program.opts<{ llm?: string; debug?: boolean; jobs?: string }>();
+    if (g.llm) process.env.KBX_LLM = g.llm;
+    if (g.jobs !== undefined) {
+      const n = Number(g.jobs);
+      if (!Number.isInteger(n) || n < 1 || n > 16) throw new Error(`--jobs must be a whole number from 1 to 16 (got "${g.jobs}")`);
+      process.env.KBX_JOBS = String(n);
+    }
+    // the command as typed after "kbx" (subcommands like "review accept" included)
+    const names: string[] = [];
+    for (let c: Command | null = action; c && c !== program; c = c.parent) names.unshift(c.name());
+    const command = names.join(" ");
+    if (command === "version") return;
+    const workAbs = await loadConfig()
+      .then((c) => c.workAbs)
+      .catch(() => path.resolve(".kbx"));
+    const args = process.argv.slice(2);
+    if (g.debug || process.env.KBX_DEBUG) startDebugLog(workAbs, command, args);
+    recordRuns(workAbs, command, args);
+  });
+
+// ---------------------------------------------------------------- version
+program
+  .command("version")
+  .description("kbx version, the commit it was built from and each step's version (include this when reporting a problem)")
+  .action(() => {
+    for (const l of versionReport()) console.log(l);
   });
 
 // ---------------------------------------------------------------- init
@@ -81,12 +107,10 @@ program
   .option("--enrich", "write plain-language summaries with the 'summarize' LLM route")
   .option("--force-enrich", "re-summarise nodes that already have a generated summary")
   .option("--no-docs", "skip regenerating composed documents")
-  .option("--debug", "write each step and its timing to .kbx/debug.log (to find a step that is slow or stuck)")
-  .action(async (o: { plugin?: string[]; enrich?: boolean; forceEnrich?: boolean; docs: boolean; debug?: boolean }) => {
+  .action(async (o: { plugin?: string[]; enrich?: boolean; forceEnrich?: boolean; docs: boolean }) => {
     const cfg = await loadConfig();
     const manifest = await requireManifest(cfg);
     const store = new KbStore(cfg.kbAbs);
-    if (o.debug || process.env.KBX_DEBUG) startDebugLog(cfg, "discover");
     await runPlugins(cfg, store, o.plugin ?? cfg.discovery.plugins);
     if (o.enrich || o.forceEnrich) await enrich(cfg, store, !!o.forceEnrich);
     if (o.docs) {
@@ -101,16 +125,21 @@ program
   });
 
 /**
- * A fresh .kbx/debug.log for this run. Every progress message and step goes in as it happens, so the
- * last line names the step a stuck run is on, even after Ctrl+C.
+ * A debug log for this run in .kbx/logs/<time>-<command>.log (the last 30 are kept). It starts with the
+ * kbx, commit and step versions; every progress message, step and model call goes in as it happens, so
+ * the last line names the step a stuck run is on, even after Ctrl+C.
  */
-function startDebugLog(cfg: ResolvedConfig, command: string) {
-  const file = path.join(cfg.workAbs, "debug.log");
+function startDebugLog(workAbs: string, command: string, args: string[]) {
+  const dir = path.join(workAbs, "logs");
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const file = path.join(dir, `${stamp}-${command.replace(/\s+/g, "-")}.log`);
   process.env.KBX_DEBUG = "1";
   process.env.KBX_DEBUG_FILE = file;
   try {
-    mkdirSync(cfg.workAbs, { recursive: true });
-    writeFileSync(file, `kbx ${command} | node ${process.version} | ${process.platform} | ${new Date().toISOString()}\n`);
+    mkdirSync(dir, { recursive: true });
+    const old = readdirSync(dir).filter((f) => f.endsWith(".log")).sort();
+    for (const f of old.slice(0, Math.max(0, old.length - 29))) rmSync(path.join(dir, f), { force: true });
+    writeFileSync(file, [`kbx ${args.join(" ")} (${command})`,`started ${new Date().toISOString()}`, ...versionReport(), `jobs: ${process.env.KBX_JOBS ?? "from config"}`, ""].join("\n") + "\n");
   } catch (e) {
     warn(`cannot write ${rel(file)}: ${(e as Error).message}`);
     return;
@@ -671,4 +700,7 @@ function statusTag(s: string) {
   return (c[s] ?? pc.dim)(`[${s}]`);
 }
 
-program.parseAsync().catch((e: Error) => fail(e.message));
+program.parseAsync().catch((e: Error) => {
+  debugLog(`error: ${e.stack ?? e.message}`, true);
+  fail(e.message);
+});

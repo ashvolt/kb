@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { EXT_LANG } from "./ts-util.js";
-import { debugLog, debugOn } from "../debug.js";
+import { debugLog, debugOn } from "@kbx/llm";
 import { extractFile, type FileJob, type FileResult } from "./scan-worker.js";
 import { extractPrisma } from "./extractors/prisma.js";
 import { apiContract } from "./contract.js";

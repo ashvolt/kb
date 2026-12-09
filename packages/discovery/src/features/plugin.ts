@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getAutoBlock, makeId, nodePath, slugify, stableHash, SUMMARY_PLACEHOLDER, type EdgeType, type KbNode, type NodeDraft } from "@kbx/spec";
-import { cacheId, type LlmProvider } from "@kbx/llm";
+import { cacheId, concurrencyOf, mapPool, type LlmProvider } from "@kbx/llm";
 import { definePlugin } from "../plugin.js";
 import { findByTitle } from "../titles.js";
 import { jsonList } from "../intake/extract.js";
@@ -104,40 +104,71 @@ export const featuresPlugin = definePlugin({
     let calls = 0;
     let candidates = 0;
 
-    for (const [mod, members] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
-      if (!members.some((m) => MEMBER_TYPES.has(m.fm.type))) continue;
+    // Each module's calls run on their own (its second round depends only on its own first round), so
+    // modules are split across `concurrency` model instances. Answers are applied afterwards in module
+    // order: the features found do not depend on how many ran at once.
+    const jobs = [...groups]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .filter(([, members]) => members.some((m) => MEMBER_TYPES.has(m.fm.type)))
+      .map(([mod, members]) => ({ mod, batches: batches(members, facts, o.maxFacts ?? 12000) }));
+    const totalBatches = jobs.reduce((n, j) => n + j.batches.length, 0);
+    const jobsAtOnce = concurrencyOf(llm);
+    let started = 0;
+    let running = 0;
+    const answers = await mapPool(jobs, jobsAtOnce, async ({ mod, batches: modBatches }) => {
       const modTitle = byId.get(mod)?.fm.title ?? "(no module)";
-      for (const batch of batches(members, facts, o.maxFacts ?? 12000)) {
-        ctx.progress?.(`features ${modTitle}`);
-        const prompt = [
-          `Module: ${modTitle}`,
-          others.length ? `Existing features:\n${others.map((f) => `- ${f.fm.title}`).join("\n")}` : "Existing features: none",
-          `Facts:\n\n${batch.map((n) => facts.get(n.fm.id)).join("\n\n")}`,
-        ].join("\n\n");
-        calls++;
-        const out = await cached(llm, prompt, path.join(ctx.workDir, "proposals")).catch((e: Error) => (failures.push(`${modTitle}: ${e.message}`), [] as FeatureCandidate[]));
-        const inBatch = new Set(batch.map((n) => n.fm.id));
-        for (const c of out) consider(c, inBatch, mod);
-
-        // coverage round: small models name a few features and leave most parts out. The parts no feature
-        // claims go back once, with the features found so far, to be attached or to form new features.
-        const open = batch.filter((n) => COVERAGE_TYPES.has(n.fm.type) && !links.has(n.fm.id) && !claimed.has(n.fm.id));
-        if (open.length && o.coverage !== false) {
-          const found = [...new Set(acceptedByModule.get(mod) ?? [])].map((id) => all.get(id)?.fm.title ?? accepted.get(id)?.c.title ?? "").filter(Boolean);
-          const known = [...new Set([...others.map((f) => f.fm.title), ...found])];
-          const again = [
+      const rounds: { out: FeatureCandidate[]; ids: Set<string> }[] = [];
+      const found: string[] = []; // titles this module's answers would add, for its second rounds
+      const preview = (c: FeatureCandidate, ids: Set<string>) => {
+        const target = (c.existing && findByTitle(existingByTitle, c.existing)) || findByTitle(existingByTitle, c.title);
+        const id = target?.fm.id ?? makeId("Feature", c.title);
+        if (!target && all.get(id)?.fm.status === "deprecated") return undefined;
+        const verdict = judge(c, ids, byId, facts, adjacency);
+        if ("why" in verdict) return undefined;
+        found.push(all.get(id)?.fm.title ?? c.title);
+        return verdict.members;
+      };
+      for (const batch of modBatches) {
+        started++;
+        running++;
+        ctx.progress?.(`features ${started}/${totalBatches}${jobsAtOnce > 1 ? ` (${running} running)` : ""} ${modTitle}`);
+        try {
+          const prompt = [
             `Module: ${modTitle}`,
-            known.length ? `Existing features:\n${known.map((t) => `- ${t}`).join("\n")}` : "Existing features: none",
-            `These parts are not in any feature yet. For each one, either add it to the existing feature it belongs to (set "existing" to that feature's exact title) or propose a new feature. Skip only infrastructure.`,
-            `Facts:\n\n${open.map((n) => facts.get(n.fm.id)).join("\n\n")}`,
+            others.length ? `Existing features:\n${others.map((f) => `- ${f.fm.title}`).join("\n")}` : "Existing features: none",
+            `Facts:\n\n${batch.map((n) => facts.get(n.fm.id)).join("\n\n")}`,
           ].join("\n\n");
           calls++;
-          const more = await cached(llm, again, path.join(ctx.workDir, "proposals")).catch((e: Error) => (warnings.push(`${modTitle}: second round skipped (${e.message})`), [] as FeatureCandidate[])); // optional: the first round stands
-          const openIds = new Set(open.map((n) => n.fm.id));
-          for (const c of more) consider(c, openIds, mod);
+          const out = await cached(llm, prompt, path.join(ctx.workDir, "proposals")).catch((e: Error) => (failures.push(`${modTitle}: ${e.message}`), [] as FeatureCandidate[]));
+          const inBatch = new Set(batch.map((n) => n.fm.id));
+          rounds.push({ out, ids: inBatch });
+          const claimedHere = new Set<string>();
+          for (const c of out) for (const m of preview(c, inBatch) ?? []) claimedHere.add(m);
+
+          // coverage round: small models name a few features and leave most parts out. The parts no feature
+          // claims go back once, with the features found so far, to be attached or to form new features.
+          const open = batch.filter((n) => COVERAGE_TYPES.has(n.fm.type) && !claimedHere.has(n.fm.id));
+          if (open.length && o.coverage !== false) {
+            const known = [...new Set([...others.map((f) => f.fm.title), ...found])];
+            const again = [
+              `Module: ${modTitle}`,
+              known.length ? `Existing features:\n${known.map((t) => `- ${t}`).join("\n")}` : "Existing features: none",
+              `These parts are not in any feature yet. For each one, either add it to the existing feature it belongs to (set "existing" to that feature's exact title) or propose a new feature. Skip only infrastructure.`,
+              `Facts:\n\n${open.map((n) => facts.get(n.fm.id)).join("\n\n")}`,
+            ].join("\n\n");
+            calls++;
+            const more = await cached(llm, again, path.join(ctx.workDir, "proposals")).catch((e: Error) => (warnings.push(`${modTitle}: second round skipped (${e.message})`), [] as FeatureCandidate[])); // optional: the first round stands
+            const openIds = new Set(open.map((n) => n.fm.id));
+            rounds.push({ out: more, ids: openIds });
+            for (const c of more) preview(c, openIds);
+          }
+        } finally {
+          running--;
         }
       }
-    }
+      return { mod, rounds };
+    });
+    for (const { mod, rounds } of answers) for (const r of rounds) for (const c of r.out) consider(c, r.ids, mod);
 
     function consider(c: FeatureCandidate, inBatch: Set<string>, mod: string) {
       candidates++;

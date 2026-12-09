@@ -229,7 +229,10 @@ git pull
 pnpm install
 pnpm build
 cd D:\work\my-app-kb
+kbx version
 ```
+
+`kbx version` shows the kbx version, the commit it was built from and the version of each step. The changes are listed in `CHANGELOG.md` in folder A. Include its output when you report a problem.
 
 If you described this repository before and want a clean run, delete what kbx wrote and keep your own files:
 
@@ -364,6 +367,14 @@ kbx discover -p features
 ```
 
 Check that features appear in `kb\` and that no errors are printed. Note how long it takes.
+
+**Faster: split the work across several Kiro instances.** The model steps (Steps 15–18) send many calls, one per module or page. kbx runs 3 kiro-cli processes at once by default; the progress line shows `features 23/80 (3 running)`. To choose the number for one run:
+
+```powershell
+kbx discover -p features --jobs 4
+```
+
+or for every run, in `kbx.config.json`: `"llm": { "concurrency": 4, ... }`. The result is the same whatever the number. More is faster until Kiro's rate limit: when Kiro answers "too many requests", kbx waits and retries by itself (shown in the debug log). If that happens often, use a lower number. With a local Ollama model the default is 1, because one GPU gains little from it.
 
 ### Step 17. Summaries, use cases, the system overview and screen descriptions
 
@@ -515,8 +526,10 @@ kbx never sends whole source files, and Kiro's agents have no tools to read them
 | Exit code 4, or "agent not found" | `kbx kiro init --global` (Step 9). |
 | `printed no answer`, or a timeout | Run `kiro-cli login` again, then the test in Step 2. |
 | Pages contain stray text, colour codes or "Thinking…" lines | kiro-cli printed more than the answer. Keep the output of Steps 2 and 9 and report it. |
+| Any command fails, is slow or seems stuck | Run it again with `--debug` (e.g. `kbx verify --critique --debug`). The log in `.kbx\logs\` starts with the kbx and step versions and lists every step, every model call (how long, how big, errors) and, after Ctrl+C, the step it was on. `.kbx\runs.jsonl` has one line per command run. Send the log and the output of `kbx version`. |
+| Kiro answers "too many requests" or "throttling" | kbx waits and retries by itself (5, 10, 20, 40 s). If calls still fail, lower the number at once: `--jobs 2`, or `"concurrency": 2` under `llm` in `kbx.config.json`. |
 | `discover` finds 0 endpoints | `repo` points to the wrong folder, or the stack is not one listed above. |
-| `discover` seems stuck | Update kbx first: a file that takes more than 30 seconds is now skipped by itself, with a warning naming it, and a step that runs long shows its seconds. If it is still stuck, press Ctrl+C and run `kbx discover --debug`. It writes every step to `.kbx\debug.log` as it happens; the last line is where it stopped (`notepad .kbx\debug.log`). If one file is slow (often generated or bundled code: `dist\`, `build\`, `*.min.js`, `vendor\`), add it to `discovery.options.static.exclude` in `kbx.config.json`, for example `"static": { "exclude": ["**/dist/**", "**/*.min.js", "webpack.config.js"] }`. If a step after the files is slow, report the step's name. |
+| `discover` seems stuck | Update kbx first: a file that takes more than 30 seconds is now skipped by itself, with a warning naming it, and a step that runs long shows its seconds. If it is still stuck, press Ctrl+C and run `kbx discover --debug`. It writes every step to a new file in `.kbx\logs\` as it happens; the last line is where it stopped (`notepad (Get-ChildItem .kbx\logs | Sort-Object Name | Select-Object -Last 1).FullName`). If one file is slow (often generated or bundled code: `dist\`, `build\`, `*.min.js`, `vendor\`), add it to `discovery.options.static.exclude` in `kbx.config.json`, for example `"static": { "exclude": ["**/dist/**", "**/*.min.js", "webpack.config.js"] }`. If a step after the files is slow, report the step's name. |
 | `discover` finds far fewer endpoints than you have routes | Routes ended up with the same path because kbx could not see where their router is mounted. `kbx ls -t Endpoint` shows them; report the mounting pattern. |
 | `the model started repeating itself … answer discarded`, or `… model call(s) failed, so nothing was changed` | Run the same command again: answers that worked are cached. If it keeps failing, set smaller parts (Step 15, `chunkChars`). |
 | `no readable text in the PDF` | The PDF is a scan, or its fonts have no text map. Export it from the original as `.docx` or `.txt`, or run OCR first. |

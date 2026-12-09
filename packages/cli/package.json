@@ -1,6 +1,6 @@
 {
   "name": "kbx",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "kbx command line",
   "type": "module",
   "main": "dist/index.js",

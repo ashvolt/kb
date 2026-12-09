@@ -67,6 +67,8 @@ export const LlmProfileSchema = z.object({
   localOnly: z.boolean().optional(),
   /** Cloud services this profile may send data to while localOnly is true, e.g. ["kiro"]. Every other cloud provider stays blocked. */
   cloud: z.array(z.string()).optional(),
+  /** Calls a step may run at once (see LlmConfig.concurrency). */
+  concurrency: z.number().int().min(1).max(16).optional(),
 });
 export type LlmProfile = z.infer<typeof LlmProfileSchema>;
 
@@ -79,6 +81,12 @@ export const LlmConfigSchema = z.object({
   /** Cloud services approved while localOnly is true. Usually set by a profile, not here. */
   cloud: z.array(z.string()).default([]),
   profiles: z.record(z.string(), LlmProfileSchema).optional(),
+  /**
+   * How many model calls one step (features, enrich, intake, critique) runs at once: the work is split
+   * across that many kiro-cli processes or API requests. --jobs overrides it. Unset: 3 for cloud
+   * providers (Kiro, APIs), 1 for a local model (one GPU gains little).
+   */
+  concurrency: z.number().int().min(1).max(16).optional(),
   /** Profile used when no --llm flag or KBX_LLM is given. */
   profile: z.string().optional(),
 });
@@ -102,6 +110,7 @@ export function resolveLlmConfig(cfg: LlmConfig, name?: string): LlmConfig & { a
     routes: p.routes,
     localOnly: p.localOnly ?? cfg.localOnly,
     cloud: p.cloud ?? cfg.cloud,
+    concurrency: p.concurrency ?? cfg.concurrency,
     activeProfile: chosen,
   };
 }

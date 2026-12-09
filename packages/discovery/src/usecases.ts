@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { SUMMARY_PLACEHOLDER, appendAutoBlock, getAutoBlock, hasAutoBlock, setAutoBlock, type KbNode, type KbStore } from "@kbx/spec";
-import type { LlmProvider } from "@kbx/llm";
+import { concurrencyOf, mapPool, type LlmProvider } from "@kbx/llm";
 import { normalizeRoutePath } from "./static/facts.js";
 import type { Draft } from "./static/derive.js";
 import { componentSpecLines } from "./static/render.js";
@@ -65,12 +65,12 @@ export async function writeUseCases(o: { store: KbStore; llm: Llm; force?: boole
   const features = nodes.filter((n) => n.fm.type === "Feature" && n.fm.status !== "deprecated" && (!o.only || o.only.includes(n.fm.id)));
   const report: NarrativeReport = { written: [], current: [], kept: [], failed: [] };
   let i = 0;
-  for (const f of features) {
+  await inOrder(o.llm, features, report, async (f, report) => {
     o.onProgress?.(f.fm.id, ++i, features.length);
     const facts = useCaseFacts(f, nodes, byId);
     if (!facts.members.length) {
       report.kept.push({ id: f.fm.id, why: "no screens or APIs linked yet: nothing to describe a flow from" });
-      continue;
+      return;
     }
     const prompt = useCasePrompt(f, facts, roles);
     facts.text = prompt;
@@ -80,7 +80,7 @@ export async function writeUseCases(o: { store: KbStore; llm: Llm; force?: boole
       if (problem) throw new Error(`answer not used: ${problem}`);
       return renderUseCase(uc!);
     });
-  }
+  });
   return report;
 }
 
@@ -119,6 +119,24 @@ export async function writeOverview(o: { store: KbStore; llm: Llm; force?: boole
 }
 
 /** Shared write loop: ownership, staleness, call, check, stamp. */
+/**
+ * One model call per item, split across `concurrency` instances. Each item reports into its own
+ * report; they are merged in item order, so the report reads the same however many ran at once.
+ */
+async function inOrder<T>(llm: Llm, items: T[], report: NarrativeReport, fn: (item: T, report: NarrativeReport) => Promise<void>) {
+  const parts = await mapPool(items, concurrencyOf(llm), async (item) => {
+    const r: NarrativeReport = { written: [], current: [], kept: [], failed: [] };
+    await fn(item, r);
+    return r;
+  });
+  for (const r of parts) {
+    report.written.push(...r.written);
+    report.current.push(...r.current);
+    report.kept.push(...r.kept);
+    report.failed.push(...r.failed);
+  }
+}
+
 async function step(
   o: { store: KbStore; llm: Llm; force?: boolean },
   report: NarrativeReport,
@@ -359,7 +377,7 @@ export async function writeComponentSpecs(o: { store: KbStore; llm: Llm; force?:
     .map((n) => ({ n, facts: componentSpecFacts(n, nodes) }))
     .filter((t): t is { n: KbNode; facts: string } => !!t.facts);
   let i = 0;
-  for (const { n, facts } of targets) {
+  await inOrder(o.llm, targets, report, async ({ n, facts }, report) => {
     o.onProgress?.(n.fm.id, ++i, targets.length);
     const prompt = `${facts.slice(0, MAX_INPUT)}\n\nWrite the description now.`;
     await step(o, report, n, UISPEC_BLOCK, "How it works", UISPEC_SYSTEM, prompt, 600, (raw) => {
@@ -368,7 +386,7 @@ export async function writeComponentSpecs(o: { store: KbStore; llm: Llm; force?:
       if (problem) throw new Error(`answer not used: ${problem}`);
       return `${text}\n\n_Written by a model from the actions, checks and messages found in the code. The tables below are the source._`;
     });
-  }
+  });
   return report;
 }
 

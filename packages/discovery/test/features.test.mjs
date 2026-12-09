@@ -179,3 +179,57 @@ test("judge: a controller's endpoints hang together; the HTTP method grounds the
   const apart = judge({ title: "Follow users", description: "", members: ["API-follow", "API-register"], evidence: ["/users"] }, all, byId, facts, graph);
   assert.deepEqual(apart, { why: "its parts are not connected in the graph (API-follow, API-register)" });
 });
+
+test("features split across model instances: same KB as one at a time, calls really overlap", async () => {
+  const { InstrumentedProvider } = await import("@kbx/llm");
+  const modules = ["Billing", "Catalog", "Orders", "Users"];
+  const build = async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "kbx-features-jobs-"));
+    const store = new KbStore(path.join(root, "kb"));
+    const drafts = [];
+    for (const m of modules) {
+      const s = m.toLowerCase();
+      drafts.push(
+        { id: `MOD-${s}`, type: "Module", title: m },
+        { id: `PAGE-${s}`, type: "Page", title: `${m} Page`, attrs: { route: `/${s}` }, edges: { part_of: [`MOD-${s}`], calls: [`API-list-${s}`, `API-export-${s}`] } },
+        { id: `API-list-${s}`, type: "Endpoint", title: `GET /api/${s}`, attrs: { method: "GET", path: `/api/${s}` }, edges: { part_of: [`MOD-${s}`] } },
+        { id: `API-export-${s}`, type: "Endpoint", title: `GET /api/${s}/export/csv`, attrs: { method: "GET", path: `/api/${s}/export/csv` }, edges: { part_of: [`MOD-${s}`] } },
+      );
+    }
+    await reconcile(store, "discovery.static", drafts, { today: "2026-12-09" });
+    return { root, store };
+  };
+  const run = async (jobs) => {
+    const { root, store } = await build();
+    let now = 0;
+    let most = 0;
+    const provider = {
+      name: "fake",
+      isLocal: true,
+      ping: async () => true,
+      complete: async ({ prompt }) => {
+        now++;
+        most = Math.max(most, now);
+        // later modules answer faster, so with several at once they finish out of order
+        const m = modules.find((x) => prompt.startsWith(`Module: ${x}`));
+        await new Promise((r) => setTimeout(r, 40 - modules.indexOf(m) * 10));
+        now--;
+        if (prompt.includes("not in any feature yet")) return '{"features":[]}';
+        const s = m.toLowerCase();
+        return JSON.stringify({ features: [{ title: `Export ${s} to CSV`, description: `Download ${s} as CSV.`, members: [`PAGE-${s}`, `API-export-${s}`], evidence: [`/api/${s}/export/csv`] }] });
+      },
+    };
+    const llm = new InstrumentedProvider(provider, "generate", jobs);
+    await runDiscovery({ plugins: [featuresPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), llm: { for: (t) => (t === "generate" ? llm : undefined) } });
+    const { nodes } = await store.loadAll();
+    const snapshot = nodes.map((n) => JSON.stringify({ fm: { ...n.fm, created: undefined, updated: undefined }, body: n.body })).sort();
+    await rm(root, { recursive: true, force: true });
+    return { snapshot, most };
+  };
+  const one = await run(1);
+  const three = await run(3);
+  assert.equal(one.most, 1);
+  assert.equal(three.most, 3, "three calls ran at the same time");
+  assert.deepEqual(three.snapshot, one.snapshot, "the KB is the same whatever the number of instances");
+  assert.ok(one.snapshot.some((s) => s.includes("FEAT-export-users-to-csv")));
+});

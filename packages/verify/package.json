@@ -1,6 +1,6 @@
 {
   "name": "@kbx/verify",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Discriminator for KB content: evidence checks, cross-source corroboration, safe probes, second-model critique",
   "type": "module",
   "main": "dist/index.js",

@@ -1,6 +1,6 @@
 {
   "name": "@kbx/agent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Build work items from KB context packs: built-in local loop or Claude Code / Aider / any CLI agent, supervised by tests and verification",
   "type": "module",
   "main": "dist/index.js",

@@ -1,6 +1,6 @@
 {
   "name": "@kbx/studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local knowledge-base studio: WYSIWYG pages, composed docs, diagrams, whiteboards, graph and board",
   "type": "module",
   "main": "dist/index.js",

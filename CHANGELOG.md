@@ -1,0 +1,58 @@
+# Changelog
+
+kbx has one version for the whole tool (`kbx --version`) and a version for each step (`kbx version`;
+the list is in `packages/spec/src/versions.ts`). Every debug log and every line of `.kbx/runs.jsonl`
+records both, with the git commit kbx was built from, so a result can be traced to the code that
+made it.
+
+How versions move:
+- **kbx**: minor (0.x.0) for a release with new features, patch (0.x.y) for fixes only. All packages
+  share it.
+- **steps**: patch for a fix, minor when a step finds or writes more, major when its output changes
+  shape or a rerun changes existing pages. Bump the step in `versions.ts` in the same commit as the
+  change, and add a line here under "Unreleased".
+
+When reporting a problem, include the output of `kbx version` and the debug log of the run
+(`kbx <command> --debug`, then `.kbx/logs/`).
+
+## Unreleased
+
+## 0.2.0 — 2026-12-09
+
+### Speed
+- **One step, several model instances at once.** features, enrich (summaries, use cases, component
+  "How it works"), intake and `verify --critique` split their model calls across several kiro-cli
+  processes or API requests. Set `llm.concurrency` in `kbx.config.json` or `--jobs N` per run. Default:
+  3 for Kiro and other cloud providers, 1 for a local model. Answers are applied in a fixed order, so the
+  result is the same however many run at once. (llm 1.1.0, features 1.2.0, enrich 1.1.0, narratives
+  1.1.0, intake 1.3.0, critique 1.1.0)
+- When a provider says it is rate limited (429, throttling), the call waits and retries (5 s, 10 s,
+  20 s, 40 s). (llm 1.1.0)
+
+### Debugging and versions
+- `--debug` on every command: `.kbx/logs/<time>-<command>.log` gets each step, its timing, and every
+  model call (task, provider, sizes, time, errors) as it happens, plus the step it was on when stopped
+  with Ctrl+C and the stack of an error. The last 30 logs are kept.
+- `.kbx/runs.jsonl`: one line per command (when, arguments, kbx version and commit, time taken, exit
+  code, debug log).
+- `kbx version`: kbx version, commit, Node, KB format and each step's version.
+
+### Fixes
+- discover: endless loop making ids for actions or user flows with long names (froze at "turning N
+  facts into pages"). (derive 1.2.1)
+- discover: a file that never finishes parsing is skipped after 30 s instead of stalling the scan;
+  quadratic spots in CSS imports, handler checks and page links removed; every step after the scan
+  is named in the progress line, with its seconds when it runs long. (scan 1.4.0)
+- studio: `--host 0.0.0.0` prints links with this machine's network addresses. (studio 1.1.0)
+
+### Added since 0.1.0
+- intake: PDF sources; a part whose answer loops is split in half and asked again. (intake 1.3.0)
+- discovery: NestJS DTOs, TypeORM query builders, Redux connect; patterns from a real Angular +
+  Express + PostgreSQL app (zod 4, in-handler safeParse, mount factories). (scan 1.4.0)
+- Component specs written by a model with deterministic checks and a critic. (narratives 1.1.0,
+  critique 1.1.0)
+
+## 0.1.0
+
+First version: discover (static, runtime, journeys, intake, features, figma), KB format, docs and
+layouts, verify, studio, flow (change requests, stories, PRs), exports.

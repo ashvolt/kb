@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { SUMMARY_PLACEHOLDER, getAutoBlock, setAutoBlock, type KbNode, type KbStore } from "@kbx/spec";
-import type { LlmProvider } from "@kbx/llm";
+import { concurrencyOf, mapPool, type LlmProvider } from "@kbx/llm";
 
 const SYSTEM = `You write entries for a software knowledge base read by managers, business analysts, QA and developers.
 Write a plain-language summary of ONE item from an application: what it does for the user or the business, who uses it, and anything notable (validation, permissions, side effects) that is visible in the code.
@@ -49,27 +49,29 @@ export async function enrichSummaries(opts: {
     return opts.force || s === SUMMARY_PLACEHOLDER;
   });
 
+  // pages are independent: split across `concurrency` model instances; each summary is saved when it
+  // arrives, so a stopped run keeps the finished ones. Report lists stay in page order.
   let i = 0;
-  for (const n of targets) {
+  type Outcome = { id: string; skipped?: true; error?: string };
+  const results = await mapPool(targets, concurrencyOf(opts.llm), async (n): Promise<Outcome> => {
     opts.onProgress?.(n.fm.id, ++i, targets.length);
     try {
       const prompt = await buildPrompt(n, opts.repo);
       const text = cleanSummary(await opts.llm.complete({ system: SYSTEM, prompt, maxTokens: 1024 }));
-      if (!text) {
-        report.skipped.push(n.fm.id);
-        continue;
-      }
+      if (!text) return { id: n.fm.id, skipped: true };
       const problem = summaryProblem(text);
-      if (problem) {
-        report.failed.push({ id: n.fm.id, error: `answer not used: ${problem}` });
-        continue;
-      }
+      if (problem) return { id: n.fm.id, error: `answer not used: ${problem}` };
       n.body = setAutoBlock(n.body, "summary", text);
       await opts.store.write(n);
-      report.enriched.push(n.fm.id);
+      return { id: n.fm.id };
     } catch (e) {
-      report.failed.push({ id: n.fm.id, error: (e as Error).message });
+      return { id: n.fm.id, error: (e as Error).message };
     }
+  });
+  for (const r of results) {
+    if (r.skipped) report.skipped.push(r.id);
+    else if (r.error !== undefined) report.failed.push({ id: r.id, error: r.error });
+    else report.enriched.push(r.id);
   }
   return report;
 }

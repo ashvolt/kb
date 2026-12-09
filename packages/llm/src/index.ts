@@ -5,3 +5,6 @@ export * from "./anthropic.js";
 export * from "./router.js";
 export * from "./ollama.js";
 export * from "./command.js";
+export * from "./debug.js";
+export * from "./pool.js";
+export * from "./instrument.js";

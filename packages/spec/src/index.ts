@@ -4,3 +4,4 @@ export * from "./store.js";
 export * from "./reconcile.js";
 export * from "./validate.js";
 export * from "./index-db.js";
+export * from "./versions.js";

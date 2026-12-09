@@ -381,6 +381,10 @@ kbx doctor            # the routes now show "reachable"
 | `kbx work narrate` | "As a …, I want …, so that …" for planned stories | grounded in the story's spec; hand edits are kept |
 | `kbx agent run <story>` | builds the story from its context pack | your tests and `kbx verify` must pass |
 
+Steps with many model calls (features, `--enrich`, intake, `verify --critique`) split them across several model instances at once: 3 for Kiro and other cloud providers, 1 for a local model. Change it per run with `--jobs N`, or for every run with `"concurrency": N` under `llm` in `kbx.config.json`. The result is the same whatever the number. A provider that answers "rate limited" is waited for and retried.
+
+`kbx version` prints the kbx version, the commit it was built from and each step's version (see `CHANGELOG.md`). Add `--debug` to any command to get a log of every step and model call in `.kbx/logs/`; `.kbx/runs.jsonl` keeps one line per command run.
+
 Everything a model proposes lands as `proposed` or `draft` and goes through `kbx review` like the rest.
 
 `kbx init` picks a model you already have in Ollama. kbx asks Ollama for a 16k-token context window, because its default of 4096 silently cuts longer prompts. Change it with `contextLength` on the provider in `kbx.config.json`. On a laptop without a GPU a 7b model writes about 7 tokens a second, so a summary takes about 20 seconds and an agent run takes several minutes. If requests time out, raise `timeoutMs` (default 15 minutes for local models).
@@ -485,7 +489,7 @@ Then adjust `kbx.config.json`:
 | `runtime crawler: no browser could be started` | Install Edge or Chrome, or run `npx playwright install chromium`; set `discovery.options.runtime.browser` to pick one. Or drop `"runtime"` from `discovery.plugins`. |
 | `no CR for branch main` | Pass the CR id (`kbx cr approve CR-…`), or switch to the CR's branch. |
 | `the spec changed since CR-… was submitted` | Run `kbx cr submit` again so reviewers see the final version. |
-| `discover` seems stuck | Stop it (Ctrl+C) and run `kbx discover --debug`. It writes every step and its time to `.kbx/debug.log` as it happens, so the last line is where it stopped, and prints each step's time and any file slower than half a second. Exclude slow generated or bundled files with `discovery.options.static.exclude` (for example `["**/dist/**", "**/*.min.js"]`). A file that takes more than 30 seconds is skipped by itself, with a warning naming it. The file name shown is the last one read; the steps after it show their own names. |
+| `discover` seems stuck | Stop it (Ctrl+C) and run `kbx discover --debug` (`--debug` works on every command). It writes every step, its time and every model call to a new file in `.kbx/logs/` as it happens, so the last line is where it stopped, and prints each step's time and any file slower than half a second. Exclude slow generated or bundled files with `discovery.options.static.exclude` (for example `["**/dist/**", "**/*.min.js"]`). A file that takes more than 30 seconds is skipped by itself, with a warning naming it. The file name shown is the last one read; the steps after it show their own names. |
 | `the model started repeating itself … answer discarded` | A small local model looped on a long input. Run the command again: the answers that worked are cached. If it keeps happening, set smaller intake parts (`discovery.options.intake.chunkChars`, for example 4000) or use a larger model for `routes.generate`. |
 | `no readable text in the PDF` | The PDF is a scan or uses fonts without a text map. Export it from the original as `.docx` or `.txt`, or run OCR first. |
 | `the PDF is encrypted` | Export it again without a password. |

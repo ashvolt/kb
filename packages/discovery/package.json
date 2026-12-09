@@ -1,6 +1,6 @@
 {
   "name": "@kbx/discovery",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pluggable discovery engine: brownfield/greenfield plugins that produce KB nodes",
   "type": "module",
   "main": "dist/index.js",

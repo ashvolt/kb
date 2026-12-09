@@ -1,6 +1,6 @@
 {
   "name": "@kbx/llm",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "LLM provider adapters (local OpenAI-compatible, Anthropic) with per-task routing and a local-only guard",
   "type": "module",
   "main": "dist/index.js",
