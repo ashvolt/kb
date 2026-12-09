@@ -128,14 +128,26 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
   linkCallGraph(perFile, facts, (from, spec) => (from.endsWith(".py") ? undefined : resolveImport(from, spec, fileSet)));
   phase("reading checks in handlers");
   // checks the handler makes itself: `if (!email) return res.status(400).json({ error: "…" })`
+  const fileLines = new Map<string, string[]>();
+  const checksAt = new Map<string, ReturnType<typeof handlerChecks>>();
   for (const f of facts) {
     if (f.kind !== "endpoint") continue;
     const at = f.reach?.chainLocs?.[0] ?? f.loc;
     const src = sources.get(at.file);
     if (src === undefined) continue;
-    // the handler only (at most 400 lines), not the rest of the file when its end is unknown
-    const rules = handlerChecks(src.split("\n").slice(at.line - 1, Math.min(at.endLine ?? at.line + 400, at.line + 400)).join("\n"));
-    if (rules.length) f.validation = mergeRules(f.validation ?? [], rules);
+    // the handler only (at most 400 lines and 40 000 characters, for minified code), not the rest of the file
+    const end = Math.min(at.endLine ?? at.line + 400, at.line + 400);
+    const key = `${at.file}#${at.line}-${end}`;
+    let rules = checksAt.get(key);
+    if (!rules) {
+      let lines = fileLines.get(at.file);
+      if (!lines) fileLines.set(at.file, (lines = src.split("\n")));
+      const t = Date.now();
+      rules = handlerChecks(lines.slice(at.line - 1, end).join("\n").slice(0, 40_000));
+      if (debug && Date.now() - t > 500) process.stderr.write(`  [kbx] checks in ${key}: ${Date.now() - t} ms\n`);
+      checksAt.set(key, rules);
+    }
+    if (rules.length) f.validation = mergeRules(f.validation ?? [], rules.map((r) => ({ ...r })));
   }
 
   phase("");

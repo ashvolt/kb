@@ -45,13 +45,17 @@ export const staticPlugin = definePlugin({
     if (kbRel && !kbRel.startsWith("..")) exclude.push(`${kbRel}/**`);
 
     const scan = await scanRepo({ repo: ctx.repo, include, exclude, onFile: (f) => ctx.progress?.(`scanning ${f}`), onPhase: (p) => ctx.progress?.(p) });
+    ctx.progress?.("saving scan results");
     await mkdir(ctx.workDir, { recursive: true });
     await writeFile(path.join(ctx.workDir, "scan.json"), JSON.stringify(scan, null, 2));
 
+    ctx.progress?.(`turning ${scan.facts.length} facts into pages`);
     const all = deriveDrafts(scan);
     const sources = new SourceCache(ctx.repo);
     const drafts: NodeDraft[] = [];
+    let n = 0;
     for (const d of all.values()) {
+      if (n++ % 100 === 0) ctx.progress?.(`writing pages ${n}/${all.size}`);
       drafts.push({
         id: d.id,
         type: d.type,

@@ -87,8 +87,13 @@ program
     const store = new KbStore(cfg.kbAbs);
     await runPlugins(cfg, store, o.plugin ?? cfg.discovery.plugins);
     if (o.enrich || o.forceEnrich) await enrich(cfg, store, !!o.forceEnrich);
-    if (o.docs) await docs(store, manifest);
+    if (o.docs) {
+      tty(() => "writing documents")();
+      await docs(store, manifest);
+    }
+    tty(() => "checking links between pages")();
     await reportDangling(cfg);
+    clearLine();
     await printReviewHint(store);
   });
 
@@ -556,6 +561,7 @@ async function enrich(cfg: ResolvedConfig, store: KbStore, force: boolean) {
 
 async function docs(store: KbStore, manifest: Manifest, only?: string[], layouts?: string[]) {
   const r = await generateDocs({ store, manifest, only, layouts });
+  clearLine();
   const dirs = ["_docs", ...(layouts ?? (only ? [] : manifest.layouts)).map(layoutDir)].map((d) => path.relative(process.cwd(), store.abs(d)) || d);
   ok(`documents: ${r.written.length} written, ${r.unchanged.length} unchanged ${pc.dim(`(${dirs.join(", ")})`)}`);
   for (const w of r.warnings) console.log(pc.yellow(`  ⚠ ${w}`));
@@ -604,12 +610,24 @@ async function ensureGitignore(dir: string, workDir: string) {
 }
 
 /** Progress callback that only draws on interactive terminals. */
+// the last progress line and when it was shown: a step that runs long shows how long it has been going
+let ttyLast: { text: string; at: number } | undefined;
+let ttyTimer: NodeJS.Timeout | undefined;
 function tty<A extends unknown[]>(fmt: (...a: A) => string) {
   return (...a: A) => {
-    if (process.stdout.isTTY) process.stdout.write(`\r  ${pc.dim(fmt(...a).slice(0, 100))}\x1b[K`);
+    if (!process.stdout.isTTY) return;
+    ttyLast = { text: fmt(...a).slice(0, 90), at: Date.now() };
+    process.stdout.write(`\r  ${pc.dim(ttyLast.text)}\x1b[K`);
+    ttyTimer ??= setInterval(() => {
+      const s = ttyLast ? Math.round((Date.now() - ttyLast.at) / 1000) : 0;
+      if (ttyLast && s >= 10) process.stdout.write(`\r  ${pc.dim(`${ttyLast.text} (${s} s)`)}\x1b[K`);
+    }, 5000).unref();
   };
 }
-const clearLine = () => process.stdout.isTTY && process.stdout.write("\r\x1b[K");
+const clearLine = () => {
+  ttyLast = undefined;
+  if (process.stdout.isTTY) process.stdout.write("\r\x1b[K");
+};
 const rel = (p: string) => path.relative(process.cwd(), p) || ".";
 const ok = (m: string) => console.log(`${pc.green("✓")} ${m}`);
 const warn = (m: string) => console.log(`${pc.yellow("⚠")} ${m}`);

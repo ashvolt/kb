@@ -11,6 +11,24 @@ const linkFrom = (from: Draft) => (id: string, all: Map<string, Draft>) => {
 };
 
 /** Deterministic, evidence-backed "details" auto block. Regenerated on every discovery run. */
+/** Who links to each node, built once per set of drafts (scanning every draft per node is quadratic). */
+const incomingCache = new WeakMap<Map<string, Draft>, Map<string, Draft[]>>();
+function incomingOf(all: Map<string, Draft>): Map<string, Draft[]> {
+  let idx = incomingCache.get(all);
+  if (idx) return idx;
+  idx = new Map();
+  for (const o of all.values()) {
+    const targets = new Set(Object.values(o.edges).flatMap((v) => v ?? []));
+    for (const t of targets) {
+      const list = idx.get(t);
+      if (list) list.push(o);
+      else idx.set(t, [o]);
+    }
+  }
+  incomingCache.set(all, idx);
+  return idx;
+}
+
 export function renderDetails(d: Draft, all: Map<string, Draft>): string {
   const lines: string[] = [];
   const link = linkFrom(d);
@@ -56,7 +74,7 @@ export function renderDetails(d: Draft, all: Map<string, Draft>): string {
     lines.push("", "**Relationships**", "");
     for (const [rel, ids] of rels) lines.push(`- ${EDGE_LABELS[rel].out}: ${ids.map((i) => link(i, all)).join(", ")}`);
   }
-  const incoming = [...all.values()].filter((o) => Object.values(o.edges).some((v) => v?.includes(d.id)));
+  const incoming = incomingOf(all).get(d.id) ?? [];
   if (incoming.length) lines.push(`- Used by: ${incoming.map((o) => link(o.id, all)).join(", ")}`);
 
   const diagram = mermaid(d, all);

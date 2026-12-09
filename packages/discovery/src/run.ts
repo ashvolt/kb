@@ -78,6 +78,7 @@ export async function runDiscovery(opts: {
       continue;
     }
     await writeAssets(opts.kb, plugin.id, result.assets ?? []);
+    opts.progress?.(`${plugin.id}: updating the KB (${result.drafts.length} pages)`);
     const report = await reconcile(opts.kb, plugin.id, result.drafts);
     runs.push({ plugin, result, report });
   }
