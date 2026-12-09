@@ -1,6 +1,6 @@
 # KB Format Specification
 
-**Version:** 0.1.0 (draft) · **Status:** reference implementation in `@kbx/spec`
+**Version:** 0.1.2 (draft) · **Status:** reference implementation in `@kbx/spec`
 
 This document is the contract between every kbx module (discovery, studio, docs, planner, flow, agent) and any third-party tool. A module that reads and writes a KB according to this spec works with every other module, so each one can be used independently.
 
@@ -184,7 +184,7 @@ Grouped by the documentation set that uses them. "Granularity" says what one nod
 | Type | Prefix | Folder | One node is… | Key attrs |
 |---|---|---|---|---|
 | Feature | FEAT | functional/features | a user-visible function that can be switched on or off as a whole | |
-| UserFlow | FLOW | functional/flows | one end-to-end path a user takes to reach a goal | `steps` |
+| UserFlow | FLOW | functional/flows | one end-to-end path a user takes to reach a goal | `steps` (`n`, `kind` open/click/fill/check/select/see/call, `text`, `page`, `interaction`, `endpoint`, `inferred`, `unmatched`), `source`, `file`, `role` |
 | BusinessRule | RULE | functional/rules | one rule that can be true or false ("orders need ≥1 item") | `enforcedAt` |
 | Role | ROLE | functional/roles | one permission role in the system | |
 | Persona | PER | functional/personas | an archetypal user | |
@@ -284,12 +284,12 @@ An edge is stored **once, on its source node**. Reverse relationships ("used by"
 | `satisfies` | Feature/Endpoint/Page/Story → Requirement | fulfils the requirement |
 | `implements` | Endpoint/Component/Page → Feature | is (part of) the implementation of |
 | `renders` | Page/Component → Component | UI composition |
-| `navigates_to` | Page/Interaction → Page | UI navigation |
-| `calls` | Page/Component/Interaction/Service → Endpoint/Integration | runtime call |
+| `navigates_to` | Page/Interaction/UserFlow → Page | UI navigation |
+| `calls` | Page/Component/Interaction/UserFlow/Service → Endpoint/Integration | runtime call |
 | `reads` / `writes` | Endpoint/Service → Entity | data access |
 | `emits` / `consumes` | Service/Endpoint → Event | messaging |
 | `guarded_by` | Page/Endpoint/Feature → Role/BusinessRule | access or rule enforcement |
-| `verifies` | TestCase → AC/Requirement/Feature/Endpoint | test evidence |
+| `verifies` | TestCase → AC/Requirement/Feature/UserFlow/Interaction/Endpoint | test evidence |
 | `deployed_to` | Service → Environment | deployment |
 | `decided_by` | any → ADR | the decision that shaped it |
 | `owned_by` | Capability/Module/Service → Stakeholder | accountability |
@@ -299,6 +299,7 @@ An edge is stored **once, on its source node**. Reverse relationships ("used by"
 | `blocks` | Task/Story → Task/Story | ordering |
 | `traces_to` | to-be node → as-is node | modernization mapping |
 | `sourced_from` | any → Source | where the knowledge came from |
+| `performs` | UserFlow → Interaction; Role/Persona → UserFlow | the actions a journey takes; the journeys a role takes |
 | `depends_on` | any → any | generic dependency (use only if nothing above fits) |
 
 A target id with no node is a **dangling edge**. Validators MUST report it. Writers MUST NOT silently drop it, because humans may add the missing node later.
@@ -496,5 +497,6 @@ A **conforming writer**:
 
 ## Changelog
 
+- **0.1.2**: `performs` edge (UserFlow → Interaction, Role/Persona → UserFlow); UserFlow `steps` detail, `source`, `file`, `role`; `verifies` may target UserFlow and Interaction. Additive: 0.1.1 KBs stay valid.
 - **0.1.1**: Interaction type (user actions and their threads); Endpoint `handlerChain`, `dataAccess` (with `columns`) and `validation`; Entity `table`, `store`, column details; database Integrations (`kind: database`); Component `framework`, `selector`, `inputs`, `outputs`, `template`. Additive: 0.1.0 KBs stay valid.
 - **0.1.0**: initial draft: layout, manifest and views, ontology (37 types, 23 edges), two-dimensional lifecycle, ownership and reconciliation with a committed ledger, composed-document directives.

@@ -67,6 +67,10 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | R-02 | Crawl of a running app: runtime evidence on static nodes, runtime-only pages found, nothing clicked that changes data | as described | runtime.test | ✅ |
 | R-04 | Crawl per role (login from env vars, storage state, anonymous): Role nodes, `access` (opened by, turned away: sent to login / 401 / 403) per page, `guarded_by` the roles that got in, calls per role; turned-away visits record nothing of the login page | as described; no credential values in the KB or crawl log | runtime.test: roles | ✅ |
 | R-05 | `allowMutations` without `testEnvironment: true` | refused before the browser starts | runtime.test | ✅ |
+| J-01 | Playwright and Cypress specs read as journeys: describe titles, `beforeEach`, `storageState` role, steps in source order (a waited-for response after the action that causes it), regex URLs as templates; skipped tests and unit tests left out | as described; typed values never read | journeys.test | ✅ |
+| J-02 | HAR and Playwright trace (zip / folder) imported scrubbed: method, route template, status only; assets and other origins dropped; actions and requests interleaved by time | no header, cookie, body, query, token, email or typed value in the result | journeys.test | ✅ |
+| J-03 | Steps linked to pages (route), the current page's actions (label/test id/handler), APIs (method + path); action inferred from a mutating request in a recording; unmatched steps kept and marked | as described | journeys.test | ✅ |
+| J-04 | Each e2e test → TestCase `verifies` flow, actions, APIs (fills the RTM Tests column); role `performs` its flows; evidence `file#Lnn` passes verify | as described | journeys.test; Angular sample | ✅ |
 | R-03 | No browser available | clear message from `kbx doctor` and discover | (manual) | ⬜ |
 
 ### 3.3 Documents and meetings (intake)

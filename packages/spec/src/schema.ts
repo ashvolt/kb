@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** KB Format Specification version implemented by this package. See docs/spec/kb-format.md */
-export const SPEC_VERSION = "0.1.1";
+export const SPEC_VERSION = "0.1.2";
 
 export type DocSet = "business" | "functional" | "ux-api" | "architecture" | "quality" | "ops" | "delivery" | "provenance";
 
@@ -95,6 +95,7 @@ export const EDGE_TYPES = [
   "traces_to",
   "sourced_from",
   "depends_on",
+  "performs",
 ] as const;
 export type EdgeType = (typeof EDGE_TYPES)[number];
 export const EdgeTypeSchema = z.enum(EDGE_TYPES);
@@ -124,6 +125,7 @@ export const EDGE_LABELS: Record<EdgeType, { out: string; in: string }> = {
   traces_to: { out: "Traces to", in: "Traced from" },
   sourced_from: { out: "Sourced from", in: "Source of" },
   depends_on: { out: "Depends on", in: "Required by" },
+  performs: { out: "Performs", in: "Performed in" },
 };
 
 /** Spec §4.1 truth status. */

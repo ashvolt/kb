@@ -32,7 +32,7 @@ Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/k
 | Package | Use it for | Status |
 |---|---|---|
 | [`@kbx/spec`](packages/spec) | Ontology, schemas, file store, graph index (impact analysis), reconciliation, validation | ✅ |
-| [`@kbx/discovery`](packages/discovery) | Pluggable discovery engine. Built-in plugins: `static` (tree-sitter), `runtime` (Playwright crawler), `intake` (greenfield: documents, transcripts, recordings), `features` (brownfield: feature proposals from code), `figma` (greenfield: screens and components from a Figma file). Load your own plugins by package or path. | ✅ |
+| [`@kbx/discovery`](packages/discovery) | Pluggable discovery engine. Built-in plugins: `static` (tree-sitter), `runtime` (Playwright crawler), `journeys` (user journeys from e2e tests and recorded sessions), `intake` (greenfield: documents, transcripts, recordings), `features` (brownfield: feature proposals from code), `figma` (greenfield: screens and components from a Figma file). Load your own plugins by package or path. | ✅ |
 | [`@kbx/verify`](packages/verify) | The discriminator: code-evidence checks, code↔runtime corroboration, safe GET probes, second-model critique → confidence + review queue | ✅ |
 | [`@kbx/docs`](packages/docs) | Composed-document engine and 8 built-in templates (overridable per KB) | ✅ |
 | [`@kbx/llm`](packages/llm) | Model adapters (Ollama / LM Studio / vLLM / any OpenAI-compatible, Anthropic), per-task routing, local-only guard | ✅ |
@@ -56,6 +56,7 @@ kbx init                                   # kbx.config.json + kb/kb.yaml
 kbx discover                               # run discovery plugins → reconcile → render documents
 kbx discover --enrich                      # + plain-language summaries from a local LLM
 kbx discover --plugin runtime              # crawl the running app (discovery.options.runtime.baseUrl)
+kbx discover --plugin journeys             # user journeys from Playwright/Cypress tests, HAR files and traces
 kbx intake brd.docx standup.vtt            # greenfield: propose capabilities, features, requirements, rules
 kbx interview                              # greenfield without documents: guided questions → proposed nodes
 kbx verify --probe --critique              # discriminator: confidence + review queue
@@ -135,6 +136,24 @@ It is **read-only by design**: it follows links, never submits forms, blocks eve
   { "name": "customer", "storageState": ".kbx/customer.json" },
   { "name": "anonymous" }
 ]
+```
+
+## User journeys (e2e tests and recordings)
+
+`kbx discover --plugin journeys` turns the end-to-end paths users take into UserFlow pages. It reads:
+
+- **e2e tests**: Playwright (`page.goto`, `getByRole`/`getByLabel`/`getByText`/`locator`, `click`/`fill`/`check`/`selectOption`, `expect(page).toHaveURL`, `toBeVisible`, `waitForResponse`, `request.post`) and Cypress (`cy.visit`, `cy.get`/`cy.contains`, `type`/`click`, `cy.intercept`, `cy.url().should`). `describe` titles, `beforeEach` steps and `test.use({ storageState })` (the role) are followed. Each test also becomes a TestCase that `verifies` the flow and the actions and APIs it exercises, so the traceability matrix fills its Tests column. Unit tests are skipped.
+- **recordings**: HAR files (browser dev tools, Playwright `recordHar`) and Playwright traces (`trace.zip` or an unzipped trace folder). When a recording only has the request, the step names the one action on the current page that sends it (marked as inferred).
+
+Each step links to what the KB already knows: the page (by route), the action on that page (by label, test id or handler), the API (by method and path). Steps nothing matches stay in the list, marked “not found in the KB”. Flows `navigates_to` their pages, `performs` their actions and `calls` their APIs; a role `performs` the flows it was seen in.
+
+**Scrubbed on import.** Only the method, the path reduced to a route template (ids, emails and tokens become `:param`; origin, query and hash dropped) and the status of each request are read. Headers, cookies, request and response bodies, other origins and the values a test or user typed are never read into the KB, and nothing raw is copied.
+
+```jsonc
+"discovery": { "options": { "journeys": {
+  "tests": ["e2e/**/*.spec.ts"],                // default: *.spec/test/e2e.* and *.cy.* files that use Playwright or Cypress
+  "recordings": ["recordings/*.har", { "path": "test-results/**/trace.zip", "role": "admin" }]
+} } }
 ```
 
 ## Greenfield intake

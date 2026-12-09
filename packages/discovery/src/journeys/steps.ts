@@ -1,0 +1,103 @@
+/**
+ * Journey steps shared by the e2e test reader and the recording importers.
+ * Typed values (what a test fills in, request bodies, headers, cookies, query strings) are never
+ * kept: a step records *where* the user acted, not *what* they typed.
+ */
+
+export interface Target {
+  /** Accessible name / visible text / label, e.g. "Save". */
+  label?: string;
+  /** ARIA role when the test names one (button, link, textbox…). */
+  role?: string;
+  /** data-testid / data-cy / data-test value. */
+  testId?: string;
+  /** Raw CSS selector when nothing better is known (#email, .save-btn). */
+  selector?: string;
+}
+
+export type RawStep =
+  | { kind: "open"; path: string }
+  | { kind: "click" | "fill" | "check" | "select"; target: Target }
+  | { kind: "see"; text?: string; path?: string }
+  | { kind: "call"; method: string; path: string; status?: number };
+
+export interface RawJourney {
+  title: string;
+  /** Repo-relative file the journey came from. */
+  file: string;
+  line?: number;
+  role?: string;
+  source: "playwright" | "cypress" | "har" | "trace";
+  /** True for e2e tests (they also become TestCase nodes); false for recordings. */
+  test: boolean;
+  steps: RawStep[];
+}
+
+const EMAIL = /^[^@\s]+@[^@\s]+$/;
+const ID_SEGMENT = [
+  /^\d+$/,
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+  /^[0-9a-f]{24}$/i,
+  /^[0-9a-f]{16,}$/i,
+  /^[A-Z]{2,5}-\d+$/,
+  /^(?=.*\d)[A-Za-z0-9_-]{12,}$/,
+];
+
+/**
+ * Scrub a URL or path down to a route template: origin, query and hash dropped; ids, emails and
+ * opaque tokens become ":param". Nothing else of a URL is ever kept.
+ */
+export function scrubPath(url: string): string {
+  let p = url.trim();
+  try {
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(p)) p = new URL(p).pathname;
+  } catch {
+    /* keep as written */
+  }
+  p = p.split(/[?#]/)[0]!;
+  const segs = p.split("/").filter(Boolean).map((s) => {
+    if (/^\$\{.*\}$|^:|…/.test(s)) return ":param";
+    let d = s;
+    try {
+      d = decodeURIComponent(s);
+    } catch {
+      /* raw */
+    }
+    return EMAIL.test(d) || ID_SEGMENT.some((re) => re.test(d)) ? ":param" : s;
+  });
+  return "/" + segs.join("/");
+}
+
+/** Lower-case, trimmed, single-spaced, punctuation-free text for comparing labels. */
+export function normLabel(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+export function describeTarget(t: Target): string {
+  if (t.label) return `“${t.label}”`;
+  if (t.testId) return `[${t.testId}]`;
+  return t.selector ? `\`${t.selector}\`` : "an element";
+}
+
+/**
+ * Playwright selector strings (from traces, `page.click("...")` or `locator("...")`) to a Target.
+ * Chains (`a >> b`) use their last part.
+ */
+export function parseSelector(sel: string): Target {
+  const last = sel.split(/\s*>>\s*/).pop()!.trim();
+  const unq = (s: string) => s.replace(/^["'](.*)["'][is]?$/, "$1");
+  let m: RegExpMatchArray | null;
+  if ((m = last.match(/^internal:role=(\w+)(?:\[name=(".*?"|'.*?')[is]?\])?/))) return { role: m[1], label: m[2] ? unq(m[2]) : undefined };
+  if ((m = last.match(/^internal:(?:label|text)=(".*?"|'.*?')[is]?/))) return { label: unq(m[1]!) };
+  if ((m = last.match(/^internal:testid=\[[\w-]+=(".*?"|'.*?')[is]?\]/))) return { testId: unq(m[1]!) };
+  if ((m = last.match(/^internal:attr=\[(?:placeholder|title|alt|aria-label)=(".*?"|'.*?')[is]?\]/))) return { label: unq(m[1]!) };
+  if ((m = last.match(/^text=(.+)$/))) return { label: unq(m[1]!) };
+  if ((m = last.match(/^role=(\w+)(?:\[name=(".*?"|'.*?')[is]?\])?/))) return { role: m[1], label: m[2] ? unq(m[2]) : undefined };
+  if ((m = last.match(/\[data-(?:testid|test-id|test|cy|qa)=["']?([^"'\]]+)["']?\]/))) return { testId: m[1] };
+  if ((m = last.match(/\[(?:aria-label|placeholder|title|name)=["']?([^"'\]]+)["']?\]/))) return { label: m[1], selector: last };
+  if ((m = last.match(/:has-text\((".*?"|'.*?')\)/))) return { label: unq(m[1]!) };
+  return { selector: last };
+}
