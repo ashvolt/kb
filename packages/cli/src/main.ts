@@ -5,7 +5,7 @@ import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import pc from "picocolors";
 import { KbIndex, KbStore, SPEC_VERSION, checkKb, checkSpecCompat, readManifest, writeManifest, type Manifest, type ReconcileReport } from "@kbx/spec";
-import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, writeUseCases, writeOverview, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery } from "@kbx/discovery";
+import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, writeUseCases, writeOverview, writeComponentSpecs, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery } from "@kbx/discovery";
 import { generateDocs, layoutDir, listLayouts, listTemplates } from "@kbx/docs";
 import { LLM_TASKS, ollamaModels, pickLocalModel } from "@kbx/llm";
 import { llmRouter } from "./llm.js";
@@ -545,8 +545,11 @@ async function enrich(cfg: ResolvedConfig, store: KbStore, force: boolean) {
   const uc = await writeUseCases({ store, llm: gen, force, onProgress: tty((id, i, n) => `use case ${i}/${n} ${id}`) });
   clearLine();
   const ov = await writeOverview({ store, llm: gen, force });
+  const cs = await writeComponentSpecs({ store, llm: gen, force, onProgress: tty((id, i, n) => `component spec ${i}/${n} ${id}`) });
+  clearLine();
   ok(`use cases: ${uc.written.length} written, ${uc.current.length} current, ${uc.failed.length} failed · system overview: ${ov.written.length ? "written" : ov.current.length ? "current" : ov.failed.length ? "failed" : "skipped"} (${gen.name})`);
-  for (const f of [...uc.failed, ...ov.failed].slice(0, 5)) console.log(pc.red(`  ✗ ${f.id}: ${f.error}`));
+  ok(`component specs: ${cs.written.length} written, ${cs.current.length} current, ${cs.failed.length} failed${cs.kept.length ? `, ${cs.kept.length} kept (edited by hand)` : ""}`);
+  for (const f of [...uc.failed, ...ov.failed, ...cs.failed].slice(0, 5)) console.log(pc.red(`  ✗ ${f.id}: ${f.error}`));
   const noLinks = uc.kept.filter((k) => k.why.startsWith("no screens")).length;
   if (noLinks) console.log(pc.dim(`  ${noLinks} feature(s) have no linked screens or APIs yet, so no use case`));
 }

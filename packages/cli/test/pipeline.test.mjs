@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { KbStore, getAutoBlock, writeManifest } from "@kbx/spec";
-import { staticPlugin, intakePlugin, featuresPlugin, runDiscovery, enrichSummaries, writeUseCases, writeOverview, SOURCES_DIR, summaryProblem, cleanSummary, parseUseCase, useCaseProblem } from "@kbx/discovery";
+import { staticPlugin, intakePlugin, featuresPlugin, runDiscovery, enrichSummaries, writeUseCases, writeOverview, writeComponentSpecs, componentSpecProblem, SOURCES_DIR, summaryProblem, cleanSummary, parseUseCase, useCaseProblem } from "@kbx/discovery";
 import { verifyKb } from "@kbx/verify";
 import { generateDocs } from "@kbx/docs";
 
@@ -54,6 +54,11 @@ function scripted() {
               outcome: "The manager has a CSV of every order.",
             })
           : "{}";
+      if (system.startsWith("You describe one screen")) {
+        // quote the first action label the facts give, as a grounded writer would
+        const label = prompt.match(/“([^”]+)”/)?.[1];
+        return label ? `A person can use “${label}” here. The screen sends the request shown in the facts and shows what the code shows after it.` : "";
+      }
       if (system.startsWith("You write the system overview"))
         return "The shop lets staff take and manage customer orders, keep the user list, bill orders through invoices and track stock in the inventory. Orders can be created, listed, deleted by administrators and exported to CSV for the weekly finance review. It keeps orders, users, invoices and stock items.";
       return "";
@@ -87,9 +92,10 @@ async function pipeline({ root, store, manifest }, provider) {
   const enrich = await enrichSummaries({ store, repo: root, llm: provider });
   const usecases = await writeUseCases({ store, llm: provider });
   const overview = await writeOverview({ store, llm: provider });
+  const specs = await writeComponentSpecs({ store, llm: provider });
   const verify = await verifyKb({ kb: store, repo: root, workDir, critique: true, llm, today: "2026-12-06" });
   const docs = await generateDocs({ store, manifest });
-  return { runs, enrich, usecases, overview, verify, docs };
+  return { runs, enrich, usecases, overview, specs, verify, docs };
 }
 
 async function snapshot(dir) {
@@ -152,6 +158,7 @@ test("pipeline: code + documents become a grounded spec; a second run changes no
     assert.equal(second.enrich.enriched.length, 0, "summaries are not rewritten");
     assert.equal(second.usecases.written.length, 0, "use cases are not rewritten");
     assert.equal(second.overview.written.length, 0);
+    assert.equal(second.specs.written.length, 0, "component specs are not rewritten");
     const after = await snapshot(ctx.store.root);
     const changed = Object.keys({ ...before, ...after }).filter((f) => before[f] !== after[f]);
     assert.deepEqual(changed, [], "a rerun on unchanged code and documents is byte-identical");
@@ -223,6 +230,35 @@ test("use case checks: invented roles dropped, unlinked paths and guesses reject
   assert.match(check({ steps: ["Open the 'Download Center' section.", "Ask for the CSV export."] }), /names "Download Center", which is not in the facts/);
   assert.match(check({ steps: ["Request the CSV export.", "Receive the file."], alternatives: ["Unknown order: 404"] }), /status code 404/);
   assert.equal(check({ steps: ["Request the CSV export with GET /api/orders/export/csv.", "Receive the file."], alternatives: ["Without the manager role: 403"] }), undefined);
+});
+
+test("component specs: written from actions, checked, critiqued, and in the UI spec", async () => {
+  const ctx = await setup();
+  try {
+    const r = await pipeline(ctx, scripted());
+    assert.ok(r.specs.written.length > 0, "at least one component with actions gets a description");
+    assert.equal(r.specs.failed.length, 0);
+    const id = r.specs.written[0];
+    const n = (await ctx.store.loadAll()).nodes.find((x) => x.fm.id === id);
+    assert.match(n.body, /## How it works/);
+    assert.match(n.body, /A person can use “/);
+    const res = r.verify.results.find((x) => x.id === id);
+    assert.ok(res.checks.some((c) => c.check === "critique" && /^description is supported by the actions found in the code/.test(c.message)), "the critic checked the description");
+    const ui = await readFile(path.join(ctx.store.root, "_docs", "ui-spec.md"), "utf8");
+    assert.match(ui, /A person can use “/, "the description is in the UI spec");
+  } finally {
+    await ctx.done();
+  }
+});
+
+test("component spec checks: prose only, names and paths from the facts", () => {
+  const facts = 'Component: OrderForm\n- “Save order” (submit): checks quantity (at least 1); sends POST /api/orders; on success shows “Order saved”; _no message when it fails_.';
+  assert.equal(componentSpecProblem("A person fills in the order and presses “Save order”. The quantity must be at least 1. On success the screen shows “Order saved”; no message is shown when it fails.", facts), undefined);
+  assert.match(componentSpecProblem("A person presses “Submit order” and the order is saved to the server right away.", facts), /names "Submit order"/);
+  assert.match(componentSpecProblem("Pressing “Save order” sends the order to /api/v2/orders for saving right away.", facts), /names \/api\/v2\/orders/);
+  assert.match(componentSpecProblem("Pressing “Save order” sends the order; a 409 is returned when it already exists here.", facts), /status code 409/);
+  assert.match(componentSpecProblem("- Save order\n- Cancel", facts), /list/);
+  assert.match(componentSpecProblem("The form probably validates the quantity before sending the order to the server.", facts), /guesses/);
 });
 
 test("summary shape check", () => {

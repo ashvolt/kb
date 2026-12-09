@@ -157,6 +157,7 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | D-07 | LLD: API details per module (parameters, body, responses, access checks, callers) and a data dictionary | as described | pipeline.test | ✅ |
 | D-08 | Test strategy lists scenarios that follow from status codes, access checks and use-case flows | as described | pipeline.test | ✅ |
 | D-09 | Use cases: invented roles become "User"; APIs or routes not linked to the feature, quoted screen elements not in the facts, status codes no linked API returns, guessing words or steps unrelated to the feature reject the answer; unchanged inputs are not rewritten; hand edits are kept | as described | pipeline.test: use case checks | ✅ |
+| D-14 | Component spec prose (`discover --enrich`, "generate" route): a "How it works" description per component and screen with actions, from its actions, checks and messages only; quoted names, paths and status codes not in the facts, lists, code or guessing words reject the answer (one repair round); unchanged inputs are not rewritten; hand edits are kept; `verify --critique` checks it against the actions found in the code; the UI spec includes it | as described | pipeline.test: component specs | ✅ |
 
 ### 3.8 Models, privacy and robustness
 

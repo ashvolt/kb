@@ -26,6 +26,6 @@ empty: "_No screens found._"
 
 ```kbx
 sections: Component
-include: [summary, details]
+include: [summary, uispec, details]
 level: 3
 ```

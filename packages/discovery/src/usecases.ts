@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { SUMMARY_PLACEHOLDER, appendAutoBlock, getAutoBlock, hasAutoBlock, setAutoBlock, type KbNode, type KbStore } from "@kbx/spec";
 import type { LlmProvider } from "@kbx/llm";
 import { normalizeRoutePath } from "./static/facts.js";
+import type { Draft } from "./static/derive.js";
+import { componentSpecLines } from "./static/render.js";
 
 /**
  * Generator steps for documents: a use case per feature (actor, preconditions, main flow,
@@ -309,6 +311,87 @@ export function overviewProblem(text: string): string | undefined {
   if (guess) return `guesses ("${guess[0]}") instead of stating what the facts show`;
   if (words < 25) return `too short (${words} words)`;
   if (words > 260) return `too long (${words} words)`;
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------- component specs
+
+export const UISPEC_BLOCK = "uispec";
+
+const UISPEC_SYSTEM = `You describe one screen or component of an application for a specification read by business analysts and testers.
+You get what the code shows about it: the actions a person can take there, the checks its forms make with the messages they show, the APIs each action sends, and what the person sees after.
+Write 2 to 6 plain sentences: what a person can do here, what is checked before anything is sent, and what they see on success and on failure.
+Rules:
+- Prose only: no headings, lists, tables, code or JSON.
+- Use only the facts given. Name a button, field, message or screen only as it is written in the facts, in quotes when you quote it.
+- Mention an API path or status code only if it is listed. Do not name handler functions or code identifiers.
+- When the facts show no message for a failure, say so plainly; never invent one.
+- No guessing words (likely, probably, typically). Start directly with the description.`;
+
+/** What the writer and the critic see for a component: its actions, checks and reactions, built from the KB. */
+export function componentSpecFacts(n: KbNode, nodes: KbNode[]): string | undefined {
+  const drafts = new Map<string, Draft>(nodes.map((x) => [x.fm.id, { id: x.fm.id, type: x.fm.type, title: x.fm.title, attrs: x.fm.attrs as Record<string, unknown>, edges: x.fm.edges, code: [], tags: [] }]));
+  const self = drafts.get(n.fm.id);
+  if (!self) return undefined;
+  const lines = componentSpecLines(self, drafts, (id) => {
+    const t = drafts.get(id);
+    const a = t?.attrs ?? {};
+    return t?.type === "Endpoint" ? `${a.method} ${a.rawPath ?? a.path}` : (t?.title ?? id);
+  });
+  if (!lines.length) return undefined;
+  // the plain-words view and the form checks; the events table names handlers, which the prose must not
+  const cut = lines.indexOf("**Events**");
+  const checks = lines.indexOf("**Checked in the form**");
+  const body = [...lines.slice(0, cut < 0 ? lines.length : cut), ...(checks >= 0 ? lines.slice(checks) : [])];
+  const a = n.fm.attrs as Record<string, unknown>;
+  const head = [`${n.fm.type}: ${n.fm.title}${a.route ? ` (screen at ${a.rawRoute ?? a.route})` : ""}`];
+  const s = summaryLine(n, 3);
+  if (s) head.push(`What it is: ${s}`);
+  return [...head, ...body].join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** A prose description per component and screen with user actions, from its Interactions only. */
+export async function writeComponentSpecs(o: { store: KbStore; llm: Llm; force?: boolean; only?: string[]; onProgress?: (id: string, i: number, total: number) => void }): Promise<NarrativeReport> {
+  const { nodes } = await o.store.loadAll();
+  const report: NarrativeReport = { written: [], current: [], kept: [], failed: [] };
+  const targets = nodes
+    .filter((n) => (n.fm.type === "Component" || n.fm.type === "Page") && n.fm.status !== "deprecated" && (!o.only || o.only.includes(n.fm.id)))
+    .map((n) => ({ n, facts: componentSpecFacts(n, nodes) }))
+    .filter((t): t is { n: KbNode; facts: string } => !!t.facts);
+  let i = 0;
+  for (const { n, facts } of targets) {
+    o.onProgress?.(n.fm.id, ++i, targets.length);
+    const prompt = `${facts.slice(0, MAX_INPUT)}\n\nWrite the description now.`;
+    await step(o, report, n, UISPEC_BLOCK, "How it works", UISPEC_SYSTEM, prompt, 600, (raw) => {
+      const text = raw.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+      const problem = componentSpecProblem(text, facts);
+      if (problem) throw new Error(`answer not used: ${problem}`);
+      return `${text}\n\n_Written by a model from the actions, checks and messages found in the code. The tables below are the source._`;
+    });
+  }
+  return report;
+}
+
+/** Deterministic checks: prose, no guesses, only names, paths and status codes the facts contain. */
+export function componentSpecProblem(text: string, facts: string): string | undefined {
+  if (/```|^\s*[{[<]/.test(text)) return "code or JSON instead of prose";
+  if (/^\s*#|^\s*[-*•]\s|^\s*\d+\.\s|^\s*\|/m.test(text)) return "headings, a list or a table instead of sentences";
+  if (REFUSAL.test(text)) return "a refusal or a note about the model";
+  const guess = text.match(GUESS);
+  if (guess) return `guesses ("${guess[0]}") instead of stating what the facts show`;
+  const words = text.split(/\s+/).filter(Boolean).length;
+  if (words < 12) return `too short (${words} words)`;
+  if (words > 220) return `too long (${words} words)`;
+  const known = facts.toLowerCase();
+  for (const m of text.matchAll(/['"‘“`]([^'"’”`\n]{2,80})['"’”`]/g)) {
+    const q = m[1]!.trim();
+    if (/[a-z]/i.test(q) && !known.includes(q.toLowerCase())) return `names "${q}", which is not in the facts (invented screen element or message?)`;
+  }
+  for (const m of text.matchAll(/(?:^|[\s"'(])(\/[A-Za-z0-9_\-/:{}[\].]+)/g)) {
+    const p = m[1]!.replace(/[.)]+$/, "");
+    if (p.length > 1 && !known.includes(p.toLowerCase())) return `names ${p}, which is not in the facts`;
+  }
+  for (const m of text.matchAll(/\b([2-5]\d\d)\b/g)) if (!known.includes(m[1]!)) return `names status code ${m[1]}, which the facts do not show`;
   return undefined;
 }
 

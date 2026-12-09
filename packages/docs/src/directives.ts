@@ -1,6 +1,6 @@
 import { EDGE_LABELS, NODE_STATUS, NODE_TYPE_NAMES, type EdgeType, type KbNode } from "@kbx/spec";
 import { escapeMd, firstSentence, getPath, sectionOf, summaryOf, type Filter, type Graph } from "./query.js";
-import { control, dictionary, endpoints, features, moduleOf, overview, scope, testIdeas } from "./detail.js";
+import { blockText, control, dictionary, endpoints, features, moduleOf, overview, scope, testIdeas } from "./detail.js";
 import { threadRows, threadTable } from "./rtm.js";
 
 export interface DirectiveCtx {
@@ -143,7 +143,8 @@ function sections(ctx: DirectiveCtx, f: Filter, include: string[], level: number
     .map((n) => {
       const parts = [`${h} ${n.fm.title}`, "", `${STATUS_ICON[n.fm.status] ?? ""} \`${n.fm.id}\` · ${ctx.link(n)}`];
       for (const inc of include) {
-        const body = inc === "summary" ? summaryOf(n) : sectionOf(n, inc.charAt(0).toUpperCase() + inc.slice(1));
+        // uispec: the model-written "How it works" block, without its stamp
+        const body = inc === "summary" ? summaryOf(n) : inc === "uispec" ? (blockText(n, "uispec") ?? "") : sectionOf(n, inc.charAt(0).toUpperCase() + inc.slice(1));
         if (body) parts.push("", demoteHeadings(body, level));
       }
       return parts.join("\n");
