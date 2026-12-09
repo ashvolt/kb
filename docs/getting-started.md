@@ -415,12 +415,60 @@ kbx --llm kiro verify --critique
 
 ## Your own app
 
-```bash
-cd path/to/your/app
-kbx init              # kbx.config.json + kb/kb.yaml
-kbx doctor
-kbx discover
-```
+The steps below are the order that works on a real repository, for example an Angular + Express + PostgreSQL app. Steps 1 to 4 need no model and no running app. Run them from the repository's root folder.
+
+1. Create the configuration and the KB folder.
+
+   ```bash
+   cd path/to/your/app
+   kbx init              # kbx.config.json + kb/kb.yaml
+   kbx doctor            # what is set up, and what to do next
+   ```
+
+2. Describe the app from its code.
+
+   ```bash
+   kbx discover          # pages, components, user actions, endpoints, data, the database; then the documents in kb/_docs
+   ```
+
+   The summary line counts what was found, for example `endpoints=64 uiRoutes=17 components=52 entities=22`.
+   - If the endpoint count is lower than the number of routes you have, some routes probably share a path such as `/` or `/:id`. That happens when the scan cannot see where a router is mounted. Report the pattern; meanwhile `kbx ls -t Endpoint` shows what was found.
+
+3. Write the documents and the API description.
+
+   ```bash
+   kbx docs --layout sdlc     # the composed documents in kb/_docs, and the 00–15 documentation tree in kb/_sdlc
+   kbx export openapi         # kb/_docs/openapi.json; add --compare <file> to check an existing spec against the code
+   ```
+
+4. Check it.
+
+   ```bash
+   kbx verify            # every page against the code; problems go to the review queue
+   kbx check             # the KB against the format specification
+   kbx review            # what waits for a decision
+   ```
+
+5. Add the business side from documents. Without a README or requirements, the BRD can only list what the code shows.
+
+   ```bash
+   kbx intake docs/REQUIREMENTS.md plan.pdf     # .md, .txt, .docx, .pdf with selectable text, .vtt, .srt
+   ```
+
+   This needs a model (see [With a local model](#with-a-local-model)). Every proposed item must quote the document, so made-up items are rejected.
+   - A long document is sent in parts. If a small model starts repeating itself on a part, kbx splits that part in half and asks again.
+   - If a part still fails, the step changes nothing, and the answers that worked are kept for the next run. Set smaller parts with `"discovery": { "options": { "intake": { "chunkChars": 4000 } } }`, or use a larger model.
+
+6. Let a model write the prose, and a second model check it.
+
+   ```bash
+   kbx discover --enrich      # summaries, a use case per feature, the system overview, a "How it works" per screen
+   kbx verify --critique      # a second model checks the summaries and screen descriptions against the code
+   ```
+
+   A writer and a different critic catch more. For example, set `routes.critique` to a larger model than `routes.summarize` in `kbx.config.json`.
+
+7. Optional: crawl the running app (`kbx discover --plugin runtime`). This needs the app running and a login. Changes are only allowed in an environment you mark as a test environment.
 
 Then adjust `kbx.config.json`:
 
@@ -437,4 +485,7 @@ Then adjust `kbx.config.json`:
 | `runtime crawler: no browser could be started` | Install Edge or Chrome, or run `npx playwright install chromium`; set `discovery.options.runtime.browser` to pick one. Or drop `"runtime"` from `discovery.plugins`. |
 | `no CR for branch main` | Pass the CR id (`kbx cr approve CR-…`), or switch to the CR's branch. |
 | `the spec changed since CR-… was submitted` | Run `kbx cr submit` again so reviewers see the final version. |
+| `the model started repeating itself … answer discarded` | A small local model looped on a long input. Run the command again: the answers that worked are cached. If it keeps happening, set smaller intake parts (`discovery.options.intake.chunkChars`, for example 4000) or use a larger model for `routes.generate`. |
+| `no readable text in the PDF` | The PDF is a scan or uses fonts without a text map. Export it from the original as `.docx` or `.txt`, or run OCR first. |
+| `the PDF is encrypted` | Export it again without a password. |
 | A page stays in `needs-review` | `kbx show <id>` and the page's **Verification** section say why; fix the page or the code, or `kbx review verify <id>` if it is right. |
