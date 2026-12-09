@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { EXT_LANG } from "./ts-util.js";
+import { debugLog, debugOn } from "../debug.js";
 import { extractFile, type FileJob, type FileResult } from "./scan-worker.js";
 import { extractPrisma } from "./extractors/prisma.js";
 import { apiContract } from "./contract.js";
@@ -80,7 +81,7 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
       continue;
     }
     if (r.ms > 5000) r.ex.warnings.push(`${file}: slow to read (${Math.round(r.ms / 1000)} s); if it is generated or bundled code, add it to discovery.options.static.exclude`);
-    if (process.env.KBX_DEBUG && r.ms > 500) process.stderr.write(`  [kbx] ${file}: ${r.ms} ms\n`);
+    if (r.ms > 500) debugLog(`${file}: ${r.ms} ms`);
     perFile.set(file, r.ex);
     byLanguage[lang] = (byLanguage[lang] ?? 0) + 1;
     parsed++;
@@ -89,12 +90,14 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
     reader.close();
   }
 
-  // with KBX_DEBUG set, how long each step takes (stderr); a slow file is named whatever the setting
-  const debug = !!process.env.KBX_DEBUG;
+  debugLog(`read ${files.length} files in ${Date.now() - t0} ms`);
+  // with KBX_DEBUG set, each step is logged when it starts, and how long it took when it ends
+  const debug = debugOn();
   let tPhase = Date.now();
   let current = "";
   const phase = (name: string) => {
-    if (debug && current) process.stderr.write(`  [kbx] ${current}: ${Date.now() - tPhase} ms\n`);
+    if (current) debugLog(`${current}: done in ${Date.now() - tPhase} ms`);
+    if (name) debugLog(`${name}: started`, true);
     current = name;
     tPhase = Date.now();
     if (name) opts.onPhase?.(name);
@@ -144,7 +147,7 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
       if (!lines) fileLines.set(at.file, (lines = src.split("\n")));
       const t = Date.now();
       rules = handlerChecks(lines.slice(at.line - 1, end).join("\n").slice(0, 40_000));
-      if (debug && Date.now() - t > 500) process.stderr.write(`  [kbx] checks in ${key}: ${Date.now() - t} ms\n`);
+      if (debug && Date.now() - t > 500) debugLog(`checks in ${key}: ${Date.now() - t} ms`);
       checksAt.set(key, rules);
     }
     if (rules.length) f.validation = mergeRules(f.validation ?? [], rules.map((r) => ({ ...r })));

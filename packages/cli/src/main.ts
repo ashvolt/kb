@@ -1,11 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import pc from "picocolors";
 import { KbIndex, KbStore, SPEC_VERSION, checkKb, checkSpecCompat, readManifest, writeManifest, type Manifest, type ReconcileReport } from "@kbx/spec";
-import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, writeUseCases, writeOverview, writeComponentSpecs, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery } from "@kbx/discovery";
+import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, writeUseCases, writeOverview, writeComponentSpecs, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery, debugLog } from "@kbx/discovery";
 import { generateDocs, layoutDir, listLayouts, listTemplates } from "@kbx/docs";
 import { LLM_TASKS, ollamaModels, pickLocalModel } from "@kbx/llm";
 import { llmRouter } from "./llm.js";
@@ -81,10 +81,12 @@ program
   .option("--enrich", "write plain-language summaries with the 'summarize' LLM route")
   .option("--force-enrich", "re-summarise nodes that already have a generated summary")
   .option("--no-docs", "skip regenerating composed documents")
-  .action(async (o: { plugin?: string[]; enrich?: boolean; forceEnrich?: boolean; docs: boolean }) => {
+  .option("--debug", "write each step and its timing to .kbx/debug.log (to find a step that is slow or stuck)")
+  .action(async (o: { plugin?: string[]; enrich?: boolean; forceEnrich?: boolean; docs: boolean; debug?: boolean }) => {
     const cfg = await loadConfig();
     const manifest = await requireManifest(cfg);
     const store = new KbStore(cfg.kbAbs);
+    if (o.debug || process.env.KBX_DEBUG) startDebugLog(cfg, "discover");
     await runPlugins(cfg, store, o.plugin ?? cfg.discovery.plugins);
     if (o.enrich || o.forceEnrich) await enrich(cfg, store, !!o.forceEnrich);
     if (o.docs) {
@@ -95,7 +97,32 @@ program
     await reportDangling(cfg);
     clearLine();
     await printReviewHint(store);
+    debugLog("finished");
   });
+
+/**
+ * A fresh .kbx/debug.log for this run. Every progress message and step goes in as it happens, so the
+ * last line names the step a stuck run is on, even after Ctrl+C.
+ */
+function startDebugLog(cfg: ResolvedConfig, command: string) {
+  const file = path.join(cfg.workAbs, "debug.log");
+  process.env.KBX_DEBUG = "1";
+  process.env.KBX_DEBUG_FILE = file;
+  try {
+    mkdirSync(cfg.workAbs, { recursive: true });
+    writeFileSync(file, `kbx ${command} | node ${process.version} | ${process.platform} | ${new Date().toISOString()}\n`);
+  } catch (e) {
+    warn(`cannot write ${rel(file)}: ${(e as Error).message}`);
+    return;
+  }
+  console.log(pc.dim(`debug log: ${rel(file)}`));
+  process.on("SIGINT", () => {
+    debugLog(`stopped with Ctrl+C${ttyLast ? ` during: ${ttyLast.text} (${Math.round((Date.now() - ttyLast.at) / 1000)} s)` : ""}`);
+    clearLine();
+    console.log(pc.dim(`debug log: ${rel(file)}`));
+    process.exit(130);
+  });
+}
 
 async function runPlugins(cfg: ResolvedConfig, store: KbStore, specs: string[]) {
   const plugins = await Promise.all(specs.map((p) => loadPlugin(p, cfg.root)));
@@ -617,8 +644,10 @@ let ttyLast: { text: string; at: number } | undefined;
 let ttyTimer: NodeJS.Timeout | undefined;
 function tty<A extends unknown[]>(fmt: (...a: A) => string) {
   return (...a: A) => {
+    const text = fmt(...a);
+    debugLog(text, true);
     if (!process.stdout.isTTY) return;
-    ttyLast = { text: fmt(...a).slice(0, 90), at: Date.now() };
+    ttyLast = { text: text.slice(0, 90), at: Date.now() };
     process.stdout.write(`\r  ${pc.dim(ttyLast.text)}\x1b[K`);
     ttyTimer ??= setInterval(() => {
       const s = ttyLast ? Math.round((Date.now() - ttyLast.at) / 1000) : 0;
