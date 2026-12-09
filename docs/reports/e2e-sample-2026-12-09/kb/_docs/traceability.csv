@@ -1,0 +1,9 @@
+﻿Screen,Screen ID,Component,Action,Action ID,Checked in the UI,API,API ID,Checked by the server,Data,Tables,After,Features,Requirements,Requirement IDs,Tests,Gaps
+Orders Page,PAGE-orders,NewOrderForm,New Order Form: “Create order” (submit),ACT-new-order-form-submit-create-order,,POST /api/orders,API-post-api-orders,items: notEmpty,writes Order,Order,,,,,,no message when it fails; no requirement
+Order Detail Page,PAGE-orders-detail,OrderDetailPage,Order Detail Page: “Cancel order” (click),ACT-order-detail-page-click-cancel-order,,DELETE /api/orders/:param,API-delete-api-orders-by-id,,writes Order,Order,,,,,,no message when it fails; no requirement
+Orders Page,PAGE-orders,OrdersPage,Orders Page: “Export CSV” (click),ACT-orders-page-click-export-csv,,GET /api/orders/export/csv,API-get-api-orders-export-csv,,reads Order,Order,,,,,,no message when it fails; no requirement
+Users Page,PAGE-admin-users,UsersPage,Users Page: “Make manager” (click),ACT-users-page-click-make-manager,,PATCH /api/users/:param,API-patch-api-users-by-id,,writes User,User,,,,,,no message when it fails; no requirement
+,,,,,,,,,,,,Manage orders online,Cancel an order as long as it has not shipped,REQ-cancel-an-order-as-long-as-it-has-not-shipped,,no user action traced; no test
+,,,,,,,,,,,,Manage orders online,Export all orders to CSV for the weekly finance review,REQ-export-all-orders-to-csv-for-the-weekly-finance-review,,no user action traced; no test
+,,,,,,,,,,,,Manage orders online,Place an order online without calling the sales team,REQ-place-an-order-online-without-calling-the-sales-team,,no user action traced; no test
+,,,,,,,,,,,,Manage orders online,See stock levels before they confirm an order,REQ-see-stock-levels-before-they-confirm-an-order,,no user action traced; no test

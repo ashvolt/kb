@@ -1,0 +1,849 @@
+{
+  "producer": "discovery.static",
+  "nodes": {
+    "ACT-new-order-form-submit-create-order": {
+      "fingerprint": "4d52e05fb22360a0",
+      "attrs": [
+        "chain",
+        "component",
+        "element",
+        "event",
+        "framework",
+        "handler"
+      ],
+      "edges": {
+        "calls": [
+          "API-post-api-orders"
+        ],
+        "part_of": [
+          "CMP-new-order-form",
+          "MOD-orders"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "frontend/src/components/NewOrderForm.tsx#L11-L11",
+          "frontend/src/components/NewOrderForm.tsx#L7-L7"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ACT-order-detail-page-click-cancel-order": {
+      "fingerprint": "505e29fc22f738b3",
+      "attrs": [
+        "chain",
+        "component",
+        "element",
+        "event",
+        "framework",
+        "handler"
+      ],
+      "edges": {
+        "calls": [
+          "API-delete-api-orders-by-id"
+        ],
+        "part_of": [
+          "CMP-order-detail-page",
+          "MOD-orders"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "frontend/src/pages/OrderDetailPage.tsx#L11-L11",
+          "frontend/src/pages/OrderDetailPage.tsx#L18-L18"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ACT-orders-page-click-export-csv": {
+      "fingerprint": "990f4a2f6663190b",
+      "attrs": [
+        "chain",
+        "component",
+        "element",
+        "event",
+        "framework",
+        "handler"
+      ],
+      "edges": {
+        "calls": [
+          "API-get-api-orders-export-csv"
+        ],
+        "part_of": [
+          "CMP-orders-page",
+          "MOD-orders"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "frontend/src/pages/OrdersPage.tsx#L14-L14",
+          "frontend/src/pages/OrdersPage.tsx#L24-L24"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ACT-users-page-click-make-manager": {
+      "fingerprint": "5f472eae8f6eaebd",
+      "attrs": [
+        "chain",
+        "component",
+        "element",
+        "event",
+        "framework",
+        "handler"
+      ],
+      "edges": {
+        "calls": [
+          "API-patch-api-users-by-id"
+        ],
+        "part_of": [
+          "CMP-users-page",
+          "MOD-users"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "frontend/src/pages/UsersPage.tsx#L10-L10",
+          "frontend/src/pages/UsersPage.tsx#L7-L7"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-delete-api-orders-by-id": {
+      "fingerprint": "1a72df682965c519",
+      "attrs": [
+        "auth",
+        "dataAccess",
+        "framework",
+        "handler",
+        "handlerChain",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-orders"
+        ],
+        "writes": [
+          "ENT-order"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "backend/src/routes/orders.ts#L23-L26"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-get-api-orders": {
+      "fingerprint": "e1926ad78d59d1ca",
+      "attrs": [
+        "dataAccess",
+        "framework",
+        "handler",
+        "handlerChain",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-orders"
+        ],
+        "reads": [
+          "ENT-order"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "backend/src/routes/orders.ts#L7-L10"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-get-api-orders-by-id": {
+      "fingerprint": "201dc27438b67078",
+      "attrs": [
+        "dataAccess",
+        "framework",
+        "handler",
+        "handlerChain",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-orders"
+        ],
+        "reads": [
+          "ENT-order"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "backend/src/routes/orders.ts#L12-L16"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-get-api-orders-export-csv": {
+      "fingerprint": "53e59e73ddc0e42c",
+      "attrs": [
+        "auth",
+        "dataAccess",
+        "framework",
+        "handler",
+        "handlerChain",
+        "method",
+        "path",
+        "rawPath",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-orders"
+        ],
+        "reads": [
+          "ENT-order"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "backend/src/routes/orders.ts#L28-L31"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-get-api-users": {
+      "fingerprint": "51c8116dd19d17f2",
+      "attrs": [
+        "dataAccess",
+        "framework",
+        "handler",
+        "handlerChain",
+        "method",
+        "path",
+        "rawPath",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-users"
+        ],
+        "reads": [
+          "ENT-user"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "backend/src/routes/users.ts#L5-L5"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-get-billing-invoices-by-id": {
+      "fingerprint": "a5a68ed2355d07f3",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-billing"
+        ],
+        "reads": [
+          "ENT-invoice"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "billing-py/main.py#L18-L20"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-get-health": {
+      "fingerprint": "f294e5e762073e25",
+      "attrs": [
+        "framework",
+        "handler",
+        "handlerChain",
+        "method",
+        "path",
+        "rawPath",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-health"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "backend/src/server.ts#L10-L10"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-get-inventory-stock-by-id": {
+      "fingerprint": "468187df9f9c0791",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-inventory"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "inventory-java/src/main/java/com/acme/inventory/StockController.java#L9-L10"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-patch-api-users-by-id": {
+      "fingerprint": "44e028aa6282672b",
+      "attrs": [
+        "dataAccess",
+        "framework",
+        "handler",
+        "handlerChain",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-users"
+        ],
+        "writes": [
+          "ENT-user"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "backend/src/routes/users.ts#L6-L6"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-post-api-orders": {
+      "fingerprint": "bef28abd38127f29",
+      "attrs": [
+        "dataAccess",
+        "framework",
+        "handler",
+        "handlerChain",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses",
+        "validation"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-orders"
+        ],
+        "writes": [
+          "ENT-order"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "backend/src/routes/orders.ts#L18-L21"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-post-billing-invoices": {
+      "fingerprint": "896661661a29258c",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-billing"
+        ],
+        "writes": [
+          "ENT-invoice"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "billing-py/main.py#L23-L25"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "API-post-inventory-stock-by-id-reserve": {
+      "fingerprint": "cee4653f226cc294",
+      "attrs": [
+        "framework",
+        "handler",
+        "method",
+        "path",
+        "rawPath",
+        "request",
+        "responses"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-inventory"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "inventory-java/src/main/java/com/acme/inventory/StockController.java#L12-L13"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-app": {
+      "fingerprint": "1c2125f36ec30d33",
+      "attrs": [
+        "framework",
+        "isPage"
+      ],
+      "edges": {
+        "renders": [
+          "CMP-order-detail-page",
+          "CMP-orders-page",
+          "CMP-users-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "frontend/src/App.tsx#L6-L16"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-new-order-form": {
+      "fingerprint": "bff7e1390a145731",
+      "attrs": [
+        "framework",
+        "isPage"
+      ],
+      "edges": {
+        "calls": [
+          "API-post-api-orders"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "frontend/src/components/NewOrderForm.tsx#L4-L16",
+          "frontend/src/components/NewOrderForm.tsx#L7-L7"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-order-detail-page": {
+      "fingerprint": "120f9a869beadac9",
+      "attrs": [
+        "framework",
+        "isPage"
+      ],
+      "edges": {
+        "calls": [
+          "API-delete-api-orders-by-id",
+          "API-get-api-orders-by-id"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "frontend/src/pages/OrderDetailPage.tsx#L11-L11",
+          "frontend/src/pages/OrderDetailPage.tsx#L4-L21",
+          "frontend/src/pages/OrderDetailPage.tsx#L8-L8"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-order-table": {
+      "fingerprint": "a809dcd3ea9216d5",
+      "attrs": [
+        "framework",
+        "isPage"
+      ],
+      "edges": {},
+      "evidence": {
+        "code": [
+          "frontend/src/components/OrderTable.tsx#L3-L13"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-orders-page": {
+      "fingerprint": "5ca6c6649f9b50ae",
+      "attrs": [
+        "framework",
+        "isPage"
+      ],
+      "edges": {
+        "calls": [
+          "API-get-api-orders",
+          "API-get-api-orders-export-csv"
+        ],
+        "renders": [
+          "CMP-new-order-form",
+          "CMP-order-table"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "frontend/src/pages/OrdersPage.tsx#L11-L11",
+          "frontend/src/pages/OrdersPage.tsx#L14-L14",
+          "frontend/src/pages/OrdersPage.tsx#L6-L29"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "CMP-users-page": {
+      "fingerprint": "cf06f346af5ff943",
+      "attrs": [
+        "framework",
+        "isPage"
+      ],
+      "edges": {
+        "calls": [
+          "API-get-api-users",
+          "API-patch-api-users-by-id"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "frontend/src/pages/UsersPage.tsx#L4-L13",
+          "frontend/src/pages/UsersPage.tsx#L6-L6",
+          "frontend/src/pages/UsersPage.tsx#L7-L7"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ENT-invoice": {
+      "fingerprint": "0d8fbbe94d70c991",
+      "attrs": [
+        "fields",
+        "framework"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-billing"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "billing-py/main.py#L10-L15"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ENT-order": {
+      "fingerprint": "fa1a627606b34831",
+      "attrs": [
+        "fields",
+        "framework"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-orders"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "backend/src/models/order.ts#L11-L11"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ENT-stock-item": {
+      "fingerprint": "5a87dfe991aab50f",
+      "attrs": [
+        "fields",
+        "framework"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-stock-items"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "inventory-java/src/main/java/com/acme/inventory/StockItem.java#L5-L11"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "ENT-user": {
+      "fingerprint": "580741170888b5eb",
+      "attrs": [
+        "fields",
+        "framework"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-users"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "backend/src/models/user.ts#L9-L9"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-billing": {
+      "fingerprint": "7b4cf90dafc61fe5",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-sample-app"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-health": {
+      "fingerprint": "553669455f6940e1",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-sample-app"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-inventory": {
+      "fingerprint": "4220e292f2555ba6",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-sample-app"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-orders": {
+      "fingerprint": "7532ebf7c501e2a1",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-sample-app"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-stock-items": {
+      "fingerprint": "aa2c7957a55d2456",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-sample-app"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "MOD-users": {
+      "fingerprint": "0827222a46f2ad29",
+      "attrs": [
+        "resource"
+      ],
+      "edges": {
+        "part_of": [
+          "PRD-sample-app"
+        ]
+      },
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-admin-users": {
+      "fingerprint": "ff268700a7aaa85e",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-users"
+        ],
+        "renders": [
+          "CMP-users-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "frontend/src/App.tsx#L12-L12"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-orders": {
+      "fingerprint": "f3c04b7573c040ac",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-orders"
+        ],
+        "renders": [
+          "CMP-orders-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "frontend/src/App.tsx#L10-L10"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PAGE-orders-detail": {
+      "fingerprint": "a16b9e918de7a365",
+      "attrs": [
+        "component",
+        "framework",
+        "rawRoute",
+        "route"
+      ],
+      "edges": {
+        "part_of": [
+          "MOD-orders"
+        ],
+        "renders": [
+          "CMP-order-detail-page"
+        ]
+      },
+      "evidence": {
+        "code": [
+          "frontend/src/App.tsx#L11-L11"
+        ]
+      },
+      "blocks": [
+        "details"
+      ]
+    },
+    "PRD-sample-app": {
+      "fingerprint": "20352c58c19aed47",
+      "attrs": [],
+      "edges": {},
+      "evidence": {},
+      "blocks": [
+        "details"
+      ]
+    }
+  }
+}

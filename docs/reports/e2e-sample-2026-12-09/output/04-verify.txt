@@ -1,0 +1,9 @@
+✓ checked 52 pages, 74 checks: 53 passed · 3 warnings · 0 failed · 18 notes
+  needs-review API-get-api-reports-summary
+      ⚠ corroboration: observed in the running app but not found in the scanned code
+  needs-review PAGE-home
+      ⚠ corroboration: observed in the running app but not found in the scanned code
+  needs-review PAGE-reports
+      ⚠ corroboration: observed in the running app but not found in the scanned code
+16 page(s) updated · report: .kbx\verify\report.json
+✓ documents: 0 written, 10 unchanged (kb\_docs)

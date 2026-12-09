@@ -1,0 +1,45 @@
+{
+  "repo": ".",
+  "kbDir": "kb",
+  "workDir": ".kbx",
+  "discovery": {
+    "plugins": [
+      "static",
+      "runtime"
+    ],
+    "options": {
+      "static": {
+        "exclude": [
+          "runtime-demo.mjs",
+          "intake/**"
+        ]
+      },
+      "runtime": {
+        "baseUrl": "http://localhost:5179",
+        "start": "node runtime-demo.mjs",
+        "explore": true
+      }
+    }
+  },
+  "llm": {
+    "providers": {
+      "local": {
+        "kind": "openai-compatible",
+        "baseUrl": "http://localhost:11434/v1",
+        "model": "qwen2.5-coder:7b"
+      },
+      "claude": {
+        "kind": "anthropic",
+        "model": "claude-opus-5-5",
+        "effort": "high"
+      }
+    },
+    "routes": {
+      "summarize": "local",
+      "generate": "local",
+      "critique": "local",
+      "code": "local"
+    },
+    "localOnly": true
+  }
+}

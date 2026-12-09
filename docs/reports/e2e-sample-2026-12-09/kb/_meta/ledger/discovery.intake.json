@@ -1,0 +1,217 @@
+{
+  "producer": "discovery.intake",
+  "nodes": {
+    "FEAT-a-monthly-revenue-report-in-the-reports-section": {
+      "fingerprint": "15c8f57bf24ad884",
+      "attrs": [],
+      "edges": {
+        "sourced_from": [
+          "SRC-2026-11-30-planning"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-2026-11-30-planning"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "FEAT-manage-orders-online": {
+      "fingerprint": "8235020aeea25659",
+      "attrs": [],
+      "edges": {
+        "satisfies": [
+          "REQ-cancel-an-order-as-long-as-it-has-not-shipped",
+          "REQ-export-all-orders-to-csv-for-the-weekly-finance-review",
+          "REQ-place-an-order-online-without-calling-the-sales-team",
+          "REQ-see-stock-levels-before-they-confirm-an-order"
+        ],
+        "sourced_from": [
+          "SRC-2026-11-30-planning",
+          "SRC-orders-brd"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-2026-11-30-planning",
+          "SRC-orders-brd"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "NFR-the-order-list-must-load-in-under-two-seconds-for-up-to-10-0": {
+      "fingerprint": "5719547b2e14fba1",
+      "attrs": [],
+      "edges": {
+        "sourced_from": [
+          "SRC-orders-brd"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-orders-brd"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "REQ-cancel-an-order-as-long-as-it-has-not-shipped": {
+      "fingerprint": "a6e173c67bee53d5",
+      "attrs": [],
+      "edges": {
+        "sourced_from": [
+          "SRC-orders-brd"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-orders-brd"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "REQ-export-all-orders-to-csv-for-the-weekly-finance-review": {
+      "fingerprint": "4d7bbbfcddea1449",
+      "attrs": [],
+      "edges": {
+        "sourced_from": [
+          "SRC-orders-brd"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-orders-brd"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "REQ-place-an-order-online-without-calling-the-sales-team": {
+      "fingerprint": "4a289ef394485e4e",
+      "attrs": [],
+      "edges": {
+        "sourced_from": [
+          "SRC-orders-brd"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-orders-brd"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "REQ-see-stock-levels-before-they-confirm-an-order": {
+      "fingerprint": "691235abd40440b8",
+      "attrs": [],
+      "edges": {
+        "sourced_from": [
+          "SRC-2026-11-30-planning"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-2026-11-30-planning"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "RULE-an-order-without-at-least-one-item-cannot-be-submitted": {
+      "fingerprint": "54dbba8280f08e9e",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "FEAT-manage-orders-online"
+        ],
+        "sourced_from": [
+          "SRC-orders-brd"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-orders-brd"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "RULE-only-administrators-may-delete-an-order": {
+      "fingerprint": "aa0b05b4fca46416",
+      "attrs": [],
+      "edges": {
+        "part_of": [
+          "FEAT-manage-orders-online"
+        ],
+        "sourced_from": [
+          "SRC-orders-brd"
+        ]
+      },
+      "evidence": {
+        "sources": [
+          "SRC-orders-brd"
+        ]
+      },
+      "blocks": [
+        "sources",
+        "summary"
+      ]
+    },
+    "SRC-2026-11-30-planning": {
+      "fingerprint": "4cc44ed292821359",
+      "attrs": [
+        "chunks",
+        "kind",
+        "path",
+        "sha1"
+      ],
+      "edges": {},
+      "evidence": {
+        "sources": [
+          "_assets/sources/2026-11-30-planning.vtt"
+        ]
+      },
+      "blocks": [
+        "extracted"
+      ]
+    },
+    "SRC-orders-brd": {
+      "fingerprint": "fcb554e5bd409ae1",
+      "attrs": [
+        "chunks",
+        "kind",
+        "path",
+        "sha1"
+      ],
+      "edges": {},
+      "evidence": {
+        "sources": [
+          "_assets/sources/orders-brd.md"
+        ]
+      },
+      "blocks": [
+        "extracted"
+      ]
+    }
+  }
+}

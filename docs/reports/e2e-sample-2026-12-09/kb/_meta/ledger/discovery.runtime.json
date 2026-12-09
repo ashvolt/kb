@@ -1,0 +1,217 @@
+{
+  "producer": "discovery.runtime",
+  "nodes": {
+    "API-delete-api-orders-by-id": {
+      "fingerprint": "5496e904ee0ad43b",
+      "attrs": [],
+      "edges": {},
+      "evidence": {
+        "runtime": [
+          "called by “Cancel order” on /orders/:param"
+        ]
+      },
+      "blocks": []
+    },
+    "API-get-api-orders": {
+      "fingerprint": "5496e904ee0ad43b",
+      "attrs": [],
+      "edges": {},
+      "evidence": {
+        "runtime": [
+          "called from /orders"
+        ]
+      },
+      "blocks": []
+    },
+    "API-get-api-orders-by-id": {
+      "fingerprint": "5496e904ee0ad43b",
+      "attrs": [],
+      "edges": {},
+      "evidence": {
+        "runtime": [
+          "called from /orders/:param"
+        ]
+      },
+      "blocks": []
+    },
+    "API-get-api-orders-export-csv": {
+      "fingerprint": "5496e904ee0ad43b",
+      "attrs": [],
+      "edges": {},
+      "evidence": {
+        "runtime": [
+          "called by “Export CSV” on /orders"
+        ]
+      },
+      "blocks": []
+    },
+    "API-get-api-reports-summary": {
+      "fingerprint": "e3cc3e86233a6b04",
+      "attrs": [
+        "method",
+        "path"
+      ],
+      "edges": {},
+      "evidence": {
+        "runtime": [
+          "called from /reports"
+        ]
+      },
+      "blocks": []
+    },
+    "API-get-api-users": {
+      "fingerprint": "5496e904ee0ad43b",
+      "attrs": [],
+      "edges": {},
+      "evidence": {
+        "runtime": [
+          "called from /admin/users"
+        ]
+      },
+      "blocks": []
+    },
+    "API-patch-api-users-by-id": {
+      "fingerprint": "5496e904ee0ad43b",
+      "attrs": [],
+      "edges": {},
+      "evidence": {
+        "runtime": [
+          "called by “Make manager” on /admin/users"
+        ]
+      },
+      "blocks": []
+    },
+    "FORM-orders-new-order": {
+      "fingerprint": "04804560f62b543c",
+      "attrs": [
+        "fields",
+        "submit"
+      ],
+      "edges": {
+        "part_of": [
+          "PAGE-orders"
+        ]
+      },
+      "evidence": {
+        "runtime": [
+          "form on /orders"
+        ]
+      },
+      "blocks": [
+        "fields"
+      ]
+    },
+    "PAGE-admin-users": {
+      "fingerprint": "ac3933bf2414a8be",
+      "attrs": [],
+      "edges": {
+        "calls": [
+          "API-get-api-users",
+          "API-patch-api-users-by-id"
+        ],
+        "navigates_to": [
+          "PAGE-orders",
+          "PAGE-reports"
+        ]
+      },
+      "evidence": {
+        "runtime": [
+          "visited /admin/users"
+        ]
+      },
+      "blocks": [
+        "runtime"
+      ]
+    },
+    "PAGE-home": {
+      "fingerprint": "780785cf791a48c4",
+      "attrs": [
+        "route"
+      ],
+      "edges": {
+        "navigates_to": [
+          "PAGE-admin-users",
+          "PAGE-orders",
+          "PAGE-reports"
+        ]
+      },
+      "evidence": {
+        "runtime": [
+          "visited /"
+        ]
+      },
+      "blocks": [
+        "runtime"
+      ]
+    },
+    "PAGE-orders": {
+      "fingerprint": "b58367dbf9788f11",
+      "attrs": [],
+      "edges": {
+        "calls": [
+          "API-get-api-orders",
+          "API-get-api-orders-export-csv"
+        ],
+        "navigates_to": [
+          "PAGE-admin-users",
+          "PAGE-orders-detail",
+          "PAGE-reports"
+        ]
+      },
+      "evidence": {
+        "runtime": [
+          "visited /orders"
+        ]
+      },
+      "blocks": [
+        "runtime"
+      ]
+    },
+    "PAGE-orders-detail": {
+      "fingerprint": "9488e64a8fa4dd9e",
+      "attrs": [],
+      "edges": {
+        "calls": [
+          "API-delete-api-orders-by-id",
+          "API-get-api-orders-by-id"
+        ],
+        "navigates_to": [
+          "PAGE-admin-users",
+          "PAGE-orders",
+          "PAGE-reports"
+        ]
+      },
+      "evidence": {
+        "runtime": [
+          "visited /orders/:param"
+        ]
+      },
+      "blocks": [
+        "runtime"
+      ]
+    },
+    "PAGE-reports": {
+      "fingerprint": "c5dfdb6d06c28d8f",
+      "attrs": [
+        "route"
+      ],
+      "edges": {
+        "calls": [
+          "API-get-api-reports-summary"
+        ],
+        "navigates_to": [
+          "PAGE-admin-users",
+          "PAGE-orders"
+        ]
+      },
+      "evidence": {
+        "runtime": [
+          "visited /reports"
+        ]
+      },
+      "blocks": [
+        "runtime"
+      ]
+    }
+  }
+}
