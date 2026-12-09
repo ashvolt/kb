@@ -6,6 +6,7 @@ import YAML from "yaml";
 import type { KbNode, KbStore, Manifest } from "@kbx/spec";
 import { renderDirective, STATUS_LEGEND } from "./directives.js";
 import { Graph, linker } from "./query.js";
+import { threadCsv, threadRows } from "./rtm.js";
 
 export const DOCS_DIR = "_docs";
 export const TEMPLATES_DIR = "_templates";
@@ -110,6 +111,18 @@ export async function generateDocs(opts: { store: KbStore; manifest: Manifest; o
   };
 
   for (const name of wanted) await emit(`${DOCS_DIR}/${name}.md`, name);
+  // the traceability thread as a spreadsheet, next to the traceability document
+  if (wanted.includes("traceability")) {
+    const rel = `${DOCS_DIR}/traceability.csv`;
+    const csv = threadCsv(threadRows(graph));
+    const abs = opts.store.abs(rel);
+    if (existsSync(abs) && (await readFile(abs, "utf8")) === csv) report.unchanged.push(rel);
+    else {
+      await mkdir(path.dirname(abs), { recursive: true });
+      await writeFile(abs, csv, "utf8");
+      report.written.push(rel);
+    }
+  }
   if (!opts.only) await emit("index.md", "index");
   return report;
 }

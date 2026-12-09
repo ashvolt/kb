@@ -8,6 +8,8 @@ control: Traceability Matrix
 
 **Purpose.** This document links each requirement and feature to the screens, APIs, data and tests that deliver and prove it, so gaps are visible. It is written for everyone, including auditors. ⚠️ marks a gap: a requirement nothing satisfies, or something with no test.
 
+It reads in both directions: sections 1–2 start from what was asked for (requirements, features) and go down to the code; section 4 starts from what a user does on a screen and goes down to the tables. The same thread is in `traceability.csv` next to this document, one row per user action and API, for spreadsheets and audits.
+
 ## 1. Requirements → implementation → tests
 
 ```kbx
@@ -39,4 +41,13 @@ matrix:
   cols: [Endpoint, Entity]
   via: [renders, calls, reads, writes]
   depth: 4
+```
+
+## 4. User actions → APIs → server checks → data (the thread)
+
+Each row is one thing a user does on a screen and the API it calls: what the form checks before sending, what the server checks, the tables and columns it reads or writes, what the user sees after, and the features, requirements and tests it belongs to. Requirements that no action reaches are listed at the end.
+
+```kbx
+thread: Interaction
+empty: "_No user actions found yet. Run `kbx discover` on a repository with a UI._"
 ```

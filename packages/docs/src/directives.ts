@@ -1,6 +1,7 @@
 import { EDGE_LABELS, NODE_STATUS, NODE_TYPE_NAMES, type EdgeType, type KbNode } from "@kbx/spec";
 import { escapeMd, firstSentence, getPath, sectionOf, summaryOf, type Filter, type Graph } from "./query.js";
 import { control, dictionary, endpoints, features, moduleOf, overview, scope, testIdeas } from "./detail.js";
+import { threadRows, threadTable } from "./rtm.js";
 
 export interface DirectiveCtx {
   g: Graph;
@@ -25,7 +26,7 @@ export const STATUS_LEGEND = NODE_STATUS.map((s) => `${STATUS_ICON[s]} ${s}`).jo
 /** Render one ```kbx block. Throws with a readable message on bad input; the caller inlines it. */
 export function renderDirective(spec: Spec, ctx: DirectiveCtx): string {
   const empty = (spec.empty as string | undefined) ?? "_None yet._";
-  const kind = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions", "control", "scope", "overview", "features", "endpoints", "dictionary", "testideas"].find((k) => k in spec);
+  const kind = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions", "control", "scope", "overview", "features", "endpoints", "dictionary", "testideas", "thread"].find((k) => k in spec);
   const icon = (n: KbNode) => STATUS_ICON[n.fm.status] ?? "";
   const dctx = { ...ctx, icon };
   const level = Number(spec.level ?? 3);
@@ -44,6 +45,8 @@ export function renderDirective(spec: Spec, ctx: DirectiveCtx): string {
       return dictionary(dctx, spec.dictionary as Filter, level, empty);
     case "testideas":
       return testIdeas(dctx, empty);
+    case "thread":
+      return threadTable(threadRows(ctx.g, spec.thread === true ? "Interaction" : (spec.thread as Filter)), ctx.link, empty);
     case "list":
       return list(ctx, spec.list as Filter, empty);
     case "table":
@@ -63,7 +66,7 @@ export function renderDirective(spec: Spec, ctx: DirectiveCtx): string {
     case "questions":
       return questions(ctx, spec.questions as Filter | true, empty);
     default:
-      throw new Error(`unknown directive; expected one of list, table, sections, tree, diagram, matrix, coverage, stats, questions, control, scope, overview, features, endpoints, dictionary, testideas`);
+      throw new Error(`unknown directive; expected one of list, table, sections, tree, diagram, matrix, coverage, stats, questions, control, scope, overview, features, endpoints, dictionary, testideas, thread`);
   }
 }
 

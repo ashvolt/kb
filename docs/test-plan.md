@@ -135,6 +135,7 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | K-03 | Vanished things become stale, never deleted; flow statuses never changed by discovery | as described | reconcile.test | ✅ |
 | RV-01 | Review queue: approve, reject, verify, flag, deprecate with globs; CR pages left to the CR | as described | review.test | ✅ |
 | D-01 | Generated documents: tables, trees, traceability matrices, warnings instead of crashes | as described | render.test | ✅ |
+| D-02 | Traceability thread: one row per action × API (screen via renders, feature via implements, requirement via satisfies, tests via verifies); requirements no action reaches still listed; gaps per row; `traceability.csv` with ids, BOM, formula-safe cells | as described | render.test: thread; Angular sample (10 rows) | ✅ |
 | D-02 | Documents from a discovered KB: features and rules in the functional spec, stakeholders in the BRD, endpoints in the LLD | as described | pipeline.test | ✅ |
 | D-03 | Rejected (deprecated) pages are left out of documents unless a template asks for that status | as described | render.test | ✅ |
 | D-04 | Open questions from sources appear in the BRD with a link to their source; BRD lists users and roles | as described | render.test; pipeline.test | ✅ |

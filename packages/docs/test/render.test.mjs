@@ -72,3 +72,53 @@ test("deprecated pages are left out of documents unless asked for; open question
   assert.match(r("```kbx\nlist: { type: Role, status: deprecated }\n```"), /small shop/);
   assert.match(r("```kbx\nquestions: true\n```"), /^- Who approves refunds\? _\(from \[meeting\.vtt\]/m);
 });
+
+test("thread: one row per action and API, both directions, gaps; CSV with ids and safe cells", async () => {
+  const { threadRows, threadTable, threadCsv } = await import("../dist/index.js");
+  const at = (id, type, title, edges = {}, attrs = {}) => {
+    const n = node(id, type, title, edges);
+    n.fm.attrs = attrs;
+    return n;
+  };
+  const ns = [
+    at("PAGE-new", "Page", "New order", { renders: ["CMP-form"], implements: ["FEAT-buy"] }),
+    at("CMP-form", "Component", "OrderForm"),
+    at("FEAT-buy", "Feature", "Buy", { satisfies: ["REQ-buy"] }),
+    at("REQ-buy", "Requirement", "Customers can order"),
+    at("REQ-refund", "Requirement", "Customers can get a refund"),
+    at("ACT-save", "Interaction", "Order Form: “Save” (submit)", { part_of: ["CMP-form"], calls: ["API-post"] }, {
+      validations: [{ field: "email", rule: "required" }, { field: "email", rule: "email" }],
+      reactions: [{ kind: "navigate", text: "/orders", branch: "success" }, { kind: "message", text: "Failed", branch: "error" }],
+    }),
+    at("ACT-export", "Interaction", "=HYPERLINK(\"x\")", { part_of: ["CMP-form"] }, { unresolvedCalls: ["GET /api/export"] }),
+    at("API-post", "Endpoint", "POST /orders", { writes: ["ENT-order"] }, { method: "POST", dataAccess: [{ entity: "orders", op: "write", columns: ["email"] }] }),
+    at("ENT-order", "Entity", "Order", {}, { table: "orders" }),
+    at("TC-buy", "TestCase", "buy e2e", { verifies: ["API-post"] }),
+  ];
+  const g = new Graph(ns);
+  const rows = threadRows(g);
+  const save = rows.find((r) => r.action?.fm.id === "ACT-save");
+  assert.deepEqual(save.screens.map((n) => n.fm.id), ["PAGE-new"]);
+  assert.deepEqual(save.uiChecks, ["email: required, email"]);
+  assert.deepEqual(save.data, ["writes orders (email)"]);
+  assert.deepEqual([...save.features, ...save.requirements, ...save.tests].map((n) => n.fm.id), ["FEAT-buy", "REQ-buy", "TC-buy"]);
+  assert.deepEqual(save.gaps, ["form checks not repeated on the server"]);
+  const exp = rows.find((r) => r.action?.fm.id === "ACT-export");
+  assert.deepEqual(exp.gaps, ["API not found: GET /api/export", "no test"], "same page as Buy: it traces to REQ-buy");
+  // the other direction: a requirement no action reaches is still a row
+  const refund = rows.find((r) => r.requirements[0]?.fm.id === "REQ-refund");
+  assert.deepEqual(refund.gaps, ["nothing implements it", "no test"]);
+
+  const md = threadTable(rows, (n) => `[${n.fm.title}](x)`, "_none_");
+  assert.match(md, /\| \[New order\]\(x\) \| \[Order Form: “Save” \(submit\)\]\(x\) \| email: required, email \| \[POST \/orders\]\(x\) \|/);
+  assert.match(md, /⚠️ API not found: GET \/api\/export<br>no test/);
+
+  const csv = threadCsv(rows);
+  assert.ok(csv.startsWith("﻿Screen,Screen ID,"), "BOM for Excel");
+  assert.match(csv, /,ACT-save,"email: required, email",POST \/orders,API-post,/);
+  assert.match(csv, /,"'=HYPERLINK\(""x""\)",ACT-export,/, "a cell starting with = is not a formula");
+  assert.equal(csv.split("\r\n").length - 2, rows.length);
+
+  const { markdown } = renderTemplate("```kbx\nthread: Interaction\n```", { nodes: ns, manifest, outPath: "_docs/t.md", templateName: "t" });
+  assert.match(markdown, /\| Screen \| Action \| Checked in the UI \|/);
+});

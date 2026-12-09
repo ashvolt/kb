@@ -25,7 +25,7 @@ Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/k
 - **37 node types** across business, functional, UX/API, architecture, quality, ops, delivery and provenance, plus **23 edge types**.
 - **Two lifecycles.** *Truth status* (`proposed → approved → verified`, plus `draft`, `changed`, `stale`…) is separate from *work-item state* (`todo → in-progress → done`).
 - **Ownership rules.** Generated and human content coexist: tools rewrite only their own `kbx:auto` blocks and the edges they wrote before, recorded in a committed provenance ledger. Nothing is ever deleted automatically.
-- **Composed documents.** BRD, functional spec, HLD, LLD, WBS, traceability matrix and test strategy are Markdown templates with `kbx` query blocks, rendered from the graph.
+- **Composed documents.** BRD, functional spec, HLD, LLD, WBS, traceability matrix and test strategy are Markdown templates with `kbx` query blocks, rendered from the graph. The traceability matrix reads both ways: from requirements and features down to code, and from each user action on a screen through the API, the server's checks and the tables it touches, with gaps marked; the same rows are written to `kb/_docs/traceability.csv` for spreadsheets and audits.
 
 ## Modules
 
