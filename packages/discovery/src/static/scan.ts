@@ -84,6 +84,14 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
     warnings.push(...ex.warnings);
   }
   facts.push(...resolveMountedEndpoints(perFile, fileSet));
+  // NestJS: @Body() dto: CreateOrderDto → the DTO's class-validator rules
+  const schemaFor = schemaLookup(perFile, fileSet);
+  for (const f of facts) {
+    if (f.kind !== "endpoint" || !f.dtoRefs) continue;
+    const rules = f.dtoRefs.flatMap((r) => schemaFor(f.loc.file, r.name).map((x) => ({ ...x, field: r.prefix ? `${r.prefix}.${x.field}` : x.field, in: r.in })));
+    if (rules.length) f.validation = mergeRules(f.validation ?? [], rules);
+    delete f.dtoRefs;
+  }
   facts.push(...(await angularFacts(opts.repo, perFile, warnings)));
   // what each handler's code shows about its interface: parameters, body fields, status codes, access checks
   for (const f of facts) {
@@ -119,6 +127,25 @@ export async function scanRepo(opts: ScanOptions): Promise<ScanResult> {
  * `router.get('/:id', ...)` in another. Follows imports to give each route its full path.
  * Handles nested mounting and a router file mounted at several prefixes.
  */
+/**
+ * A validation schema or DTO class by name: declared in the file, imported from another,
+ * or (barrel re-exports) the one class of that name anywhere in the repo.
+ */
+function schemaLookup(perFile: Map<string, FileExtract>, fileSet: Set<string>) {
+  return (file: string, name: string): ServerRule[] => {
+    const ex = perFile.get(file);
+    const own = ex?.schemas.get(name);
+    if (own) return own;
+    const spec = ex?.imports.get(name);
+    const target = spec && !file.endsWith(".py") ? resolveImport(file, spec, fileSet) : undefined;
+    const hit = target && perFile.get(target)?.schemas.get(name);
+    if (hit) return hit;
+    if (!spec) return [];
+    const all = [...perFile.values()].map((e) => e.schemas.get(name)).filter((x): x is ServerRule[] => !!x);
+    return all.length === 1 ? all[0]! : [];
+  };
+}
+
 function resolveMountedEndpoints(perFile: Map<string, FileExtract>, fileSet: Set<string>): Fact[] {
   type Edge = { from: string; to: string; prefix: string; ident: string };
   const edges: Edge[] = [];
@@ -142,15 +169,7 @@ function resolveMountedEndpoints(perFile: Map<string, FileExtract>, fileSet: Set
     return res;
   };
 
-  /** A validation schema constant: declared in the file, or imported from another. */
-  const schemaFor = (file: string, name: string): ServerRule[] => {
-    const ex = perFile.get(file);
-    const own = ex?.schemas.get(name);
-    if (own) return own;
-    const spec = ex?.imports.get(name);
-    const target = spec && !file.endsWith(".py") ? resolveImport(file, spec, fileSet) : undefined;
-    return (target && perFile.get(target)?.schemas.get(name)) || [];
-  };
+  const schemaFor = schemaLookup(perFile, fileSet);
 
   const out: Fact[] = [];
   for (const [file, ex] of perFile) {

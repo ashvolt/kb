@@ -204,3 +204,99 @@ app.get("/api/audit", async (req, res) => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("nestjs: class-validator DTOs become endpoint validation; TypeORM query builders and managers", async () => {
+  const root = await repo({
+    "src/orders/dto/create-order.dto.ts": `import { IsEmail, IsInt, IsOptional, IsString, Length, Max, Min, IsIn } from "class-validator";
+export class CreateOrderDto {
+  @IsEmail({}, { message: "email is invalid" })
+  email: string;
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  quantity: number;
+  @IsOptional()
+  @IsString()
+  @Length(0, 200)
+  note?: string;
+  @IsIn(["standard", "express"])
+  shipping: string;
+}
+`,
+    "src/orders/dto/index.ts": `export * from "./create-order.dto";\n`,
+    "src/orders/order.entity.ts": `import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
+@Entity()
+export class Order {
+  @PrimaryGeneratedColumn() id: number;
+  @Column() email: string;
+}
+`,
+    "src/orders/orders.service.ts": `import { Injectable } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository, DataSource, getRepository } from "typeorm";
+import { Order } from "./order.entity";
+@Injectable()
+export class OrdersService {
+  constructor(@InjectRepository(Order) private readonly orderRepository: Repository<Order>, private dataSource: DataSource) {}
+  list() {
+    return this.orderRepository.createQueryBuilder("o").where("o.email = :e", { e: 1 }).getMany();
+  }
+  create(dto) {
+    return this.dataSource.manager.save(Order, dto);
+  }
+  async one(id) {
+    const qb = await getRepository(Order)
+      .createQueryBuilder("o");
+    qb.where("o.id = :id", { id });
+    return qb.getOne();
+  }
+  wipe(id) {
+    return this.dataSource.createQueryBuilder().delete().from(Order).where("id = :id", { id }).execute();
+  }
+}
+`,
+    "src/orders/orders.controller.ts": `import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put } from "@nestjs/common";
+import { CreateOrderDto } from "./dto";
+import { OrdersService } from "./orders.service";
+@Controller("orders")
+export class OrdersController {
+  constructor(private readonly orders: OrdersService) {}
+  @Get()
+  list() { return this.orders.list(); }
+  @Post()
+  create(@Body() dto: CreateOrderDto) { return this.orders.create(dto); }
+  @Put(":id")
+  update(@Param("id") id: string, @Body("order") dto: CreateOrderDto) { return this.orders.one(id); }
+  @Delete(":id")
+  remove(@Param("id", ParseIntPipe) id: number) { return this.orders.wipe(id); }
+}
+`,
+  });
+  try {
+    const drafts = deriveDrafts(await scanRepo({ repo: root, include: INCLUDE, exclude: EXCLUDE }));
+    const post = drafts.get("API-post-orders");
+    const v = post.attrs.validation;
+    assert.equal(rule(v, "email", "email").message, "email is invalid");
+    assert.equal(rule(v, "email", "email").in, "body");
+    assert.ok(rule(v, "email", "required"));
+    assert.equal(rule(v, "quantity", "max").value, "5");
+    assert.ok(rule(v, "quantity", "integer"));
+    assert.equal(rule(v, "note", "required"), undefined);
+    assert.equal(rule(v, "note", "maxLength").value, "200");
+    assert.equal(rule(v, "shipping", "in").value, "standard, express");
+    assert.deepEqual(post.attrs.dataAccess.map((d) => `${d.op} ${d.entity}`), ["write Order"]);
+
+    const del = drafts.get("API-delete-orders-by-id");
+    assert.equal(rule(del.attrs.validation, "id", "integer").in, "params");
+    assert.deepEqual(del.attrs.dataAccess.map((d) => `${d.op} ${d.entity}`), ["write Order"]);
+
+    const put = drafts.get("API-put-orders-by-id");
+    assert.equal(rule(put.attrs.validation, "order.email", "email").in, "body");
+    assert.deepEqual(put.attrs.dataAccess.map((d) => `${d.op} ${d.entity}`), ["read Order"]);
+
+    const list = drafts.get("API-get-orders");
+    assert.deepEqual(list.attrs.dataAccess.map((d) => `${d.op} ${d.entity}`), ["read Order"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -63,6 +63,16 @@ export function extractJs(ctx: FileCtx): FileExtract {
   const mongooseSchemas = new Map<string, Node>(); // var name -> object node
   let firstSchema: Node | undefined;
   const fileConsts = topLevelConsts(ctx.root);
+  // `const qb = getRepository(Order).createQueryBuilder("o")` inside a function: later `qb.getMany()` means that chain
+  const builderVars = new Map<string, string>(); // `${fn qual}::${name}` -> initializer text
+  const builderVar = (n: Node) => {
+    const fnTop = fnStack[fnStack.length - 1];
+    const name = n.childForFieldName("name");
+    const value = n.childForFieldName("value");
+    if (!fnTop || name?.type !== "identifier" || !value) return;
+    const text = value.text.replace(/^await\s+/, "").replace(/\s+/g, "");
+    if (/\b(createQueryBuilder|getRepository|getCustomRepository)\(/.test(text)) builderVars.set(`${fnTop.info.qual}::${name.text}`, text);
+  };
   // stylesheets imported by the file (React: import "./x.css", import s from "./x.module.scss")
   const styleImports = [...ctx.source.matchAll(/^\s*import\s+(?:[\w${},\s*]+\s+from\s+)?['"](\.{1,2}\/[^'"]+\.(?:css|scss|sass|less|styl))['"]/gm)].map((m) => path.posix.normalize(path.posix.join(path.posix.dirname(file), m[1]!)));
 
@@ -81,6 +91,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
           maybeMongooseSchema(n);
           maybeFnStart(n, n.childForFieldName("name")?.text, n.childForFieldName("value"));
           schemaConst(n);
+          builderVar(n);
           break;
         case "string":
           sqlLiteral(n);
@@ -108,6 +119,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
         case "class_declaration":
         case "class":
           classStart(n);
+          maybeComponentStart(n);
           nestController(n);
           typeormEntity(n);
           break;
@@ -168,7 +180,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
   // ---------- helpers (closures over out/ctx) ----------
 
   /** Every named function, method or object-literal method becomes a call-graph node. */
-  function maybeFnStart(n: Node, name: string | undefined, value: Node | null | undefined) {
+  function maybeFnStart(n: Node, name: string | undefined, value: Node | null | undefined, asMethodOf?: string) {
     if (!name || !value) return;
     let fn: Node | null = value;
     // React.memo(() => …), useCallback(() => …, [])
@@ -178,7 +190,8 @@ export function extractJs(ctx: FileCtx): FileExtract {
     const cls = currentClass();
     const inClassBody = cls && (n.type === "method_definition" || n.type === "public_field_definition" || n.type === "field_definition") && sameNode(n.parent?.parent, cls.node);
     let qual: string;
-    if (inClassBody) qual = `${cls.info.name}.${name}`;
+    if (asMethodOf) qual = `${asMethodOf}.${name}`;
+    else if (inClassBody) qual = `${cls.info.name}.${name}`;
     else if (n.type === "pair" || (isMethod && n.parent?.type === "object")) {
       // object-literal method: `const api = { list() {…} }` -> api.list; `module.exports = { create }` -> create
       const holder = n.parent?.parent;
@@ -190,7 +203,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
     }
     const info: FnInfo = {
       qual,
-      cls: inClassBody ? cls.info.name : (fnStack[fnStack.length - 1]?.info.cls ?? undefined),
+      cls: asMethodOf ?? (inClassBody ? cls.info.name : (fnStack[fnStack.length - 1]?.info.cls ?? undefined)),
       loc: loc(file, n),
       calls: [],
       reactions: [],
@@ -236,6 +249,9 @@ export function extractJs(ctx: FileCtx): FileExtract {
       if (fieldDecos.includes("Output") || /^output\s*[<(]/.test(vtext) || /^new EventEmitter\b/.test(vtext)) outputs.push(fname);
     }
     out.classes.push(info);
+    // NestJS DTO: class-validator decorators on its fields
+    const dto = body ? classValidatorRules(body) : [];
+    if (dto.length) out.schemas.set(name, dto);
     const entry: (typeof classStack)[number] = { node: n, info, consts };
     const comp = decos.find((d) => d.name === "Component");
     if (comp?.obj) {
@@ -272,6 +288,8 @@ export function extractJs(ctx: FileCtx): FileExtract {
       if (v?.type === "call_expression") v = v.childForFieldName("arguments")?.namedChildren.find((a) => FN_TYPES.has(a.type)) ?? null;
       if (v && FN_TYPES.has(v.type)) fnNode = v;
     }
+    // class Login extends React.Component { render() { return <form/> } }
+    if ((n.type === "class_declaration" || n.type === "class") && /\b(React\.)?(Pure)?Component\b/.test(n.namedChildren.find((c) => c.type === "class_heritage")?.text ?? "")) fnNode = n;
     if (!fnNode) return;
     if (!name) name = defaultExportName(n);
     if (!name || !isCapitalized(name)) return;
@@ -316,7 +334,15 @@ export function extractJs(ctx: FileCtx): FileExtract {
       if (!ACTION_EVENTS.has(event)) continue;
       const expr = v.type === "jsx_expression" ? v.namedChildren[0] : v;
       if (!expr) continue;
-      const start = FN_TYPES.has(expr.type) ? callRefsIn(expr) : expr.type === "identifier" ? [{ method: expr.text, line: expr.startPosition.row + 1 }] : expr.type === "member_expression" ? [memberRef(expr)] : [];
+      // onSubmit={this.submitForm(email, password)}: a handler factory; the factory is what runs
+      const target = expr.type === "call_expression" ? expr.childForFieldName("function") : expr;
+      const start = FN_TYPES.has(expr.type)
+        ? callRefsIn(expr)
+        : target?.type === "identifier"
+          ? [{ method: target.text, line: target.startPosition.row + 1 }]
+          : target?.type === "member_expression"
+            ? [memberRef(target)]
+            : [];
       const strAttr = (name: string) => {
         const a = attrs.get(name);
         return a ? (strLit(a) ?? strLit(a.namedChildren[0])) : undefined;
@@ -462,6 +488,11 @@ export function extractJs(ctx: FileCtx): FileExtract {
     if (ref) {
       const args = (n.childForFieldName("arguments")?.namedChildren ?? []).slice(0, 4).map((a) => (a.type === "string" || a.type === "template_string" || a.type === "binary_expression" || a.type === "identifier" ? (urlOf(a) ?? null) : null));
       if (args.some((a) => a !== null)) ref.args = args;
+      const first = n.childForFieldName("arguments")?.namedChildren[0];
+      if (first?.type === "identifier" && /^[A-Z]/.test(first.text)) ref.arg0 = first.text;
+      const head = ref.recv?.match(/^[A-Za-z_$][\w$]*(?=$|\.)/)?.[0];
+      const built = head && builderVars.get(`${fnStack[fnStack.length - 1]!.info.qual}::${head}`);
+      if (built) ref.recv = built + ref.recv!.slice(head.length);
     }
     const reaction = reactionOf(n, fn);
     for (const f of fnStack) {
@@ -481,6 +512,10 @@ export function extractJs(ctx: FileCtx): FileExtract {
       maybeFnStart(n, exp[1], right);
       schemaValue(exp[1]!, right);
     }
+    // constructor() { this.submitForm = (e) => {…} }: a method of the class (React class components)
+    const own = lt.match(/^this\.(\w+)$/)?.[1];
+    const cls = currentClass();
+    if (own && cls && FN_TYPES.has(right.type)) maybeFnStart(n, own, right, cls.info.name);
     const m = lt.match(/^this\.(\w*(?:error|message|msg|notice|alert)\w*)$/i);
     if (m && fnStack.length) {
       const text = strLit(right);
@@ -574,6 +609,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
         const method = NEST_METHODS[d.name];
         if (!method) continue;
         const mName = m.childForFieldName("name")?.text ?? "";
+        const { dtoRefs, rules } = nestParams(m);
         out.facts.push({
           kind: "endpoint",
           method,
@@ -583,6 +619,8 @@ export function extractJs(ctx: FileCtx): FileExtract {
           loc: loc(file, m),
           start: [{ recv: "this", method: mName, line: m.startPosition.row + 1 }],
           startClass: clsName,
+          ...(dtoRefs.length ? { dtoRefs } : {}),
+          ...(rules.length ? { validation: rules } : {}),
         });
       }
     }
@@ -821,6 +859,114 @@ function libOf(spec: string | undefined): "joi" | "zod" | "yup" | undefined {
 /** web-tree-sitter hands out a new object for every `.parent` / child access: compare positions, not identity. */
 function sameNode(a: Node | null | undefined, b: Node | null | undefined): boolean {
   return !!a && !!b && a.startIndex === b.startIndex && a.endIndex === b.endIndex && a.type === b.type;
+}
+
+/** class-validator decorator → rule(s). Arguments are read only when the code makes them literal. */
+function cvRule(name: string, args: Node[]): { rule: string; value?: string }[] {
+  const lit = (a?: Node) => (a ? (a.type === "number" ? a.text : a.type === "regex" ? a.childForFieldName("pattern")?.text : strLit(a)) : undefined);
+  const list = (a?: Node) => (a?.type === "array" ? a.namedChildren.map((x) => strLit(x) ?? x.text).join(", ") : a?.text);
+  switch (name) {
+    case "IsNotEmpty":
+    case "IsDefined":
+      return [{ rule: "required" }];
+    case "IsEmail":
+      return [{ rule: "email" }];
+    case "IsInt":
+      return [{ rule: "integer" }];
+    case "IsNumber":
+    case "IsNumberString":
+    case "IsDecimal":
+      return [{ rule: "number" }];
+    case "IsBoolean":
+    case "IsBooleanString":
+      return [{ rule: "boolean" }];
+    case "IsUUID":
+      return [{ rule: "uuid" }];
+    case "IsUrl":
+      return [{ rule: "url" }];
+    case "IsDate":
+    case "IsDateString":
+    case "IsISO8601":
+      return [{ rule: "date" }];
+    case "IsArray":
+      return [{ rule: "array" }];
+    case "IsPositive":
+      return [{ rule: "min", value: "1" }];
+    case "Min":
+    case "Max":
+    case "MinLength":
+    case "MaxLength": {
+      const v = lit(args[0]);
+      return v !== undefined ? [{ rule: name.charAt(0).toLowerCase() + name.slice(1), value: v }] : [];
+    }
+    case "Length": {
+      const a = lit(args[0]);
+      const b = lit(args[1]);
+      return [...(a !== undefined ? [{ rule: "minLength", value: a }] : []), ...(b !== undefined ? [{ rule: "maxLength", value: b }] : [])];
+    }
+    case "Matches": {
+      const v = lit(args[0]);
+      return v !== undefined ? [{ rule: "pattern", value: v }] : [];
+    }
+    case "IsIn":
+      return [{ rule: "in", value: list(args[0]) }];
+    case "IsEnum":
+      return [{ rule: "in", value: args[0]?.text }];
+    default:
+      return [];
+  }
+}
+
+/** Fields of a NestJS DTO with their class-validator rules; a field is required unless @IsOptional(). */
+function classValidatorRules(body: Node): ServerRule[] {
+  const out: ServerRule[] = [];
+  for (const m of body.namedChildren) {
+    if (m.type !== "public_field_definition" && m.type !== "field_definition") continue;
+    const field = (m.childForFieldName("name") ?? m.childForFieldName("property"))?.text;
+    if (!field) continue;
+    const decos = m.namedChildren.filter((c) => c.type === "decorator").map((d) => d.namedChildren[0]).filter((c): c is Node => c?.type === "call_expression");
+    if (!decos.length) continue;
+    const rules: ServerRule[] = [];
+    let optional = false;
+    let validated = false;
+    for (const call of decos) {
+      const name = call.childForFieldName("function")?.text ?? "";
+      const args = call.childForFieldName("arguments")?.namedChildren ?? [];
+      if (name === "IsOptional") optional = true;
+      if (/^(Is|Min|Max|Length|Matches|Contains|Array)/.test(name)) validated = true;
+      const opts = args.find((a) => a.type === "object" && objectPropNode(a, "message"));
+      const message = opts ? objectProp(opts, "message") : undefined;
+      for (const r of cvRule(name, args)) rules.push({ field, ...r, ...(message ? { message } : {}), source: "class-validator", status: "400" });
+    }
+    if (validated && !optional && !rules.some((r) => r.rule === "required")) rules.unshift({ field, rule: "required", source: "class-validator", status: "400" });
+    out.push(...rules);
+  }
+  return out;
+}
+
+/** NestJS handler parameters: @Body() dto: CreateOrderDto, @Query() q: ListDto, @Param("id", ParseIntPipe) id. */
+function nestParams(m: Node): { dtoRefs: { name: string; in: string; prefix?: string }[]; rules: ServerRule[] } {
+  const dtoRefs: { name: string; in: string; prefix?: string }[] = [];
+  const rules: ServerRule[] = [];
+  for (const p of m.childForFieldName("parameters")?.namedChildren ?? []) {
+    const deco = p.namedChildren.find((c) => c.type === "decorator")?.namedChildren[0];
+    if (deco?.type !== "call_expression") continue;
+    const name = deco.childForFieldName("function")?.text;
+    const args = deco.childForFieldName("arguments")?.namedChildren ?? [];
+    const type = p.childForFieldName("type")?.text.replace(/^:\s*/, "").replace(/\[\]$/, "").trim();
+    const where = name === "Body" ? "body" : name === "Query" ? "query" : name === "Param" ? "params" : undefined;
+    if (!where) continue;
+    const key = strLit(args[0]);
+    // @Body() dto: CreateUserDto, or @Body("user") dto: CreateUserDto for a body shaped { user: {…} }
+    if (type && /^[A-Z]\w*$/.test(type) && !/^(String|Number|Boolean)$/.test(type) && where !== "params") dtoRefs.push({ name: type, in: where, ...(key ? { prefix: key } : {}) });
+    else if (key) {
+      const pipe = args.slice(1).map((a) => a.text).join(" ");
+      if (/ParseIntPipe/.test(pipe)) rules.push({ field: key, rule: "integer", in: where, source: "nestjs pipe", status: "400" });
+      else if (/ParseUUIDPipe/.test(pipe)) rules.push({ field: key, rule: "uuid", in: where, source: "nestjs pipe", status: "400" });
+      else if (/ParseBoolPipe/.test(pipe)) rules.push({ field: key, rule: "boolean", in: where, source: "nestjs pipe", status: "400" });
+    }
+  }
+  return { dtoRefs, rules };
 }
 
 function memberRef(fn: Node): CallRef {

@@ -241,3 +241,25 @@ app.delete("/api/articles/:slug/comments/:id", (req, res) => res.status(204).end
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("redux: this.props.x() and props.x() reach mapDispatchToProps; class components and handler factories", async () => {
+  const root = await repo({
+  "src/agent.js": "import superagent from \"superagent\";\nconst API_ROOT = \"https://api.example.com/api\";\nconst requests = {\n  post: (url, body) => superagent.post(`${API_ROOT}${url}`, body),\n};\nconst Auth = {\n  login: (email, password) => requests.post(\"/users/login\", { user: { email, password } }),\n};\nexport default { Auth };\n",
+  "src/Login.js": "import React from \"react\";\nimport { connect } from \"react-redux\";\nimport agent from \"./agent\";\nconst mapDispatchToProps = dispatch => ({\n  onSubmit: (email, password) => dispatch({ type: \"LOGIN\", payload: agent.Auth.login(email, password) }),\n});\nclass Login extends React.Component {\n  constructor() {\n    super();\n    this.submitForm = (email, password) => ev => {\n      ev.preventDefault();\n      this.props.onSubmit(email, password);\n    };\n  }\n  render() {\n    return <form onSubmit={this.submitForm(this.props.email, this.props.password)}><button type=\"submit\">Sign in</button></form>;\n  }\n}\nexport default connect(mapStateToProps, mapDispatchToProps)(Login);\n",
+  "src/Fn.js": "import React from \"react\";\nimport { connect } from \"react-redux\";\nimport agent from \"./agent\";\nconst mapDispatchToProps = (dispatch) => ({\n  onLogin: (e, p) => dispatch({ type: \"LOGIN\", payload: agent.Auth.login(e, p) }),\n});\nfunction LoginButton(props) {\n  return <button onClick={() => props.onLogin(\"a\", \"b\")}>Go</button>;\n}\nfunction Other({ onLogin }) {\n  return <button onClick={() => onLogin(\"a\", \"b\")}>Go2</button>;\n}\nexport default connect(null, mapDispatchToProps)(LoginButton);\n"
+});
+  try {
+    const r = await scanRepo({ repo: root, include: INCLUDE, exclude: EXCLUDE });
+    const act = (component) => r.facts.find((f) => f.kind === "interaction" && f.component === component);
+    const calls = (f) => f.reach.calls.map((c) => `${c.method} ${c.path}`);
+    const login = act("Login");
+    assert.equal(login.event, "submit");
+    assert.deepEqual(login.reach.chain, ["Login.submitForm", "onSubmit", "Auth.login", "requests.post"]);
+    assert.deepEqual(calls(login), ["POST https://api.example.com/api/users/login"]);
+    assert.deepEqual(calls(act("LoginButton")), ["POST https://api.example.com/api/users/login"]);
+    assert.ok(r.facts.some((f) => f.kind === "component" && f.name === "Login"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

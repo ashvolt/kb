@@ -9,8 +9,15 @@ const MAX_FNS = 60;
 const READ_METHODS = new Set([
   "find", "findOne", "findById", "findAll", "findMany", "findUnique", "findUniqueOrThrow", "findFirst", "findFirstOrThrow",
   "findByPk", "findAndCountAll", "findOneBy", "findBy", "count", "countDocuments", "estimatedDocumentCount", "aggregate",
-  "exists", "distinct", "getMany", "getOne", "lean", "populate",
+  "exists", "distinct", "getMany", "getOne", "lean", "populate", "getRawMany", "getRawOne", "getManyAndCount", "getCount",
+  "findAndCount", "findOneOrFail", "findOneByOrFail", "countBy", "stream",
 ]);
+/** TypeORM: the step of a query-builder chain that makes it a write (`.insert().into(Order)`, `.update(Order).set(…)`). */
+const QB_WRITE = /\.(insert|update|delete|softDelete|restore|relation)\(/;
+/** TypeORM: where a chain names its entity (`getRepository(Order)`, `.into(Order)`, `.from(Order, "o")`). */
+const QB_ENTITY = /\b(?:getRepository|getCustomRepository|getTreeRepository|getMongoRepository|createQueryBuilder|into|from|update|withRepository)\(\s*([A-Z]\w*)/g;
+/** EntityManager-style receivers whose first argument is the entity: `manager.save(Order, x)`, `this.dataSource.manager.find(Order)`. */
+const MANAGER_RECV = /(^|\.)(manager|em|entityManager|dataSource|connection|queryRunner\.manager|transactionalEntityManager|tx|trx)$/i;
 const WRITE_METHODS = new Set([
   "create", "createMany", "save", "insert", "insertMany", "update", "updateOne", "updateMany", "findByIdAndUpdate",
   "findOneAndUpdate", "findOneAndReplace", "replaceOne", "deleteOne", "deleteMany", "delete", "findByIdAndDelete",
@@ -116,6 +123,11 @@ export function linkCallGraph(perFile: Map<string, FileExtract>, facts: Fact[], 
       return [];
     }
     if (recv === "this") return scope.cls ? classMethod(file, scope.cls, m) : [];
+    // Redux: this.props.onSubmit() / props.onSubmit() is the mapDispatchToProps entry of the connected component
+    if (recv === "props" || recv === "this.props") {
+      const hit = has(file, `mapDispatchToProps.${m}`) ?? has(file, m);
+      return hit && hit.key !== `${file}::${scope.qual}` ? [hit] : [];
+    }
     const field = recv.match(/^this\.(\w+)$/)?.[1];
     if (field) {
       const type = scope.cls ? (classIn.get(`${file}::${scope.cls}`) ?? classes.get(scope.cls)?.[0]?.info)?.fields[field] : undefined;
@@ -217,12 +229,40 @@ export function linkCallGraph(perFile: Map<string, FileExtract>, facts: Fact[], 
   /** `Order.find`, `OrderModel.create`, `prisma.order.update`, `db.Order.findAll`, `this.repo.save` (Repository<Order>). */
   function dataAccess(file: string, cls: string | undefined, r: CallRef): DataAccess | undefined {
     if (!r.recv) return undefined;
+    const recv = r.recv;
+    // TypeORM query builders and repositories reached by a call: `this.repo.createQueryBuilder("o").where(…).getMany()`,
+    // `getRepository(Order).find()`, `this.dataSource.createQueryBuilder().insert().into(Order).values(…).execute()`
+    if (recv.includes("(")) {
+      // only the call that runs the query counts: `.execute()`, `.getMany()`, `.save()`; not `.where()` after `.delete()`
+      const isWrite = (r.method === "execute" && QB_WRITE.test(recv)) || WRITE_METHODS.has(r.method);
+      const isRead = READ_METHODS.has(r.method) || r.method === "execute";
+      if (!isWrite && !isRead) return undefined;
+      let entity: string | undefined;
+      for (const m of recv.matchAll(QB_ENTITY)) entity = entities.find((e) => e === m[1]) ?? entity;
+      if (!entity) {
+        const base = recv.slice(0, recv.indexOf("(")).replace(/\.\w+$/, "");
+        entity = repoEntity(file, cls, base);
+      }
+      return entity ? { entity, op: isWrite ? "write" : "read", call: `${recv.replace(/\(.*$/, "")}(…).${r.method}`, ref: `${file}#L${r.line}-L${r.line}` } : undefined;
+    }
     const op = READ_METHODS.has(r.method) ? "read" : WRITE_METHODS.has(r.method) ? "write" : undefined;
     if (!op) return undefined;
-    const recv = r.recv;
+    // EntityManager: the entity is the first argument
+    if (MANAGER_RECV.test(recv) && r.arg0) {
+      const entity = entities.find((e) => e === r.arg0);
+      if (entity) return { entity, op, call: `${recv}.${r.method}`, ref: `${file}#L${r.line}-L${r.line}` };
+    }
     const last = recv.split(".").pop()!;
     let entity = entities.find((e) => last === e || last === `${e}Model` || last === `${e}Repository` || last === `${e}Repo`);
     if (!entity && /prisma|(^|\.)db$|models?$/i.test(recv.split(".").slice(0, -1).join("."))) entity = entities.find((e) => last.toLowerCase() === e.toLowerCase());
+    entity ??= repoEntity(file, cls, recv);
+    return entity ? { entity, op, call: `${recv}.${r.method}`, ref: `${file}#L${r.line}-L${r.line}` } : undefined;
+  }
+
+  /** The entity behind a repository receiver: `this.repo` typed `Repository<Order>` / `OrderRepository`, or `ordersRepository`. */
+  function repoEntity(file: string, cls: string | undefined, recv: string): string | undefined {
+    const last = recv.split(".").pop()!;
+    let entity = entities.find((e) => last === e || last === `${e}Model` || last === `${e}Repository` || last === `${e}Repo`);
     if (!entity) {
       const field = recv.match(/^this\.(\w+)$/)?.[1];
       const type = field && cls ? (classIn.get(`${file}::${cls}`) ?? classes.get(cls)?.[0]?.info)?.fields[field] : undefined;
@@ -230,7 +270,9 @@ export function linkCallGraph(perFile: Map<string, FileExtract>, facts: Fact[], 
       if (generic) entity = entities.find((e) => e === generic);
       if (!entity && type) entity = entities.find((e) => type === `${e}Repository` || type === `${e}Model`);
     }
-    return entity ? { entity, op, call: `${recv}.${r.method}`, ref: `${file}#L${r.line}-L${r.line}` } : undefined;
+    // ordersRepository / userRepo (camelCase field names in NestJS services)
+    if (!entity) entity = entities.find((e) => new RegExp(`^(this\\.)?${e}s?(Repository|Repo)$`, "i").test(recv));
+    return entity;
   }
 
   for (const f of facts) {
@@ -240,13 +282,14 @@ export function linkCallGraph(perFile: Map<string, FileExtract>, facts: Fact[], 
         break;
       case "interaction": {
         // Angular: template calls are methods of the component class; React: handlers are functions inside the component
-        const cls = f.framework === "angular" ? f.component : undefined;
+        // React class components: handlers are methods of the class too
         const file = f.codeFile ?? f.loc.file;
+        const cls = f.framework === "angular" || classIn.has(`${file}::${f.component}`) ? f.component : undefined;
         f.reach = reach(file, { qual: cls ? undefined : `${f.component}.__event`, cls }, f.start);
         break;
       }
       case "component": {
-        if (f.framework === "angular") {
+        if (f.framework === "angular" || classIn.has(`${f.loc.file}::${f.name}`)) {
           // everything the class does: ngOnInit loads, handlers, getters
           const file = f.loc.file;
           const methods = [...(byFile.get(file)?.values() ?? [])].filter((x) => x.info.cls === f.name && x.info.qual.split(".").length === 2);

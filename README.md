@@ -109,11 +109,11 @@ Add `"./my-plugin.js"` to `discovery.plugins` in `kbx.config.json`. The runner r
 | Area | Detected |
 |---|---|
 | Backend routes | Express/Koa (incl. cross-file `app.use` mounting), NestJS, Next.js app & pages routers, FastAPI / Flask (prefixes, blueprints), Django `urls.py`, Spring `@*Mapping` |
-| UI | React components and render tree, react-router routes, Next.js pages; Angular components (selector, inputs, outputs, template), routes with children and lazy `loadComponent` |
+| UI | React components (function and class) and render tree, react-router routes, Next.js pages; Angular components (selector, inputs, outputs, template), routes with children and lazy `loadComponent` |
 | User actions | Clicks and submits on screens (React `onClick`/`onSubmit`, Angular `(click)`/`(ngSubmit)`, `routerLink`, child-component output events), each an **Interaction** page: the handler, the functions it runs, the APIs it reaches, the form rules checked first (Angular `Validators`, `required`/`minlength`/… attributes) with the messages the template shows, and what the user sees after (navigation, snack bar / toast messages, error text) |
-| FE → BE | `fetch`, axios, Angular `HttpClient`, `api.*`/`http.*` clients matched to endpoints, also through services, hooks and wrappers in other files (call graph) |
-| API → data | The handler's path through controllers and services, and the model calls it makes there (`Order.find`, `prisma.order.create`, `repo.save`); the URL's resource name only when none is found |
-| API → server checks | express-validator chains, Joi / Zod / Yup schemas passed to validation middleware, and `if (!x) return res.status(400)…` checks in the handler, with their messages ("Checked by the server") |
+| FE → BE | `fetch`, axios, Angular `HttpClient`, `api.*`/`http.*` clients matched to endpoints, also through services, hooks and wrappers in other files (call graph), and Redux `connect`: `props.onX()` / `this.props.onX()` followed into `mapDispatchToProps` |
+| API → data | The handler's path through controllers and services, and the model calls it makes there (`Order.find`, `prisma.order.create`, `repo.save`, TypeORM query builders and `manager.save(Order, …)`); the URL's resource name only when none is found |
+| API → server checks | express-validator chains, Joi / Zod / Yup schemas passed to validation middleware, NestJS `@Body()`/`@Query()` DTOs with class-validator decorators and `Parse*Pipe` params, and `if (!x) return res.status(400)…` checks in the handler, with their messages ("Checked by the server") |
 | Data | Mongoose, TypeORM, Prisma, Sequelize, SQLAlchemy, SQLModel, Django, JPA; SQL tables from `.sql` files (`CREATE TABLE`, `ALTER TABLE`) and knex migrations, with column types, keys, references, defaults and checks; SQL and knex queries in code give the tables and columns each endpoint reads and writes |
 | Database | The database the code connects to (PostgreSQL, MySQL, SQLite, SQL Server, Oracle, MongoDB, Redis) and the **names** of the environment variables it is configured with; values are never read |
 

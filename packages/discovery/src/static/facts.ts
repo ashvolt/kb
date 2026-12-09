@@ -20,6 +20,8 @@ export interface CallRef {
   line: number;
   /** String arguments the code makes knowable (literals, templates, constants); null where it does not. */
   args?: (string | null)[];
+  /** The first argument when it is a bare class-like name (`manager.save(Order, x)`). */
+  arg0?: string;
 }
 
 /** What the UI does after an action: go to a route, show a message, or send an event to the parent component. */
@@ -105,6 +107,8 @@ export type Fact =
       startClass?: string;
       reach?: Reach;
       validation?: ServerRule[];
+      /** Request DTO classes (NestJS @Body()/@Query()) whose validation rules apply; resolved by the scan. */
+      dtoRefs?: { name: string; in: string; prefix?: string }[];
     }
   | { kind: "ui-route"; path: string; component?: string; framework: string; loc: Loc }
   | {
