@@ -30,8 +30,13 @@ export interface RuntimeOptions {
   headless?: boolean;
   /** Time to let the page settle after load (ms). */
   settleMs?: number;
-  /** Allow POST/PUT/PATCH/DELETE issued by pages while loading. Off: they are recorded, then blocked. */
+  /**
+   * Allow POST/PUT/PATCH/DELETE issued by pages while loading. Off: they are recorded, then blocked.
+   * Only accepted together with `testEnvironment: true`: never let the crawler change real data.
+   */
   allowMutations?: boolean;
+  /** Declares that baseUrl is a disposable test environment (required for allowMutations). */
+  testEnvironment?: boolean;
   screenshots?: boolean;
   /**
    * Click each visible button once (fresh page per click) to learn which API each UI action calls.
@@ -43,17 +48,25 @@ export interface RuntimeOptions {
   avoid?: string;
   maxActionsPerPage?: number;
   /** Logged-in crawling. Credentials come from environment variables, never from config files. */
-  auth?: {
-    /** Playwright storage state file (cookies/localStorage), relative to the repo. */
-    storageState?: string;
-    login?: {
-      path: string;
-      /** selector -> value; "${ENV_NAME}" is replaced from the environment. */
-      fill: Record<string, string>;
-      submit: string;
-      /** Selector or path to wait for after submitting. */
-      waitFor?: string;
-    };
+  auth?: RoleLogin;
+  /**
+   * Crawl once per role, each in its own browser session: what each role can reach, and what it is
+   * turned away from (sent to the login page, 401/403). A role without storageState or login crawls
+   * anonymously. Overrides `auth`.
+   */
+  roles?: ({ name: string } & RoleLogin)[];
+}
+
+export interface RoleLogin {
+  /** Playwright storage state file (cookies/localStorage), relative to the repo. */
+  storageState?: string;
+  login?: {
+    path: string;
+    /** selector -> value; "${ENV_NAME}" is replaced from the environment. */
+    fill: Record<string, string>;
+    submit: string;
+    /** Selector or path to wait for after submitting. */
+    waitFor?: string;
   };
 }
 
@@ -68,6 +81,10 @@ interface Observation {
   actions: string[];
   screenshot?: Uint8Array;
   error?: string;
+  /** The role this visit was made as (when roles are configured). */
+  role?: string;
+  /** The role was turned away: sent elsewhere (e.g. the login page) or refused with 401/403. */
+  denied?: string;
 }
 
 /**
@@ -82,6 +99,8 @@ export const runtimePlugin = definePlugin({
   async discover(ctx) {
     const o = ctx.options as unknown as RuntimeOptions;
     if (!o.baseUrl) throw new Error(`${RUNTIME_PLUGIN_ID}: set discovery.options.runtime.baseUrl in kbx.config.json (e.g. "http://localhost:5173")`);
+    if (o.allowMutations && o.testEnvironment !== true)
+      throw new Error(`${RUNTIME_PLUGIN_ID}: allowMutations lets the crawler change data; it is only accepted for a disposable test environment. Set "testEnvironment": true as well if ${o.baseUrl} is one.`);
     const base = new URL(o.baseUrl);
     const warnings: string[] = [];
     const { nodes } = await ctx.kb.loadAll();
@@ -102,12 +121,22 @@ export const runtimePlugin = definePlugin({
         throw new Error(`${RUNTIME_PLUGIN_ID}: nothing answers at ${base.href}. Start the app first, or set "start" (e.g. "npm run dev").`);
       });
       browser = await launch(o, ctx.log, ctx.repo);
-      const context = await browser.newContext({
-        viewport: { width: 1280, height: 800 },
-        storageState: o.auth?.storageState ? path.resolve(ctx.repo, o.auth.storageState) : undefined,
-      });
-      if (o.auth?.login) await login(context, base, o.auth.login);
-      const observations = await crawl(context, base, o, pages, ctx);
+      const roles: ({ name?: string } & RoleLogin)[] = o.roles?.length ? o.roles : [{ ...o.auth }];
+      const observations: Observation[] = [];
+      for (const role of roles) {
+        const context = await browser.newContext({
+          viewport: { width: 1280, height: 800 },
+          storageState: role.storageState ? path.resolve(ctx.repo, role.storageState) : undefined,
+        });
+        try {
+          if (role.name) ctx.log(`crawling as ${role.name}`);
+          if (role.login) await login(context, base, role.login);
+          const loginPath = role.login?.path ?? o.roles?.find((r) => r.login)?.login?.path;
+          for (const x of await crawl(context, base, o, pages, ctx, loginPath)) observations.push(role.name ? { ...x, role: role.name } : x);
+        } finally {
+          await context.close().catch(() => {});
+        }
+      }
       await writeRawObservations(ctx.workDir, observations.map(({ screenshot: _s, ...x }) => x));
       return toDrafts(observations, { pages, endpoints, base, o, warnings, kbNodes: nodes });
     } finally {
@@ -119,7 +148,7 @@ export const runtimePlugin = definePlugin({
 
 // ---------------------------------------------------------------- crawling
 
-async function crawl(context: BrowserContext, base: URL, o: RuntimeOptions, pages: Routable[], ctx: DiscoveryContext): Promise<Observation[]> {
+async function crawl(context: BrowserContext, base: URL, o: RuntimeOptions, pages: Routable[], ctx: DiscoveryContext, loginPath?: string): Promise<Observation[]> {
   const maxPages = o.maxPages ?? 60;
   const perRoute = o.perRoute ?? 1;
   const ignore = ["/logout", "/signout", "/sign-out", "**/logout", ...(o.ignore ?? [])];
@@ -138,9 +167,9 @@ async function crawl(context: BrowserContext, base: URL, o: RuntimeOptions, page
     perTemplate.set(tpl, (perTemplate.get(tpl) ?? 0) + 1);
 
     ctx.progress?.(`crawl ${out.length + 1}/${Math.min(maxPages, out.length + queue.length + 1)} ${p}`);
-    const obs = await visit(context, new URL(p, base), tpl, o);
+    const obs = await visit(context, new URL(p, base), tpl, o, loginPath);
     out.push(obs);
-    for (const l of obs.links) if (!seenUrl.has(l)) queue.push(l);
+    if (!obs.denied) for (const l of obs.links) if (!seenUrl.has(l)) queue.push(l);
   }
   // deterministic order regardless of crawl timing
   return out.sort((a, b) => a.template.localeCompare(b.template) || a.url.localeCompare(b.url));
@@ -203,12 +232,21 @@ async function settle(page: Page, o: RuntimeOptions) {
 
 const DEFAULT_AVOID = "log ?out|sign ?out|delete account|unsubscribe";
 
-async function visit(context: BrowserContext, url: URL, template: string, o: RuntimeOptions): Promise<Observation> {
+async function visit(context: BrowserContext, url: URL, template: string, o: RuntimeOptions, loginPath?: string): Promise<Observation> {
   const obs: Observation = { url: url.pathname, template, title: "", heading: "", calls: [], links: [], forms: [], actions: [] };
   const page = await instrument(context, url, obs, o);
   try {
-    await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    const res = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 30_000 });
     await settle(page, o);
+    const landed = new URL(page.url()).pathname;
+    if (res && (res.status() === 401 || res.status() === 403)) obs.denied = `refused (${res.status()})`;
+    // sent to the login page (server redirect, or a client-side route guard after load)
+    else if (landed !== url.pathname && (landed === loginPath || /(^|\/)(log-?in|sign-?in|auth)(\/|$)/i.test(landed)) && url.pathname !== loginPath)
+      obs.denied = `sent to ${landed}`;
+    if (obs.denied) {
+      obs.calls = [];
+      return obs;
+    }
     const info = await page.evaluate(() => {
       const text = (el: Element | null) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
       const labelFor = (el: Element) => {
@@ -326,8 +364,17 @@ function toDrafts(
   const pageIdOf = (tpl: string) => env.pages.find((p) => p.template === tpl)?.id ?? makeId("Page", tpl === "/" ? "home" : tpl.replace(/:param/g, "detail"));
   const stats = { pages: 0, newPages: 0, apiCalls: 0, newEndpoints: 0, blocked: 0, forms: 0, errors: 0 };
 
+  // roles: one Role node each, and per page which roles got in and which were turned away
+  const roleNames = env.o.roles?.length ? env.o.roles.map((r) => r.name) : [];
+  for (const name of roleNames)
+    drafts.set(makeId("Role", name), { id: makeId("Role", name), type: "Role", title: name, evidence: { runtime: [`crawled as ${name}`] }, confidence: 0.6 });
+  const deniedBy = new Map<string, Observation[]>();
+  for (const x of obs) if (x.denied) deniedBy.set(x.template, [...(deniedBy.get(x.template) ?? []), x]);
+  for (const [tpl, ds] of deniedBy)
+    if (!obs.some((x) => x.template === tpl && !x.denied)) env.warnings.push(`${tpl}: no crawled role could open it (${[...new Set(ds.map((d) => `${d.role ?? "anonymous"}: ${d.denied}`))].join("; ")})`);
+
   const byTemplate = new Map<string, Observation[]>();
-  for (const x of obs) byTemplate.set(x.template, [...(byTemplate.get(x.template) ?? []), x]);
+  for (const x of obs) if (!x.denied) byTemplate.set(x.template, [...(byTemplate.get(x.template) ?? []), x]);
 
   for (const [tpl, list] of byTemplate) {
     const first = list[0]!;
@@ -375,7 +422,8 @@ function toDrafts(
           confidence: 0.6,
         };
         if (!ep && !known.has(epId) && !drafts.has(epId)) stats.newEndpoints++;
-        d.evidence!.runtime = [...new Set([...(d.evidence!.runtime ?? []), c.via ? `called by “${c.via}” on ${tpl}` : `called from ${tpl}`])];
+        const as = x.role ? ` as ${x.role}` : "";
+        d.evidence!.runtime = [...new Set([...(d.evidence!.runtime ?? []), c.via ? `called by “${c.via}” on ${tpl}${as}` : `called from ${tpl}${as}`])];
         drafts.set(epId, d);
       }
     }
@@ -405,20 +453,28 @@ function toDrafts(
       shot = pluginAssetPath(RUNTIME_PLUGIN_ID, rel);
     }
 
+    // who can open it: when only some roles get in, the page is guarded by those roles
+    let access: { roles: string[]; deniedFor: { role: string; result: string }[] } | undefined;
+    if (roleNames.length) {
+      const seen = [...new Set(list.map((x) => x.role).filter((r): r is string => !!r))].sort();
+      const denied = (deniedBy.get(tpl) ?? []).filter((d) => d.role && !seen.includes(d.role));
+      access = { roles: seen, deniedFor: uniqBy(denied.map((d) => ({ role: d.role!, result: d.denied! })), (d) => d.role).sort((a, b) => a.role.localeCompare(b.role)) };
+      if (access.deniedFor.length) for (const r of seen) add("guarded_by", makeId("Role", r));
+    }
     const existing = env.pages.find((p) => p.template === tpl)?.node;
-    const block = renderPageBlock({ tpl, list, callRows, actionRows, formIds, shot, depth: existing ? existing.path.split("/").length - 1 : 2, explored: !!env.o.explore });
+    const block = renderPageBlock({ tpl, list, callRows, actionRows, formIds, shot, depth: existing ? existing.path.split("/").length - 1 : 2, explored: !!env.o.explore, access });
     drafts.set(id, {
       id,
       type: "Page",
       title: existing?.fm.title ?? humanizePath(tpl),
-      attrs: ours(id) ? { route: tpl } : {},
+      attrs: { ...(ours(id) ? { route: tpl } : {}), ...(access ? { access } : {}) },
       edges,
-      evidence: { runtime: [`visited ${tpl}`] },
+      evidence: { runtime: access ? access.roles.map((r) => `visited ${tpl} as ${r}`) : [`visited ${tpl}`] },
       tags: ours(id) ? ["runtime-only"] : [],
       blocks: { runtime: { heading: "Observed at runtime", content: block } },
       confidence: 0.6,
       // what the page *is* (route, calls, links, forms), not volatile data it happened to show
-      fingerprint: stableHash({ edges, forms: first.forms }),
+      fingerprint: stableHash({ edges, forms: first.forms, access }),
     });
   }
 
@@ -429,10 +485,25 @@ function toDrafts(
   return { drafts: [...drafts.values()].sort((a, b) => a.id.localeCompare(b.id)), warnings: env.warnings, stats, assets };
 }
 
-function renderPageBlock(x: { tpl: string; list: Observation[]; callRows: string[]; actionRows: string[]; formIds: string[]; shot?: string; depth: number; explored: boolean }): string {
+function renderPageBlock(x: {
+  tpl: string;
+  list: Observation[];
+  callRows: string[];
+  actionRows: string[];
+  formIds: string[];
+  shot?: string;
+  depth: number;
+  explored: boolean;
+  access?: { roles: string[]; deniedFor: { role: string; result: string }[] };
+}): string {
   const first = x.list[0]!;
   const lines: string[] = [];
-  lines.push(`Route \`${x.tpl}\`${x.list.length > 1 || first.url !== x.tpl ? `, seen as ${x.list.map((l) => `\`${l.url}\``).join(", ")}` : ""}.`);
+  const urls = [...new Set(x.list.map((l) => l.url))];
+  lines.push(`Route \`${x.tpl}\`${urls.length > 1 || first.url !== x.tpl ? `, seen as ${urls.map((u) => `\`${u}\``).join(", ")}` : ""}.`);
+  if (x.access) {
+    lines.push(`Opened by: ${x.access.roles.map(escapeMd).join(", ") || "—"}.`);
+    if (x.access.deniedFor.length) lines.push(`Turned away: ${x.access.deniedFor.map((d) => `${escapeMd(d.role)} (${escapeMd(d.result)})`).join(", ")}.`);
+  }
   // headings of parameterised pages show data (e.g. "Order 42"), so only stable pages quote theirs
   if (first.heading && !x.tpl.includes(":")) lines.push(`Heading: **${escapeMd(first.heading)}**.`);
   if (x.shot) lines.push("", `![Screenshot of ${x.tpl}](${"../".repeat(x.depth)}${x.shot})`);
@@ -466,6 +537,10 @@ function humanizePath(tpl: string): string {
 }
 
 const escapeMd = (s: string) => s.replace(/[|*_`[\]<>]/g, (c) => `\\${c}`);
+
+function uniqBy<T>(xs: T[], key: (x: T) => string): T[] {
+  return [...new Map(xs.map((x) => [key(x), x])).values()];
+}
 
 // ---------------------------------------------------------------- browser & app process
 

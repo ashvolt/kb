@@ -116,7 +116,7 @@ Add `"./my-plugin.js"` to `discovery.plugins` in `kbx.config.json`. The runner r
 
 `kbx discover --plugin runtime` opens the running app in a real browser (playwright-core ships with kbx and drives an installed Edge/Chrome, or `npx playwright install chromium`; `kbx doctor` checks it can start one) and records, per page: the route, a screenshot, the API calls made while loading, links, forms with their fields, and the actions offered. Results merge into the nodes static discovery made (same ids) and add what static analysis cannot see: runtime-built URLs, `window.open` downloads, menu-driven pages, endpoints outside the scanned code.
 
-It is **read-only by design**: it follows links, never submits forms, blocks every POST/PUT/PATCH/DELETE (recorded, not sent) unless `allowMutations` is set, and never clicks logout-like buttons. With `explore: true` it clicks each other button once on a fresh page to learn which endpoint each UI action calls.
+It is **read-only by design**: it follows links, never submits forms, blocks every POST/PUT/PATCH/DELETE (recorded, not sent) unless `allowMutations` is set, which is only accepted together with `testEnvironment: true` (a disposable environment), and never clicks logout-like buttons. With `explore: true` it clicks each other button once on a fresh page to learn which endpoint each UI action calls.
 
 ```jsonc
 "discovery": { "options": { "runtime": {
@@ -125,6 +125,16 @@ It is **read-only by design**: it follows links, never submits forms, blocks eve
   "explore": true,
   "auth": { "login": { "path": "/login", "fill": { "#email": "${KBX_USER}", "#password": "${KBX_PASS}" }, "submit": "button[type=submit]" } }
 } } }
+```
+
+**Per role.** With `roles`, the app is crawled once per role, each in its own browser session. Each role becomes a Role page; each page records which roles opened it and which were turned away (sent to the login page, or refused with 401/403), and is `guarded_by` the roles that got in when some did not. API calls are recorded per role. A role without `login` or `storageState` crawls anonymously. Credentials are read from environment variables named in `fill`; their values are never written to the KB or the crawl log.
+
+```jsonc
+"roles": [
+  { "name": "admin",    "login": { "path": "/login", "fill": { "#email": "${KBX_ADMIN_USER}", "#password": "${KBX_ADMIN_PASS}" }, "submit": "button[type=submit]" } },
+  { "name": "customer", "storageState": ".kbx/customer.json" },
+  { "name": "anonymous" }
+]
 ```
 
 ## Greenfield intake

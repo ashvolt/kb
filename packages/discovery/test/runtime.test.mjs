@@ -126,3 +126,87 @@ test("crawl: runtime evidence lands on static nodes, new things are found, nothi
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("mutations need a declared test environment", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-runtime-mut-"));
+  try {
+    const store = new KbStore(path.join(root, "kb"));
+    const [r] = await runDiscovery({ plugins: [runtimePlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), options: { runtime: { baseUrl: "http://127.0.0.1:9", allowMutations: true } } });
+    assert.match(String(r.error ?? r.result?.warnings ?? ""), /only accepted for a disposable test environment/);
+  } catch (e) {
+    assert.match(e.message, /only accepted for a disposable test environment/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+function roleServer() {
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, "http://x");
+    const role = /(?:^|;\s*)role=(\w+)/.exec(req.headers.cookie ?? "")?.[1];
+    const html = (title, body, script = "") => (res.writeHead(200, { "content-type": "text/html" }), res.end(`<!doctype html><title>${title}</title><h1 id="h">${title}</h1>${body}<script>${script}</script>`));
+    const nav = `<a href="/orders">Orders</a> <a href="/admin">Admin</a>`;
+    if (u.pathname === "/login") return html("Login", `<input id="user"><button id="go">Sign in</button>`, `document.getElementById('go').onclick = () => { document.cookie = 'role=' + document.getElementById('user').value + '; path=/'; location.href = '/'; };`);
+    if (u.pathname === "/") return html("Home", nav);
+    if (u.pathname === "/orders") return role ? html("Orders", nav, `fetch('/api/orders')`) : (res.writeHead(302, { location: "/login" }), res.end());
+    if (u.pathname === "/admin") {
+      if (!role) return res.writeHead(302, { location: "/login" }), res.end();
+      if (role !== "admin") return res.writeHead(403, { "content-type": "text/html" }), res.end("<h1>Forbidden</h1>");
+      return html("Admin", nav, `fetch('/api/admin/stats')`);
+    }
+    if (u.pathname.startsWith("/api/")) return res.writeHead(200, { "content-type": "application/json" }), res.end("{}");
+    res.writeHead(404).end();
+  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, base: `http://127.0.0.1:${server.address().port}` })));
+}
+
+test("roles: one crawl per role; who opens each page, who is turned away; credentials from env only", { timeout: 180_000 }, async (t) => {
+  if (!(await browserAvailable())) return t.skip("no browser for playwright-core");
+  const { server, base } = await roleServer();
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-runtime-roles-"));
+  process.env.KBX_TEST_ADMIN_USER = "admin";
+  process.env.KBX_TEST_CUSTOMER_USER = "customer";
+  try {
+    const store = new KbStore(path.join(root, "kb"));
+    const login = (env) => ({ path: "/login", fill: { "#user": `\${${env}}` }, submit: "#go", waitFor: "#h" });
+    const [r] = await runDiscovery({
+      plugins: [runtimePlugin],
+      repo: root,
+      kb: store,
+      workDir: path.join(root, ".kbx"),
+      options: {
+        runtime: {
+          baseUrl: base,
+          settleMs: 100,
+          screenshots: false,
+          roles: [{ name: "admin", login: login("KBX_TEST_ADMIN_USER") }, { name: "customer", login: login("KBX_TEST_CUSTOMER_USER") }, { name: "anonymous" }],
+        },
+      },
+    });
+    const { nodes } = await store.loadAll();
+    const byId = new Map(nodes.map((n) => [n.fm.id, n]));
+    assert.deepEqual(["ROLE-admin", "ROLE-customer", "ROLE-anonymous"].filter((id) => byId.has(id)).length, 3);
+
+    const admin = byId.get("PAGE-admin");
+    assert.deepEqual(admin.fm.attrs.access, { roles: ["admin"], deniedFor: [{ role: "anonymous", result: "sent to /login" }, { role: "customer", result: "refused (403)" }] });
+    assert.deepEqual(admin.fm.edges.guarded_by, ["ROLE-admin"]);
+    assert.match(getAutoBlock(admin.body, "runtime"), /Turned away: anonymous \(sent to \/login\), customer \(refused \(403\)\)/);
+
+    const orders = byId.get("PAGE-orders");
+    assert.deepEqual(orders.fm.attrs.access.roles, ["admin", "customer"]);
+    assert.deepEqual(orders.fm.edges.guarded_by, ["ROLE-admin", "ROLE-customer"]);
+    assert.ok(!byId.get("PAGE-home").fm.edges.guarded_by, "everyone opens home: no guard");
+    assert.deepEqual(byId.get("API-get-api-admin-stats").fm.evidence.runtime, ["called from /admin as admin"]);
+    // a page a role is turned away from records none of the login page's traffic as its own
+    assert.ok(!(byId.get("PAGE-admin").fm.edges.calls ?? []).includes("API-get-api-orders"));
+    // no credential values in the KB or the crawl log
+    const all = nodes.map((n) => JSON.stringify(n.fm) + n.body).join("\n") + (await readFile(path.join(root, ".kbx/discovery.runtime/crawl.json"), "utf8"));
+    assert.doesNotMatch(all, /KBX_TEST_ADMIN_USER/);
+    assert.ok(r.result);
+  } finally {
+    delete process.env.KBX_TEST_ADMIN_USER;
+    delete process.env.KBX_TEST_CUSTOMER_USER;
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

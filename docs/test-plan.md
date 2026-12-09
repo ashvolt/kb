@@ -65,6 +65,8 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 |---|---|---|---|---|
 | R-01 | Concrete URLs map to route templates (`/orders/42` → `/orders/:id`) | template match | runtime.test | ✅ |
 | R-02 | Crawl of a running app: runtime evidence on static nodes, runtime-only pages found, nothing clicked that changes data | as described | runtime.test | ✅ |
+| R-04 | Crawl per role (login from env vars, storage state, anonymous): Role nodes, `access` (opened by, turned away: sent to login / 401 / 403) per page, `guarded_by` the roles that got in, calls per role; turned-away visits record nothing of the login page | as described; no credential values in the KB or crawl log | runtime.test: roles | ✅ |
+| R-05 | `allowMutations` without `testEnvironment: true` | refused before the browser starts | runtime.test | ✅ |
 | R-03 | No browser available | clear message from `kbx doctor` and discover | (manual) | ⬜ |
 
 ### 3.3 Documents and meetings (intake)
