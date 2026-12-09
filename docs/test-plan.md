@@ -123,6 +123,8 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | VE-05 | A "partly supported" verdict is an advisory note by default; `--strict-critique` sends it to review | info / warn | verify.test | ✅ |
 | VE-06 | A critic "problem" that only repeats a fact ("Reads: Order") is dropped | pass | verify.test | ✅ |
 | VE-07 | The critic gets relations by page name in both directions, not bare ids | names in the prompt | verify.test: criticFacts | ✅ |
+| VE-08 | Thread check: unresolved API call, form rules with no server check, write to an undeclared column, INSERT without a required column (defaults and primary keys excepted), undeclared table → warn; per-field form/server gap, no error feedback, API no screen calls, unused entity or database → note; complete thread → pass | as described; the warn sends the page to review | verify.test: thread | ✅ |
+| VE-09 | Thread check on the Angular + Express + PostgreSQL sample | every action thread complete; 2 notes (no error feedback on list actions) | manual | ✅ |
 
 ### 3.7 KB, review and documents
 

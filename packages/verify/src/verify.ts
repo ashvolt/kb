@@ -18,11 +18,12 @@ import {
   type NodeStatus,
 } from "@kbx/spec";
 import { cacheId, type LlmProvider, type LlmRouter } from "@kbx/llm";
+import { threadChecks } from "./thread.js";
 
 export type Outcome = "pass" | "info" | "warn" | "fail";
 
 export interface Check {
-  check: "structure" | "code" | "corroboration" | "probe" | "critique";
+  check: "structure" | "code" | "corroboration" | "thread" | "probe" | "critique";
   outcome: Outcome;
   message: string;
 }
@@ -61,6 +62,8 @@ export interface VerifyOptions {
    */
   critiqueGate?: "partly" | "unsupported";
   llm?: LlmRouter;
+  /** Check each traceability link (action → API → server checks → data → table). Default true; deterministic. */
+  thread?: boolean;
   /** Compute only; do not write the KB. */
   dryRun?: boolean;
   today?: string;
@@ -89,6 +92,8 @@ export async function verifyKb(o: VerifyOptions): Promise<VerifyReport> {
   const structural = new Map<string, Check[]>();
   for (const p of checkKb(nodes, issues))
     if (p.id) structural.set(p.id, [...(structural.get(p.id) ?? []), { check: "structure", outcome: p.severity === "error" ? "fail" : "warn", message: p.message }]);
+
+  const thread = o.thread === false ? new Map<string, Check[]>() : threadChecks(nodes);
 
   let critic: LlmProvider | undefined;
   if (o.critique) {
@@ -131,13 +136,16 @@ export async function verifyKb(o: VerifyOptions): Promise<VerifyReport> {
         });
     }
 
-    // 3. probe: does a parameter-free GET endpoint answer?
+    // 3. thread: each link from the screen to the table holds
+    checks.push(...(thread.get(n.fm.id) ?? []));
+
+    // 4. probe: does a parameter-free GET endpoint answer?
     if (o.probe && n.fm.type === "Endpoint" && String(n.fm.attrs.method).toUpperCase() === "GET") {
       const p = String(n.fm.attrs.path ?? "");
       if (p && !/[:{*]/.test(p)) checks.push(await probe(o.probe, p));
     }
 
-    // 4. critique of machine-written summaries against the code they describe
+    // 5. critique of machine-written summaries against the code they describe
     if (critic && n.fm.origin !== "human") {
       const summary = getAutoBlock(n.body, "summary");
       if (summary && summary !== SUMMARY_PLACEHOLDER && !hasAutoBlock(n.body, "sources")) {

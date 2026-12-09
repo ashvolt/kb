@@ -7,7 +7,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, getAutoBlock, reconcile, setAutoBlock } from "@kbx/spec";
-import { criticFacts, parseVerdict, verifyKb } from "../dist/index.js";
+import { criticFacts, parseVerdict, threadChecks, verifyKb } from "../dist/index.js";
 
 const CODE = `import express from "express";
 const router = express.Router();
@@ -185,4 +185,63 @@ test("criticFacts: relations in both directions, by page name", () => {
 test("parseVerdict is lenient", () => {
   assert.deepEqual(parseVerdict('ok: {"verdict":"Supported","problems":[]}'), { verdict: "supported", problems: [] });
   assert.deepEqual(parseVerdict("nope"), { verdict: "", problems: [] });
+});
+
+test("thread: each link from the screen to the table; broken links warn, gaps are notes", async () => {
+  const node = (id, type, title, attrs = {}, edges = {}) => ({ fm: { id, type, title, attrs, edges } });
+  const orders = { table: "orders", fields: [{ name: "id", key: "primary", required: true }, { name: "email", required: true }, { name: "qty", required: true }, { name: "status", required: true, default: "'new'" }] };
+  const nodes = [
+    node("ACT-save", "Interaction", "Form: “Save” (submit)", { validations: [{ field: "email", rule: "required" }, { field: "qty", rule: "min" }], reactions: [{ kind: "navigate", text: "/orders", branch: "success" }] }, { calls: ["API-post-orders"] }),
+    node("ACT-ok", "Interaction", "List: “Delete” (click)", { reactions: [{ kind: "message", text: "Failed", branch: "error" }] }, { calls: ["API-delete-orders"] }),
+    node("ACT-broken", "Interaction", "List: “Export” (click)", { unresolvedCalls: ["GET /api/export"] }),
+    node("ACT-local", "Interaction", "List: “Toggle” (click)"),
+    node("API-post-orders", "Endpoint", "POST /orders", { method: "POST", handler: "create", validation: [{ field: "email", rule: "email", source: "zod" }], dataAccess: [{ entity: "orders", op: "write", call: "db.query (SQL INSERT)", columns: ["email", "colour"] }] }, { writes: ["ENT-order"] }),
+    node("API-delete-orders", "Endpoint", "DELETE /orders/:param", { method: "DELETE", handler: "remove" }, { writes: ["ENT-order"] }),
+    node("API-put-legacy", "Endpoint", "PUT /legacy", { method: "PUT", handler: "legacy" }, { reads: ["ENT-audit"] }),
+    node("ENT-order", "Entity", "Order", orders),
+    node("ENT-audit", "Entity", "Audit", { table: "audit", fields: [], declared: false }),
+    node("ENT-unused", "Entity", "Unused", { fields: [] }),
+    node("INT-pg", "Integration", "PostgreSQL database", { kind: "database" }),
+  ];
+  const r = threadChecks(nodes);
+  const msgs = (id, outcome) => (r.get(id) ?? []).filter((c) => c.outcome === outcome).map((c) => c.message);
+
+  assert.match(msgs("ACT-save", "info").join("\n"), /checked in the form but not by POST \/orders: qty/);
+  assert.match(msgs("ACT-save", "info").join("\n"), /shows the user nothing when the API call fails/);
+  assert.match(msgs("ACT-save", "pass")[0], /thread complete: Form: “Save” \(submit\) → POST \/orders → Order/);
+  assert.deepEqual(msgs("ACT-ok", "info"), []);
+  assert.deepEqual(msgs("ACT-ok", "warn"), [], "no UI rules: nothing to compare with the server");
+  assert.match(msgs("ACT-broken", "warn")[0], /calls `GET \/api\/export`, but no endpoint/);
+  assert.match(msgs("ACT-local", "info")[0], /calls no API and shows no visible result/);
+
+  const post = msgs("API-post-orders", "warn").join("\n");
+  assert.match(post, /writes colour, which Order \(orders\) does not declare/);
+  assert.match(post, /inserts into orders without qty, which is required and has no default/);
+  assert.doesNotMatch(post, /without .*status/, "a default fills it");
+  assert.match(msgs("API-put-legacy", "info").join("\n"), /no data write was found/);
+  assert.match(msgs("API-put-legacy", "warn")[0], /table audit, which no schema or migration/);
+  assert.match(msgs("API-put-legacy", "info").join("\n"), /no screen or action in the scanned UI calls it/);
+  assert.match(msgs("ENT-unused", "info")[0], /no endpoint reads or writes it/);
+  assert.match(msgs("INT-pg", "info")[0], /no entity is stored in it/);
+});
+
+test("thread: a field the form checks and the server does not check at all sends the action to review", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-verify-thread-"));
+  try {
+    await mkdir(path.join(root, "src"), { recursive: true });
+    await writeFile(path.join(root, "src/a.ts"), "x\ny\n");
+    const store = new KbStore(path.join(root, "kb"));
+    await reconcile(store, "discovery.static", [
+      { id: "API-post-users", type: "Endpoint", title: "POST /users", attrs: { method: "POST", path: "/users", handler: "create" }, evidence: { code: ["src/a.ts#L1-L1"] } },
+      { id: "ACT-signup", type: "Interaction", title: "Signup: “Join” (submit)", attrs: { validations: [{ field: "email", rule: "email" }] }, edges: { calls: ["API-post-users"] }, evidence: { code: ["src/a.ts#L2-L2"] } },
+    ]);
+    const r = await verifyKb({ kb: store, repo: root, workDir: path.join(root, ".kbx"), today: "2026-01-01" });
+    const act = r.results.find((x) => x.id === "ACT-signup");
+    assert.match(act.checks.find((c) => c.check === "thread" && c.outcome === "warn").message, /the form checks email before sending, but POST \/users shows no server-side check/);
+    assert.equal(act.status.after, "needs-review");
+    const off = await verifyKb({ kb: store, repo: root, workDir: path.join(root, ".kbx"), dryRun: true, thread: false });
+    assert.ok(!off.results.some((x) => x.checks.some((c) => c.check === "thread")));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
