@@ -157,9 +157,41 @@ export function linkCallGraph(perFile: Map<string, FileExtract>, facts: Fact[], 
       const arg = ref.args?.[h.index];
       if (typeof arg !== "string") continue;
       const path = h.template.replace("${" + h.param + "}", arg).replace(/^\$\{[^}]*\}(?=\/)/, "");
-      if (path.startsWith("/") || /^https?:\/\//.test(path)) out.push({ method: h.method, path, ref: `${callerFile}#L${ref.line}-L${ref.line}` });
+      const m = h.methodParam !== undefined ? ref.args?.[h.methodParam] : undefined;
+      const method = typeof m === "string" && /^[a-z]+$/i.test(m) ? m.toUpperCase() : (h.methodFromCaller && ref.httpMethod) || h.method;
+      if (path.startsWith("/") || /^https?:\/\//.test(path)) out.push({ method, path, ref: `${callerFile}#L${ref.line}-L${ref.line}` });
     }
     return out;
+  }
+
+  // helpers that wrap helpers: `write(path, method, body) { return this.api.request(path, { method, body }) }`,
+  // `all(request, path) => request(path)`. A function passing its own parameter as a helper's path is a helper too.
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
+    for (const fns of byFile.values())
+      for (const fn of fns.values()) {
+        const params = fn.info.params;
+        for (const ref of fn.info.calls) {
+          if (!ref.argIdents) continue;
+          for (const t of resolve(fn.file, { qual: fn.info.qual, cls: fn.info.cls }, ref)) {
+            if (t.key === fn.key) continue;
+            for (const h of t.info.http) {
+              const p = ref.argIdents[h.index];
+              if (!p || !params.includes(p)) continue;
+              const template = h.template.replace("${" + h.param + "}", "${" + p + "}");
+              if (fn.info.http.some((x) => x.template === template)) continue;
+              const fixed = h.methodParam !== undefined ? ref.args?.[h.methodParam] : h.methodFromCaller ? ref.httpMethod : undefined;
+              const via = h.methodParam !== undefined ? ref.argIdents[h.methodParam] : h.methodFromCaller ? ref.methodIdent : undefined;
+              const entry: FnInfo["http"][number] = { method: typeof fixed === "string" ? fixed.toUpperCase() : h.method, template, param: p, index: params.indexOf(p) };
+              if (via && params.includes(via)) entry.methodParam = params.indexOf(via);
+              else if (h.methodFromCaller && !fixed && !ref.methodIdent) entry.methodFromCaller = true;
+              fn.info.http.push(entry);
+              changed = true;
+            }
+          }
+        }
+      }
+    if (!changed) break;
   }
 
   function reach(file: string, scope: { qual?: string; cls?: string }, start: CallRef[], self?: Fn): Reach {

@@ -119,6 +119,12 @@ export function schemaRules(lib: "joi" | "zod" | "yup", pairs: [string, string][
     if (base === "number" || base === "integer") add(base === "integer" ? "integer" : "number");
     if (base === "boolean") add("boolean");
     if (base === "date") add("date");
+    // zod 4 top-level formats: z.int(), z.email(), z.uuid(), z.url(), z.iso.datetime()
+    if (lib === "zod") {
+      if (base === "int" || base === "int32") add("integer");
+      if (base === "email" || base === "uuid" || base === "url") add(base);
+      if (base === "iso" || base === "datetime") add("date");
+    }
     for (const l of chain.slice(1)) {
       const n = firstArg(l.args);
       switch (l.name) {

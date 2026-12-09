@@ -26,6 +26,8 @@ export interface RawEndpoint {
   validation?: ServerRule[];
   /** Names of schema constants the route's middleware uses, resolved after all files are read. */
   schemaRefs?: string[];
+  /** Where each schema read in the handler applies (`Query.safeParse(req.query)` -> query); body when absent. */
+  schemaIn?: Record<string, string>;
 }
 
 export interface Mount {
@@ -47,7 +49,7 @@ export interface FnInfo {
    * HTTP calls whose path is one of this function's parameters (`request(url) { return http.get(base + url) }`):
    * each caller's argument gives the real path.
    */
-  http: { method: string; template: string; param: string; index: number }[];
+  http: { method: string; template: string; param: string; index: number; methodFromCaller?: boolean; methodParam?: number }[];
   /** SQL statements and query-builder chains in the function: the tables it reads and writes. */
   sql: (SqlOp & { line: number; via: string })[];
 }

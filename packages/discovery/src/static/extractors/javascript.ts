@@ -239,7 +239,13 @@ export function extractJs(ctx: FileCtx): FileExtract {
       const ftype = m.childForFieldName("type")?.text.replace(/^:\s*/, "");
       const value = m.childForFieldName("value");
       // private orders = inject(OrderService)
-      const injected = value?.type === "call_expression" && value.childForFieldName("function")?.text === "inject" ? value.childForFieldName("arguments")?.namedChildren[0]?.text : undefined;
+      // … or `private client = new LiveImports(request)`
+      const injected =
+        value?.type === "call_expression" && value.childForFieldName("function")?.text === "inject"
+          ? value.childForFieldName("arguments")?.namedChildren[0]?.text
+          : value?.type === "new_expression" && value.childForFieldName("constructor")?.type === "identifier"
+            ? value.childForFieldName("constructor")!.text
+            : undefined;
       if (ftype || injected) info.fields[fname] = (ftype ?? injected)!;
       const s = value ? constString(value, fileConsts, consts) : undefined;
       if (s !== undefined) consts.set(fname, s);
@@ -386,7 +392,9 @@ export function extractJs(ctx: FileCtx): FileExtract {
   }
 
   function callExpr(n: Node) {
-    const fn = n.childForFieldName("function");
+    let fn = n.childForFieldName("function");
+    // the TypeScript grammar reads `await this.api.get<T>(url)` as a call whose function is `await this.api.get`
+    if (fn?.type === "await_expression") fn = fn.namedChildren[0] ?? fn;
     const args = n.childForFieldName("arguments")?.namedChildren ?? [];
     if (!fn) return;
     recordCall(n, fn);
@@ -399,9 +407,32 @@ export function extractJs(ctx: FileCtx): FileExtract {
       const url = urlOf(args[0]);
       if (url && looksLikeApiPath(url)) {
         const m = args[1]?.type === "object" ? objectProp(args[1], "method") : undefined;
-        apiCall((m ?? "GET").toUpperCase(), url, n);
+        // fetch(url, { ...init }) / fetch(url, init) in a helper: the caller's { method } decides
+        const params = fnStack[fnStack.length - 1]?.info.params ?? [];
+        const opts = args[1];
+        const fromCaller = !m && !!opts && (opts.type === "identifier" ? params.includes(opts.text) : opts.type === "object" && opts.namedChildren.some((c) => c.type === "spread_element" && params.includes(c.namedChildren[0]?.text ?? "")));
+        apiCall((m ?? "GET").toUpperCase(), url, n, fromCaller);
       }
       return;
+    }
+    // an injected HTTP function: `(request: Request, id) => request(`/api/x/${id}`, post())`
+    if (fn.type === "identifier" && CLIENT_OBJ.test(fn.text) && fnStack[fnStack.length - 1]?.info.params.includes(fn.text)) {
+      const params = fnStack[fnStack.length - 1]!.info.params;
+      // all(request, path) => request(path): the path is the caller's, so this function is a helper too
+      const url = urlOf(args[0]) ?? (args[0]?.type === "identifier" && params.includes(args[0].text) ? "${" + args[0].text + "}" : undefined);
+      if (url && looksLikeApiPath(url)) apiCall((methodOfOptions(args[1]) ?? "GET").toUpperCase(), url, n, !methodOfOptions(args[1]));
+      return;
+    }
+    // registerImportCommit(router, …): routes added to a router passed in belong to that router's mount
+    if (fn.type === "identifier" && out.imports.has(fn.text) && args.some((a) => a.type === "identifier" && /router/i.test(a.text))) out.mounts.push({ prefix: "", ident: fn.text });
+    // the same, held in a field: `constructor(request: Request) { this.request = request }` … `this.request('/api/x')`
+    if (fn.type === "member_expression" && fn.childForFieldName("object")?.type === "this") {
+      const field = fn.childForFieldName("property")?.text ?? "";
+      if (CLIENT_OBJ.test(field) && currentClass()?.info.fields[field] !== undefined) {
+        const url = urlOf(args[0]);
+        if (url && looksLikeApiPath(url)) apiCall((methodOfOptions(args[1]) ?? "GET").toUpperCase(), url, n);
+        return;
+      }
     }
     if (fn.type !== "member_expression") return;
     const objNode = fn.childForFieldName("object");
@@ -424,7 +455,11 @@ export function extractJs(ctx: FileCtx): FileExtract {
     // app.use('/api/orders', ordersRouter)
     if (prop === "use" && SERVER_OBJ.test(objName)) {
       const prefix = strLit(args[0]);
-      const target = args.find((a, i) => i > 0 && a.type === "identifier");
+      // the router: `ordersRouter`, or a factory that builds it, `orders(env, db)` (not middleware like `express.json()`)
+      const target = [...args]
+        .reverse()
+        .map((a, i) => (i < args.length - 1 ? (a.type === "identifier" ? a : a.type === "call_expression" && a.childForFieldName("function")?.type === "identifier" ? a.childForFieldName("function") : undefined) : undefined))
+        .find((a): a is Node => !!a);
       if (prefix?.startsWith("/") && target) out.mounts.push({ prefix, ident: target.text });
       return;
     }
@@ -446,6 +481,17 @@ export function extractJs(ctx: FileCtx): FileExtract {
       const mids = args.slice(1, -1);
       const validation = [...expressValidatorRules(mids.map((m) => m.text).join("\n")), ...mids.flatMap((m) => inlineSchemas(m))];
       const schemaRefs = [...new Set(mids.flatMap((m) => (m.type === "identifier" ? [m.text] : m.descendantsOfType("identifier").map((i) => i.text))))];
+      // in the handler: `Body.safeParse(req.body)`, `Query.parse(req.query)`; the argument says where the field is
+      const schemaIn: Record<string, string> = {};
+      if (last && FN_TYPES.has(last.type))
+        for (const c of last.descendantsOfType("call_expression")) {
+          const f = c.childForFieldName("function");
+          if (f?.type !== "member_expression" || !/^(safeParse|parse|safeParseAsync|parseAsync|validate|validateSync|validateAsync)$/.test(f.childForFieldName("property")?.text ?? "")) continue;
+          const schema = f.childForFieldName("object");
+          const where = c.childForFieldName("arguments")?.namedChildren[0]?.text.match(/\breq(?:uest)?\.(body|query|params)\b/)?.[1];
+          if (schema?.type === "identifier" && where) schemaIn[schema.text] = where;
+        }
+      schemaRefs.push(...Object.keys(schemaIn).filter((k) => !schemaRefs.includes(k)));
       out.rawEndpoints.push({
         method: prop.toUpperCase(),
         path: url,
@@ -456,18 +502,37 @@ export function extractJs(ctx: FileCtx): FileExtract {
         start: last ? (FN_TYPES.has(last.type) ? inlineHandler(last, `${prop.toUpperCase()} ${url}`) : handlerStart(last)) : [],
         ...(validation.length ? { validation } : {}),
         ...(schemaRefs.length ? { schemaRefs } : {}),
+        ...(Object.keys(schemaIn).length ? { schemaIn } : {}),
       });
       return;
     }
     if (CLIENT_OBJ.test(objName) && looksLikeApiPath(url)) apiCall(prop.toUpperCase(), url, n);
   }
 
-  function apiCall(method: string, url: string, n: Node) {
+  /** `{ method: "POST" }`, or a small helper in the file that builds it: `post()` -> `({ method: 'POST', body })`. */
+  function methodOfOptions(a: Node | undefined): string | undefined {
+    if (!a) return undefined;
+    if (a.type === "object") return objectProp(a, "method");
+    const name = a.type === "call_expression" ? a.childForFieldName("function")?.text : undefined;
+    if (!name || !/^[A-Za-z_$][\w$]*$/.test(name)) return undefined;
+    const decl = ctx.root.descendantsOfType(["variable_declarator", "function_declaration"]).find((d) => d.childForFieldName("name")?.text === name);
+    return decl?.text.match(/\bmethod\s*:\s*['"`](\w+)['"`]/)?.[1];
+  }
+
+  function apiCall(method: string, url: string, n: Node, methodFromCaller = false) {
+    // `${path(batch)}/layout` with `const path = (batch) => `/api/v1/imports/${…}``: use the helper's path
+    const lead = url.match(/^\$\{([A-Za-z_$][\w$]*)\([^}]*\)\}/);
+    if (lead) {
+      const decl = ctx.root.descendantsOfType("variable_declarator").find((d) => d.childForFieldName("name")?.text === lead[1]);
+      const body = decl?.childForFieldName("value")?.childForFieldName("body");
+      const base = body && (body.type === "template_string" || body.type === "string") ? urlOf(body) : undefined;
+      if (base?.startsWith("/")) url = base + url.slice(lead[0].length);
+    }
     // a helper whose path is its parameter: `${API_ROOT}${url}`, `${environment.api}${path}`, url
     const top = fnStack[fnStack.length - 1]?.info;
     const param = top?.params.find((p) => p && pathFromParam(url, p));
     if (top && param) {
-      top.http.push({ method, template: url, param, index: top.params.indexOf(param) });
+      top.http.push({ method, template: url, param, index: top.params.indexOf(param), ...(methodFromCaller ? { methodFromCaller } : {}) });
       return;
     }
     out.facts.push({
@@ -490,6 +555,18 @@ export function extractJs(ctx: FileCtx): FileExtract {
       if (args.some((a) => a !== null)) ref.args = args;
       const first = n.childForFieldName("arguments")?.namedChildren[0];
       if (first?.type === "identifier" && /^[A-Z]/.test(first.text)) ref.arg0 = first.text;
+      // request("/api/x", { method: "POST" }): the method a path-taking helper sends
+      const argNodes = n.childForFieldName("arguments")?.namedChildren ?? [];
+      for (const a of argNodes) {
+        const hm = a.type === "object" ? objectProp(a, "method") : undefined;
+        if (hm) ref.httpMethod = hm.toUpperCase();
+        // { method, body } / { method: m }: the method is a variable, often the caller's own parameter
+        const mv = a.type === "object" ? a.namedChildren.find((c) => (c.type === "shorthand_property_identifier" && c.text === "method") || (c.type === "pair" && c.childForFieldName("key")?.text === "method" && c.childForFieldName("value")?.type === "identifier")) : undefined;
+        if (mv) ref.methodIdent = mv.type === "pair" ? mv.childForFieldName("value")!.text : "method";
+      }
+      // identifiers passed along: write(path) -> request(path) makes `write` a path-taking helper too
+      const idents = argNodes.slice(0, 4).map((a) => (a.type === "identifier" ? a.text : null));
+      if (idents.some((a) => a !== null)) ref.argIdents = idents;
       const head = ref.recv?.match(/^[A-Za-z_$][\w$]*(?=$|\.)/)?.[0];
       const built = head && builderVars.get(`${fnStack[fnStack.length - 1]!.info.qual}::${head}`);
       if (built) ref.recv = built + ref.recv!.slice(head.length);
@@ -999,7 +1076,8 @@ function paramNames(fn: Node): string[] {
 function callRefsIn(fn: Node): CallRef[] {
   const refs: CallRef[] = [];
   for (const c of fn.descendantsOfType("call_expression")) {
-    const f = c.childForFieldName("function");
+    let f = c.childForFieldName("function");
+    if (f?.type === "await_expression") f = f.namedChildren[0] ?? f;
     if (f?.type === "identifier") refs.push({ method: f.text, line: c.startPosition.row + 1 });
     else if (f?.type === "member_expression") refs.push(memberRef(f));
   }

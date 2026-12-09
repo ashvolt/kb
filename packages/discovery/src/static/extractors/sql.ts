@@ -102,7 +102,15 @@ export function ddlEntities(file: string, source: string): Fact[] {
 function columnOf(name: string, rest: string): Column {
   const type = rest.match(/^\s*((?:"[^"]+"|[A-Za-z_][\w]*)(?:\s+(?:VARYING|PRECISION|WITH(?:OUT)?\s+TIME\s+ZONE))*(?:\s*\([^)]*\))?(?:\s*\[\])?)/i)?.[1]?.trim();
   const c: Column = { name, ...(type ? { type } : {}) };
-  if (/\bNOT\s+NULL\b/i.test(rest) || /\bPRIMARY\s+KEY\b/i.test(rest)) c.required = true;
+  // constraints outside CHECK (…): `CHECK (x IS NULL OR (x->>'id') IS NOT NULL)` does not make x required
+  let plain = rest;
+  for (let m = plain.match(/\bCHECK\s*\(/i); m; m = plain.match(/\bCHECK\s*\(/i)) {
+    const open = m.index! + m[0].length - 1;
+    const close = matchParen(plain, open);
+    if (close < 0) break;
+    plain = plain.slice(0, m.index!) + plain.slice(close + 1);
+  }
+  if (/(?<!\bIS\s+)\bNOT\s+NULL\b/i.test(plain) || /\bPRIMARY\s+KEY\b/i.test(plain)) c.required = true;
   if (/\bPRIMARY\s+KEY\b/i.test(rest)) c.key = "primary";
   else if (/\bUNIQUE\b/i.test(rest)) c.key = "unique";
   const ref = rest.match(/\bREFERENCES\s+(\S+?)\s*(?:\(\s*([^)\s]+)\s*\))?(?:\s|$)/i);

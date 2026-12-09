@@ -177,7 +177,7 @@ function resolveMountedEndpoints(perFile: Map<string, FileExtract>, fileSet: Set
     for (const ep of ex.rawEndpoints) {
       const local = edges.filter((e) => e.from === file && e.to === file && e.ident === ep.obj).map((e) => e.prefix);
       const prefixes = local.length ? base.flatMap((b) => local.map((l) => joinRoute(b, l))) : base;
-      const validation = mergeRules(ep.validation ?? [], (ep.schemaRefs ?? []).flatMap((r) => schemaFor(file, r)));
+      const validation = mergeRules(ep.validation ?? [], (ep.schemaRefs ?? []).flatMap((r) => schemaFor(file, r).map((x) => (ep.schemaIn?.[r] ? { ...x, in: ep.schemaIn[r] } : x))));
       for (const p of prefixes)
         out.push({
           kind: "endpoint",
@@ -318,7 +318,9 @@ function mergeRules(a: ServerRule[], b: ServerRule[]): ServerRule[] {
 function dedupe(facts: Fact[]): Fact[] {
   const seen = new Set<string>();
   return facts.filter((f) => {
-    const key = JSON.stringify([f.kind, "method" in f ? f.method : "", "path" in f ? f.path : "", "name" in f ? f.name : "", f.loc.file, f.loc.line]);
+    // several actions can share a template line: `<button (click)="a()">A</button><button (click)="b()">B</button>`
+    const act = f.kind === "interaction" ? [f.event, f.handler ?? "", f.element.tag, f.element.label ?? ""] : [];
+    const key = JSON.stringify([f.kind, "method" in f ? f.method : "", "path" in f ? f.path : "", "name" in f ? f.name : "", f.loc.file, f.loc.line, ...act]);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

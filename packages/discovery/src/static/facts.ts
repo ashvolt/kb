@@ -22,6 +22,12 @@ export interface CallRef {
   args?: (string | null)[];
   /** The first argument when it is a bare class-like name (`manager.save(Order, x)`). */
   arg0?: string;
+  /** HTTP method given in an options object argument (`{ method: "POST" }`), for path-taking helpers. */
+  httpMethod?: string;
+  /** Variable given as `method` in an options object argument (`{ method, body }`). */
+  methodIdent?: string;
+  /** Identifier arguments by position, to follow a path through helpers that wrap helpers. */
+  argIdents?: (string | null)[];
 }
 
 /** What the UI does after an action: go to a route, show a message, or send an event to the parent component. */

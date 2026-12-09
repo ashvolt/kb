@@ -11,6 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const examples = path.resolve(here, "../../../examples");
 const INCLUDE = ["**/*.{ts,tsx,js,jsx,mjs,cjs,py,java}"];
 const EXCLUDE = ["**/node_modules/**", "**/kb/**", "**/.kbx/**"];
+const rule = (rules, field, r) => (rules ?? []).find((x) => x.field === field && x.rule === r);
 
 async function repo(files) {
   const root = await mkdtemp(path.join(tmpdir(), "kbx-thread-"));
@@ -259,6 +260,102 @@ test("redux: this.props.x() and props.x() reach mapDispatchToProps; class compon
     assert.deepEqual(calls(login), ["POST https://api.example.com/api/users/login"]);
     assert.deepEqual(calls(act("LoginButton")), ["POST https://api.example.com/api/users/login"]);
     assert.ok(r.facts.some((f) => f.kind === "component" && f.name === "Login"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("express + angular as written in a real app: router factories, zod in handlers, injected request functions", async () => {
+  const root = await repo({
+    "api/app.ts": `import express from "express";
+import { gifts } from "./gifts.ts";
+export function createApp(env, db) {
+  const app = express();
+  app.use("/api/v1/gifts", express.json({ limit: "32kb" }), gifts(env, db));
+  return app;
+}
+`,
+    "api/gifts.ts": `import { Router } from "express";
+import { z } from "zod";
+import { registerRefunds } from "./refunds.ts";
+const Query = z.strictObject({ limit: z.int().min(1).max(100) });
+const Manual = z.strictObject({ donor_id: z.uuid(), amount_cents: z.int().nonnegative() });
+export function gifts(env, db) {
+  const router = Router();
+  router.get("/", async (req, res) => {
+    const query = Query.safeParse(req.query);
+    res.json(await db.query("SELECT id FROM gifts LIMIT $1", [query.data.limit]));
+  });
+  router.post("/", async (req, res) => {
+    const input = Manual.safeParse(req.body);
+    res.json(await db.query("INSERT INTO gifts (donor_id, amount_cents) VALUES ($1, $2)", [input.data.donor_id, input.data.amount_cents]));
+  });
+  registerRefunds(router, db);
+  return router;
+}
+`,
+    "api/refunds.ts": `export function registerRefunds(router, db) {
+  router.post("/:id/refund", async (req, res) => res.json({}));
+}
+`,
+    "web/api.ts": `export class Api {
+  private config = { apiBase: "" };
+  async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const res = await fetch(\`\${this.config.apiBase}\${path}\`, { ...init, credentials: "omit" });
+    return res.json();
+  }
+}
+`,
+    "web/gifts-live.ts": `export type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
+const post = (body?: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+const path = (gift: string) => \`/api/v1/gifts/\${encodeURIComponent(gift)}\`;
+async function all<T>(request: Request, url: string) { return request<T>(url); }
+export const loadGifts = (request: Request) => all(request, "/api/v1/gifts");
+export class LiveRefunds {
+  private readonly request: Request;
+  constructor(request: Request) { this.request = request; }
+  refund(gift: string) { return this.request(\`\${path(gift)}/refund\`, post()); }
+}
+`,
+    "web/gifts.page.ts": `import { Component, inject } from "@angular/core";
+import { Api } from "./api";
+import { LiveRefunds, loadGifts } from "./gifts-live";
+@Component({ selector: "app-gifts", template: \`<button (click)="reload()">Reload</button><button (click)="refund('g1')">Refund</button><form (submit)="add()"><button type="submit">Add</button></form>\` })
+export class GiftsPage {
+  private readonly api = inject(Api);
+  private readonly refunds = new LiveRefunds((path, init) => this.api.request(path, init));
+  async reload() { return loadGifts((p, i) => this.api.request(p, i)); }
+  async refund(id: string) { return this.refunds.refund(id); }
+  async add() { return this.write("/api/v1/gifts", "POST", { amount_cents: 1 }); }
+  private async write(path: string, method: string, body: unknown) {
+    return await this.api.request<{ id: string }>(path, { method, body: JSON.stringify(body) });
+  }
+}
+`,
+    "db/001.sql": `CREATE TABLE gifts (id uuid PRIMARY KEY, donor_id uuid NOT NULL, amount_cents int NOT NULL,
+  source_row jsonb CHECK (source_row IS NULL OR (source_row->>'batch_id') IS NOT NULL));
+`,
+  });
+  try {
+    const r = await scanRepo({ repo: root, include: INCLUDE.concat(["**/*.sql"]), exclude: EXCLUDE });
+    const d = deriveDrafts(r);
+    const ep = (id) => d.get(id);
+    // the router built by gifts(env, db) is mounted at /api/v1/gifts, and so is the one registerRefunds adds to
+    assert.ok(ep("API-get-api-v1-gifts") && ep("API-post-api-v1-gifts") && ep("API-post-api-v1-gifts-by-id-refund"));
+    const v = ep("API-post-api-v1-gifts").attrs.validation;
+    assert.equal(rule(v, "donor_id", "uuid").in, "body");
+    assert.equal(rule(v, "amount_cents", "integer").in, "body");
+    assert.equal(rule(ep("API-get-api-v1-gifts").attrs.validation, "limit", "max").in, "query");
+    // a CHECK with IS NOT NULL inside does not make the column required
+    const gift = d.get("ENT-gift");
+    assert.equal(gift.attrs.fields.find((f) => f.name === "source_row").required, undefined);
+    assert.equal(gift.attrs.fields.find((f) => f.name === "donor_id").required, true);
+    // the actions reach their APIs through helpers, injected request functions and wrapper methods
+    const act = (h) => r.facts.find((f) => f.kind === "interaction" && f.handler === h);
+    const calls = (f) => f.reach.calls.map((c) => `${c.method} ${c.path}`);
+    assert.deepEqual(calls(act("reload()")), ["GET /api/v1/gifts"]);
+    assert.deepEqual(calls(act("refund('g1')")), ["POST /api/v1/gifts/${encodeURIComponent(gift)}/refund"]);
+    assert.deepEqual(calls(act("add()")), ["POST /api/v1/gifts"]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
