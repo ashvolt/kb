@@ -29,7 +29,8 @@ D:\work\my-app-kb\
         kbx-critic.json                 kbx kiro init writes it (Step 8)
     intake\                             optional: your BRDs, notes, transcripts
     kb\                                 kbx writes it: the knowledge base
-        _docs\                          kbx writes it: BRD, specs, HLD, LLD, test strategy
+        _docs\                          kbx writes it: BRD, specs, HLD, LLD, UI spec, test strategy, openapi.json
+        _sdlc\                          kbx writes it: the 00–15 documentation tree
 ```
 
 ---
@@ -216,7 +217,37 @@ Run every command from folder C:
 cd D:\work\my-app-kb
 ```
 
-### Step 10. Check the setup
+Steps 11 to 14 use no model and send nothing off the machine. Run them first: they show whether kbx reads your code well, before any Kiro call.
+
+### Step 10. Update kbx, and start again if you ran it before
+
+Get the latest kbx (folder A):
+
+```powershell
+cd C:\tools\kb
+git pull
+pnpm install
+pnpm build
+cd D:\work\my-app-kb
+```
+
+If you described this repository before and want a clean run, delete what kbx wrote and keep your own files:
+
+```powershell
+Remove-Item -Recurse -Force kb, .kbx
+kbx kiro init
+```
+
+- **Deleted:**
+  - `kb\`: the knowledge base;
+  - `.kbx\`: the caches and the agents.
+- **Kept:**
+  - `kbx.config.json`;
+  - `.gitignore`;
+  - `intake\`.
+- `kbx kiro init` writes the agents again (Step 8). You can skip it if they are in `$HOME\.kiro\agents`.
+
+### Step 11. Check the setup
 
 ```powershell
 kbx doctor
@@ -238,9 +269,7 @@ Look for these lines:
 - **`repo` shows the wrong folder:** fix `repo` in `kbx.config.json`.
 - **A route says `unreachable`:** kiro-cli is not on your PATH, or you are not logged in. Go back to Step 2.
 
-### Step 11. Scan the code
-
-This step uses no model and sends nothing off the machine.
+### Step 12. Scan the code
 
 ```powershell
 kbx discover
@@ -251,15 +280,46 @@ Expected:
 ```
 created kb\kb.yaml (product "my-app"; rename it there)
 ✓ discovery.static brownfield files=… endpoints=… uiRoutes=… components=… apiCalls=… entities=…
-✓ documents: 8 written, 0 unchanged (kb\_docs)
+✓ documents: … written, 0 unchanged (kb\_docs)
 ```
 
-- Open `kb\index.md` to see what was found: APIs, pages, components and data.
-- The product name is taken from B's folder name. To rename it, edit the `product:` line in `kb\kb.yaml`.
+Check that the counts look like your application:
 
-### Step 12. Add requirement documents (optional)
+- **`endpoints`** should be about the number of API routes you have.
+  - If it is much lower, some routes probably ended up with the same path (`/`, `/:id`), because kbx could not see where their router is mounted. Note the pattern and report it.
+  - `kbx ls -t Endpoint` lists what was found.
+- **`entities`** counts your tables or models, from migrations (`.sql`), ORM models and schema files.
+- **Other files:**
+  - Open `kb\index.md` to see what was found: APIs, pages, components, user actions and data.
+  - The product name comes from B's folder name. To rename it, edit the `product:` line in `kb\kb.yaml`.
 
-If you have BRDs, PRDs, notes or meeting transcripts:
+### Step 13. Write the documents and the API description
+
+```powershell
+kbx docs --layout sdlc
+kbx export openapi
+```
+
+- `kb\_docs\` gets the composed documents, listed in Step 20.
+- `kb\_sdlc\` gets the documentation tree, folders `00-Home` to `15`, with the documents placed where they belong.
+- `kb\_docs\openapi.json` describes every API: parameters, request body fields, the server's checks, and responses.
+  - If the team already has an OpenAPI or Swagger file, compare it with the code: `kbx export openapi --compare path\to\openapi.json`.
+
+### Step 14. Check what was found
+
+```powershell
+kbx verify
+kbx check
+```
+
+- **`kbx verify`** checks every page against the code.
+  - It ends with a line like `checked 376 pages, 661 checks: 516 passed · 4 warnings · 0 failed`.
+  - The warnings are worth reading. For example, an insert that leaves out a required column, or a call from the UI to a path no API has.
+- **`kbx check`** validates the KB against the format specification.
+
+### Step 15. Add requirement documents
+
+Without a README or requirement documents, the BRD can only describe what the code shows. If you have BRDs, PRDs, plans, notes or meeting transcripts:
 
 1. Create the folder:
 
@@ -276,46 +336,63 @@ If you have BRDs, PRDs, notes or meeting transcripts:
 3. Run this, naming your files:
 
    ```powershell
-   kbx intake intake\brd.md intake\kickoff-meeting.vtt
+   kbx intake intake\REQUIREMENTS.md intake\implementation-plan.pdf
    ```
 
-Each item proposed from a document must quote its source. Made-up quotes are rejected.
-
-### Step 13. Propose features (the first Kiro run)
-
-```powershell
-kbx discover -p features
-```
-
-You will see a line like this, which is expected:
+This is the first Kiro run. You will see a line like this, which is expected:
 
 ```
 ☁ generate: data for this step goes to kiro (provider "kiro-writer")
 ```
 
-Check that features appear in `kb\` and that no errors are printed. This is the first real test of Kiro, so note how long it takes.
+How intake handles a document:
 
-### Step 14. Summaries, use cases and the system overview
+- Each item proposed from a document must quote it. Made-up quotes are rejected and listed on the document's Source page, with the model's open questions.
+- A long document is sent in parts.
+  - If the model loops on a part, kbx splits that part in half and asks again.
+  - If a part still fails, the step changes nothing. The answers that worked are cached, so running the same command again continues where it stopped.
+- To send smaller parts, add this to `discovery.options` in `kbx.config.json`:
+
+  ```json
+  "intake": { "chunkChars": 4000 }
+  ```
+
+### Step 16. Propose features
+
+```powershell
+kbx discover -p features
+```
+
+Check that features appear in `kb\` and that no errors are printed. Note how long it takes.
+
+### Step 17. Summaries, use cases, the system overview and screen descriptions
 
 ```powershell
 kbx discover -p features --enrich
 ```
 
-This is the long step: a medium-sized application takes a few hundred Kiro calls.
+This is the long step: a medium-sized application takes a few hundred Kiro calls. It writes:
 
-If it stops partway (a timeout, a usage limit), run the same command again. Answers already received are cached and not asked for again.
+- a plain-language summary of each page;
+- a use case per feature: actor, preconditions, main flow, alternative flows, outcome;
+- the system overview for the BRD and HLD;
+- a "How it works" description of each screen with user actions.
 
-### Step 15. Check the results with the critic
+Each answer is checked before it is written. An answer that names a screen, button, message, API path or status code the facts do not contain is refused, and the model gets one more try.
+
+If the step stops partway (a timeout, a usage limit), run the same command again. Answers already received are cached and not asked for again.
+
+### Step 18. Check the results with the critic
 
 ```powershell
 kbx verify --critique
 ```
 
-The critic compares each summary with the code it describes.
+The critic compares each summary with the code it describes, and each screen description with the actions found in that screen's code.
 
 If some checks fail, the command ends with exit code 1. That is normal: the failures go to the review queue.
 
-### Step 16. Review
+### Step 19. Review
 
 ```powershell
 kbx review                       # list what waits for you
@@ -330,13 +407,14 @@ Or review in the browser:
 kbx studio                       # then open http://localhost:4321
 ```
 
-### Step 17. Build the documents
+### Step 20. Build the documents again
 
 ```powershell
-kbx docs
+kbx docs --layout sdlc
+kbx export openapi
 ```
 
-The documents are written to `D:\work\my-app-kb\kb\_docs\`:
+The documents now include the business items, use cases and descriptions. They are written to `D:\work\my-app-kb\kb\_docs\`:
 
 | File | Document |
 |---|---|
@@ -344,11 +422,15 @@ The documents are written to `D:\work\my-app-kb\kb\_docs\`:
 | `functional-spec.md` | Functional specification: each feature with its use case |
 | `hld.md` | High-level design |
 | `lld.md` | Low-level design: each API's parameters, responses and access checks; data dictionary |
+| `ui-spec.md` | UI specification: each screen, what the user can do there, and the checks its forms make |
 | `wbs.md` | Work breakdown |
-| `traceability.md` | Traceability matrix |
+| `traceability.md`, `traceability.csv` | Traceability: requirement → feature → screen and API → data → test |
 | `test-strategy.md` | Test strategy and test scenarios |
+| `openapi.json` | OpenAPI 3.1 description of the APIs |
 
-### Step 18. Commit the KB
+The same content, arranged as the 00–15 documentation tree, is in `kb\_sdlc\`.
+
+### Step 21. Commit the KB
 
 ```powershell
 git add -A
@@ -379,7 +461,8 @@ cd D:\work\my-app-kb
 kbx discover
 kbx discover -p features --enrich
 kbx verify --critique
-kbx docs
+kbx docs --layout sdlc
+kbx export openapi
 git add -A
 git commit -m "kb: refresh"
 ```
@@ -392,8 +475,8 @@ Only what changed is sent to Kiro again. Pages someone edited by hand are not ov
 
 | Step | Leaves the machine? |
 |---|---|
-| `kbx discover` (code scan), `kbx verify`, `kbx review`, `kbx docs`, `kbx studio` | No |
-| `kbx intake`, `kbx discover -p features`, `--enrich`, `kbx verify --critique` | Yes, to Kiro: facts from the code (names, paths, routes, fields) and KB text. Each run prints a `☁` line saying so |
+| `kbx discover` (code scan), `kbx docs`, `kbx export openapi`, `kbx verify`, `kbx check`, `kbx review`, `kbx studio` | No |
+| `kbx intake`, `kbx discover -p features`, `--enrich`, `kbx verify --critique` | Yes, to Kiro: facts from the code (names, paths, routes, fields), document text for intake, and KB text. Each run prints a `☁` line saying so |
 
 kbx never sends whole source files, and Kiro's agents have no tools to read them.
 
@@ -403,8 +486,14 @@ kbx never sends whole source files, and Kiro's agents have no tools to read them
   - `kbx cr …`, `kbx work …` and `kbx agent …` create branches in the repository the KB sits in. Here that is C, not B.
   - To use them, put the KB inside B instead: run kbx from B, with `"repo": "."` in `kbx.config.json`.
 - **Code links point into B.** Keep B at the same path on every machine that reads the KB, or the links won't open.
+- **No crawl of the running app.**
+  - The steps above read the code only.
+  - To also crawl the running app, see Runtime discovery in kbx's README. It needs the app running and a login, and it changes data only in an environment you mark as a test environment.
 - **Supported stacks.**
-  - Full detail (APIs, screens, parameters, status codes, access checks): Express, Next.js, React, FastAPI, Flask and Spring, with Mongoose data.
+  - Full detail (APIs, screens, user actions, parameters, server checks, status codes, access checks, data reads and writes) for:
+    - **Front ends:** Angular, React (including Redux), Next.js.
+    - **Back ends:** Express, NestJS, FastAPI, Flask, Spring.
+    - **Data:** PostgreSQL and other SQL databases (migrations, `pg` and knex queries), TypeORM, Mongoose, Prisma, Sequelize, SQLAlchemy and JPA.
   - Other stacks get files and modules, but fewer APIs and screens.
 
 ## If something fails
@@ -419,9 +508,13 @@ kbx never sends whole source files, and Kiro's agents have no tools to read them
 | `printed no answer`, or a timeout | Run `kiro-cli login` again, then the test in Step 2. |
 | Pages contain stray text, colour codes or "Thinking…" lines | kiro-cli printed more than the answer. Keep the output of Steps 2 and 9 and report it. |
 | `discover` finds 0 endpoints | `repo` points to the wrong folder, or the stack is not one listed above. |
+| `discover` finds far fewer endpoints than you have routes | Routes ended up with the same path because kbx could not see where their router is mounted. `kbx ls -t Endpoint` shows them; report the mounting pattern. |
+| `the model started repeating itself … answer discarded`, or `… model call(s) failed, so nothing was changed` | Run the same command again: answers that worked are cached. If it keeps failing, set smaller parts (Step 15, `chunkChars`). |
+| `no readable text in the PDF` | The PDF is a scan, or its fonts have no text map. Export it from the original as `.docx` or `.txt`, or run OCR first. |
+| `the PDF is encrypted` | Export it again without a password. |
 | `kbx` is not recognized | Run Step 4 again in this window. |
 
-kbx's connection to Kiro has only been tested with a stand-in for kiro-cli, not with the real service. Steps 9 and 13 are the first real checks.
+kbx's connection to Kiro has only been tested with a stand-in for kiro-cli, not with the real service. Steps 9 and 15 are the first real checks.
 
 ---
 
