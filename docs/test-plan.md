@@ -97,6 +97,8 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | I-14 | A question about something the text never mentions is dropped (listed on the source page) | as described | intake.test | ✅ |
 | I-15 | A repeated JSON key or a broken object around a valid list does not lose the items | items kept | intake.test | ✅ |
 | I-16 | Same input, same model: identical proposals (temperature 0, fixed seed) | identical | bench (qwen2.5:7b intake twice) | 🟡 |
+| I-17 | PDF sources without dependencies: Flate, ASCII85 and hex streams; WinAnsi text; two-byte fonts through ToUnicode maps; TJ word gaps and line moves; scans, encrypted files and non-PDFs refused with a message | text as written | intake.test (generated PDFs); a ReportLab plan PDF (28 k characters) | ✅ |
+| I-18 | A part whose answer loops is split in half and asked again (down to about 1,200 characters) before the step fails | both halves answered, nothing lost | intake.test | ✅ |
 
 ### 3.4 Guided interview and Figma
 

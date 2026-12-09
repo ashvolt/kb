@@ -271,6 +271,7 @@ If you have BRDs, PRDs, notes or meeting transcripts:
    - Markdown (`.md`)
    - text (`.txt`)
    - Word (`.docx`)
+   - PDF (`.pdf`) with selectable text; a scanned PDF needs OCR first
    - meeting transcripts (`.vtt`, `.srt`)
 3. Run this, naming your files:
 

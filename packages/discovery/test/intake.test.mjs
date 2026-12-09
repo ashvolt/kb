@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { deflateRawSync } from "node:zlib";
+import { deflateRawSync, deflateSync } from "node:zlib";
 import { KbStore, getAutoBlock } from "@kbx/spec";
-import { chunkText, cleanTranscript, docxText, intakePlugin, isOpenDecision, parseExtraction, questionGrounded, cleanQuestion, quoteSupport, runDiscovery } from "../dist/index.js";
+import { chunkText, cleanTranscript, docxText, pdfText, intakePlugin, isOpenDecision, parseExtraction, questionGrounded, cleanQuestion, quoteSupport, runDiscovery } from "../dist/index.js";
 
 test("transcripts: timestamps and cue numbers go, speakers are kept and merged", () => {
   const vtt = `WEBVTT
@@ -251,6 +251,38 @@ test("intake: a failing model call fails the step and changes nothing; answers t
   }
 });
 
+test("intake: a part whose answer loops is split in half and asked again", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-intake-"));
+  try {
+    const kbRoot = path.join(root, "kb");
+    await mkdir(path.join(kbRoot, "_assets/sources"), { recursive: true });
+    const cancel = "Customers must be able to cancel an order before it ships.";
+    const refund = "Finance needs a weekly refund report for every store.";
+    const filler = (s) => `${s} ${"The team reviewed this point in the workshop and agreed on it. ".repeat(14)}`;
+    await writeFile(path.join(kbRoot, "_assets/sources/brd.md"), `${filler(cancel)}\n\n${filler(refund)}\n`);
+    const prompts = [];
+    const provider = {
+      name: "loops-on-long-parts",
+      isLocal: true,
+      ping: async () => true,
+      complete: async ({ prompt }) => {
+        prompts.push(prompt);
+        if (prompt.includes(cancel) && prompt.includes(refund)) throw new Error("the model started repeating itself after 9000 characters");
+        const items = [];
+        if (prompt.includes(cancel)) items.push({ type: "Feature", title: "Cancel an order", quote: cancel });
+        if (prompt.includes(refund)) items.push({ type: "Feature", title: "Weekly refund report", quote: refund });
+        return JSON.stringify({ items, questions: [] });
+      },
+    };
+    const store = new KbStore(kbRoot);
+    await runDiscovery({ plugins: [intakePlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), llm: { for: () => provider } });
+    const titles = (await store.loadAll()).nodes.filter((n) => n.fm.type === "Feature").map((n) => n.fm.title).sort();
+    assert.deepEqual(titles, ["Cancel an order", "Weekly refund report"], "both halves answered; nothing lost");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("an open decision is a question, never a requirement", () => {
   const req = (quote) => isOpenDecision({ type: "Requirement", quote });
   assert.equal(req("We still need to decide who approves refunds."), true);
@@ -325,4 +357,52 @@ test("a question must be about the text: invented questions are dropped", () => 
 test("transcript speaker labels are not part of a question", () => {
   assert.equal(cleanQuestion("Priya (Product): We still need to decide who approves refunds."), "We still need to decide who approves refunds.");
   assert.equal(cleanQuestion("Who approves refunds?"), "Who approves refunds?");
+});
+
+/** A one-page PDF with the given content stream, fonts and stream filter, built the way PDF writers lay it out. */
+function pdf(content, { filter = "flate", toUnicode } = {}) {
+  const objs = [];
+  const add = (s) => objs.push(s) && objs.length;
+  const stream = (data, dict = "") => {
+    let body = Buffer.from(data, "latin1");
+    let f = "";
+    if (filter === "flate") (body = deflateSync(body)), (f = "/Filter /FlateDecode");
+    if (filter === "a85+flate") (body = Buffer.from(a85(deflateSync(body)), "latin1")), (f = "/Filter [ /ASCII85Decode /FlateDecode ]");
+    return Buffer.concat([Buffer.from(`<< ${dict} ${f} /Length ${body.length} >>\nstream\n`, "latin1"), body, Buffer.from("\nendstream", "latin1")]);
+  };
+  const cmap = toUnicode ? add(stream(toUnicode)) : 0;
+  const font = add(Buffer.from(`<< /Type /Font /Subtype ${toUnicode ? "/Type0 /Encoding /Identity-H" : "/Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding"}${cmap ? ` /ToUnicode ${cmap} 0 R` : ""} >>`));
+  const contents = add(stream(content));
+  const page = add(Buffer.from(`<< /Type /Page /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${contents} 0 R >>`));
+  add(Buffer.from(`<< /Type /Catalog /Pages ${page} 0 R >>`));
+  return Buffer.concat([Buffer.from("%PDF-1.4\n"), ...objs.map((o, i) => Buffer.concat([Buffer.from(`${i + 1} 0 obj\n`), Buffer.isBuffer(o) ? o : Buffer.from(o), Buffer.from("\nendobj\n")])), Buffer.from("%%EOF\n")]);
+}
+function a85(buf) {
+  let out = "";
+  for (let i = 0; i < buf.length; i += 4) {
+    const chunk = [...buf.subarray(i, i + 4)];
+    const n = chunk.length;
+    while (chunk.length < 4) chunk.push(0);
+    let v = ((chunk[0] << 24) | (chunk[1] << 16) | (chunk[2] << 8) | chunk[3]) >>> 0;
+    const digits = [];
+    for (let k = 0; k < 5; k++) (digits.unshift(String.fromCharCode((v % 85) + 33)), (v = Math.floor(v / 85)));
+    out += digits.slice(0, n + 1).join("");
+  }
+  return out + "~>";
+}
+
+test("pdf text: WinAnsi text through Flate and ASCII85, TJ word gaps, line moves, escapes", () => {
+  const content = "BT /F1 12 Tf 72 700 Td (Donor import) Tj 0 -14 Td [(Three files merge to one donor)-250(\\(no duplicates\\))] TJ T* (Owners get a \\223follow-up\\224 queue.) Tj ET";
+  const want = "Donor import\nThree files merge to one donor (no duplicates)\nOwners get a “follow-up” queue.";
+  assert.equal(pdfText(pdf(content)), want);
+  assert.equal(pdfText(pdf(content, { filter: "a85+flate" })), want);
+});
+
+test("pdf text: two-byte codes through the font's ToUnicode map; scans and other files refused", () => {
+  const cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 2 beginbfchar <0003> <0020> <0011> <002E> endbfchar 1 beginbfrange <0024> <003D> <0041> endbfrange endcmap end end";
+  // "DONOR GIFTS RECORDED." as glyph ids 0x24.. = A..Z, 0x03 space, 0x11 period
+  const ids = (s) => [...s].map((c) => (c === " " ? "0003" : c === "." ? "0011" : (c.charCodeAt(0) - 65 + 0x24).toString(16).padStart(4, "0"))).join("");
+  assert.equal(pdfText(pdf(`BT /F1 11 Tf <${ids("DONOR GIFTS RECORDED.")}> Tj ET`, { toUnicode: cmap })), "DONOR GIFTS RECORDED.");
+  assert.throws(() => pdfText(pdf("q 100 0 0 100 0 0 cm /Im1 Do Q")), /no readable text/);
+  assert.throws(() => pdfText(Buffer.from("PK\u0003\u0004 not a pdf")), /not a PDF/);
 });

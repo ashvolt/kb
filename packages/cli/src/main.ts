@@ -184,7 +184,7 @@ program
       const abs = path.resolve(f);
       const kind = kindOf(abs);
       if (!existsSync(abs)) fail(`no such file: ${f}`);
-      if (!kind) fail(`${f}: unsupported type (md, txt, docx, vtt, srt, or audio with a transcribe command)`);
+      if (!kind) fail(`${f}: unsupported type (md, txt, docx, pdf, vtt, srt, or audio with a transcribe command)`);
       if (kind === "recording") {
         // keep the transcript, not the audio: recordings are large and may hold more than the meeting's content
         const text = await extractText(abs, { transcribe: intakeOpts.transcribe, cacheDir: path.join(cfg.workAbs, "transcripts") });

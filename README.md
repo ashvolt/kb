@@ -162,7 +162,7 @@ Each step links to what the KB already knows: the page (by route), the action on
 
 ## Greenfield intake
 
-`kbx intake <files…>` copies BRDs, PRDs, notes (`.md`, `.txt`, `.docx`) and meeting transcripts (`.vtt`, `.srt`) into `kb/_assets/sources/`, then the `generate` model proposes capabilities, features, user flows, requirements, business rules, acceptance criteria, NFRs, people, terms and integrations. Every item must quote its source: quotes that are not in the text are **rejected** and listed on the Source page with the model's open questions. Accepted items are `proposed` and link to their sources. Recordings are transcribed by a local command (`discovery.options.intake.transcribe`, e.g. whisper.cpp); only the transcript is kept.
+`kbx intake <files…>` copies BRDs, PRDs, notes (`.md`, `.txt`, `.docx`, `.pdf` with a text layer) and meeting transcripts (`.vtt`, `.srt`) into `kb/_assets/sources/`, then the `generate` model proposes capabilities, features, user flows, requirements, business rules, acceptance criteria, NFRs, people, terms and integrations. Every item must quote its source: quotes that are not in the text are **rejected** and listed on the Source page with the model's open questions. Accepted items are `proposed` and link to their sources. Recordings are transcribed by a local command (`discovery.options.intake.transcribe`, e.g. whisper.cpp); only the transcript is kept.
 
 ## Guided interview
 

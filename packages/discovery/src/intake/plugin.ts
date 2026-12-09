@@ -82,16 +82,25 @@ export const intakePlugin = definePlugin({
       const rec = { accepted: [] as string[], rejected: [] as { item: ExtractedItem; support: number }[], questions: [] as string[], droppedQuestions: [] as string[] };
       perSource.set(srcId, rec);
       const chunks = chunkText(text, o.chunkChars ?? 8000);
-      for (const [i, chunk] of chunks.entries()) {
+      // a part whose answer loops is split in half and asked again: a shorter text gives a shorter answer
+      const queue = chunks.map((chunk, i) => ({ chunk, label: `${i + 1}/${chunks.length}` }));
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const { chunk, label } = next;
         chunksTotal++;
-        ctx.progress?.(`intake ${f.shown} ${i + 1}/${chunks.length}`);
+        ctx.progress?.(`intake ${f.shown} ${label}`);
         const cacheDir = path.join(ctx.workDir, "extractions");
         let ex: Awaited<ReturnType<typeof extractChunk>>;
         try {
           ex = await extractChunk(llm, chunk, { source: f.shown, cacheDir });
         } catch (e) {
+          const why = (e as Error).message;
+          const halves = /repeating itself/.test(why) && chunk.length >= 1200 ? chunkText(chunk, Math.ceil(chunk.length / 2) + 200) : [];
+          if (halves.length > 1) {
+            queue.unshift(...halves.map((h, k) => ({ chunk: h, label: `${label}.${k + 1}` })));
+            continue;
+          }
           // keep going so the other answers are cached; the step fails at the end and changes nothing
-          failures.push(`${f.shown} part ${i + 1}/${chunks.length}: ${(e as Error).message}`);
+          failures.push(`${f.shown} part ${label}: ${why}`);
           continue;
         }
         // a question must be about this text; models also ask about things it never mentions

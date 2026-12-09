@@ -3,17 +3,19 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
+import { pdfText } from "./pdf.js";
 
 export type SourceKind = "document" | "transcript" | "recording";
 
 export const TEXT_EXT = new Set([".md", ".markdown", ".txt", ".text"]);
 export const TRANSCRIPT_EXT = new Set([".vtt", ".srt"]);
 export const DOCX_EXT = new Set([".docx"]);
+export const PDF_EXT = new Set([".pdf"]);
 export const AUDIO_EXT = new Set([".mp3", ".wav", ".m4a", ".ogg", ".webm", ".mp4", ".flac"]);
 
 export function kindOf(file: string): SourceKind | undefined {
   const ext = path.extname(file).toLowerCase();
-  if (TEXT_EXT.has(ext) || DOCX_EXT.has(ext)) return "document";
+  if (TEXT_EXT.has(ext) || DOCX_EXT.has(ext) || PDF_EXT.has(ext)) return "document";
   if (TRANSCRIPT_EXT.has(ext)) return "transcript";
   if (AUDIO_EXT.has(ext)) return "recording";
   return undefined;
@@ -28,8 +30,9 @@ export async function extractText(abs: string, opts: { transcribe?: string; cach
   if (TEXT_EXT.has(ext)) return normalizeNewlines(await readFile(abs, "utf8"));
   if (TRANSCRIPT_EXT.has(ext)) return cleanTranscript(await readFile(abs, "utf8"));
   if (DOCX_EXT.has(ext)) return docxText(await readFile(abs));
+  if (PDF_EXT.has(ext)) return pdfText(await readFile(abs));
   if (AUDIO_EXT.has(ext)) return transcribe(abs, opts);
-  throw new Error(`unsupported source type ${ext} (supported: md, txt, vtt, srt, docx, audio with a transcribe command)`);
+  throw new Error(`unsupported source type ${ext} (supported: md, txt, vtt, srt, docx, pdf, audio with a transcribe command)`);
 }
 
 const normalizeNewlines = (s: string) => s.replace(/\r\n?/g, "\n");
