@@ -44,8 +44,10 @@ export function renderDetails(d: Draft, all: Map<string, Draft>): string {
       if (Array.isArray(a.inputs) && a.inputs.length) lines.push(`- **Inputs (from the parent):** ${code(a.inputs)}`);
       if (Array.isArray(a.outputs) && a.outputs.length) lines.push(`- **Outputs (events to the parent):** ${code(a.outputs)}`);
       if (a.template) lines.push(`- **Template:** \`${a.template}\``);
+      if (Array.isArray(a.styles) && a.styles.length) lines.push(`- **Styles:** ${(a.styles as string[]).map((s) => (s === "inline" ? "written in the component" : `\`${s}\``)).join(", ")}`);
       if (Array.isArray(a.unresolvedCalls) && a.unresolvedCalls.length)
         lines.push(`- ⚠️ **API calls with no matching endpoint:** ${a.unresolvedCalls.map((c) => `\`${c}\``).join(", ")}`);
+      lines.push(...componentSpecLines(d, all, (id) => link(id, all)));
       break;
   }
 
@@ -134,6 +136,109 @@ interface Rule {
   rule: string;
   value?: string;
   message?: string;
+}
+
+/** customerEmail / customer_email → "customer email" */
+const words = (s: string) =>
+  s
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_.-]+/g, " ")
+    .toLowerCase()
+    .trim();
+
+/** A validation rule in plain words: "at least 1", "a valid email". */
+export function ruleWords(r: Pick<Rule, "rule" | "value">): string {
+  const v = r.value;
+  switch (r.rule) {
+    case "required":
+      return "required";
+    case "email":
+      return "a valid email";
+    case "min":
+      return `at least ${v}`;
+    case "max":
+      return `at most ${v}`;
+    case "minLength":
+      return `at least ${v} characters`;
+    case "maxLength":
+      return `at most ${v} characters`;
+    case "length":
+      return `${v} characters`;
+    case "integer":
+    case "int":
+      return "a whole number";
+    case "number":
+    case "numeric":
+      return "a number";
+    case "pattern":
+    case "matches":
+      return v ? `matching \`${v}\`` : "in the expected format";
+    case "url":
+      return "a web address";
+    case "uuid":
+      return "an id";
+    case "date":
+    case "isoDate":
+      return "a date";
+    case "boolean":
+      return "yes or no";
+    case "in":
+    case "enum":
+    case "oneOf":
+      return v ? `one of ${v}` : "one of the allowed values";
+    default:
+      return `${words(r.rule)}${v ? ` ${v}` : ""}`;
+  }
+}
+
+type Reaction = { kind: string; text: string; branch: string };
+const reactionWords = (r: Reaction) => (r.kind === "navigate" ? `goes to \`${r.text}\`` : r.kind === "emit" ? `tells the parent (\`${r.text}\`)` : `shows “${r.text}”`);
+
+/**
+ * Component spec, one view per reader: what the user can do (plain words, for business and BA),
+ * the events with handler, call chain and API (for developers), and the form checks with their
+ * messages (for developers and testers). Built only from the component's Interactions.
+ */
+export function componentSpecLines(d: Draft, all: Map<string, Draft>, link: (id: string) => string): string[] {
+  const acts = [...all.values()].filter((x) => x.type === "Interaction" && x.edges.part_of?.includes(d.id)).sort((x, y) => x.id.localeCompare(y.id));
+  if (!acts.length) return [];
+  const out: string[] = ["", "**What the user can do**", ""];
+  for (const x of acts) {
+    const a = x.attrs;
+    const el = (a.element ?? {}) as { tag?: string; label?: string; control?: string };
+    const what = el.label ? `“${el.label}”` : el.control ? `the ${words(el.control)} field` : `\`<${el.tag}>\``;
+    const rules = (Array.isArray(a.validations) ? a.validations : []) as Rule[];
+    const byField = new Map<string, string[]>();
+    for (const r of rules) byField.set(r.field, [...(byField.get(r.field) ?? []), ruleWords(r)]);
+    const parts: string[] = [];
+    if (byField.size) parts.push(`checks ${[...byField].map(([f, w]) => `${words(f)} (${[...new Set(w)].join(", ")})`).join("; ")}`);
+    const calls = x.edges.calls ?? [];
+    if (calls.length) parts.push(`sends ${calls.map(link).join(", ")}`);
+    const reactions = (Array.isArray(a.reactions) ? a.reactions : []) as Reaction[];
+    const ok = reactions.filter((r) => r.branch !== "error").map(reactionWords);
+    const bad = reactions.filter((r) => r.branch === "error").map(reactionWords);
+    if (ok.length) parts.push(`${calls.length ? "on success " : ""}${ok.join(", ")}`);
+    if (bad.length) parts.push(`on error ${bad.join(", ")}`);
+    else if (calls.length) parts.push("_no message when it fails_");
+    out.push(`- ${what} (${a.event}): ${parts.length ? parts.join("; ") : "_no visible effect found_"}.`);
+  }
+  out.push("", "**Events**", "", "| Element | Event | Handler | Runs | API | After |", "|---|---|---|---|---|---|");
+  for (const x of acts) {
+    const a = x.attrs;
+    const el = (a.element ?? {}) as { tag?: string; label?: string; control?: string };
+    const chain = Array.isArray(a.chain) ? (a.chain as string[]) : [];
+    const reactions = (Array.isArray(a.reactions) ? a.reactions : []) as Reaction[];
+    out.push(
+      `| \`<${el.tag}>\`${el.label ? ` “${el.label.replace(/\|/g, "\\|")}”` : ""} | \`${a.event}\` | ${a.handler ? `\`${String(a.handler).replace(/\|/g, "\\|")}\`` : ""} | ${chain.map((c) => `\`${c}\``).join(" → ")} | ${(x.edges.calls ?? []).map(link).join(", ")} | ${reactions.map((r) => `${r.branch === "error" ? "error: " : ""}${reactionWords(r)}`).join("; ").replace(/\|/g, "\\|")} |`,
+    );
+  }
+  const rules = new Map<string, Rule>();
+  for (const x of acts) for (const r of (Array.isArray(x.attrs.validations) ? x.attrs.validations : []) as Rule[]) rules.set(`${r.field}|${r.rule}|${r.value ?? ""}`, r);
+  if (rules.size) {
+    out.push("", "**Checked in the form**", "", "| Field | Rule | Message shown |", "|---|---|---|");
+    for (const r of rules.values()) out.push(`| ${r.field} | ${ruleWords(r)} | ${(r.message ?? "").replace(/\|/g, "\\|")} |`);
+  }
+  return out;
 }
 
 /** The action as a reader needs it: where, what it runs, what is checked first, what the user sees after. */

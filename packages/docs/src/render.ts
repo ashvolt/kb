@@ -8,6 +8,7 @@ import { renderDirective, STATUS_LEGEND } from "./directives.js";
 import { Graph, linker } from "./query.js";
 import { threadCsv, threadRows } from "./rtm.js";
 import { generateLayout } from "./layout.js";
+import { buildOpenApi } from "./openapi.js";
 
 export const DOCS_DIR = "_docs";
 export const TEMPLATES_DIR = "_templates";
@@ -121,6 +122,18 @@ export async function generateDocs(opts: { store: KbStore; manifest: Manifest; o
     else {
       await mkdir(path.dirname(abs), { recursive: true });
       await writeFile(abs, csv, "utf8");
+      report.written.push(rel);
+    }
+  }
+  // the API as OpenAPI 3.1, next to the LLD that describes it
+  if (wanted.includes("lld") && nodes.some((n) => n.fm.type === "Endpoint")) {
+    const rel = `${DOCS_DIR}/openapi.json`;
+    const json = JSON.stringify(buildOpenApi(nodes, opts.manifest).doc, null, 2) + "\n";
+    const abs = opts.store.abs(rel);
+    if (existsSync(abs) && (await readFile(abs, "utf8")) === json) report.unchanged.push(rel);
+    else {
+      await mkdir(path.dirname(abs), { recursive: true });
+      await writeFile(abs, json, "utf8");
       report.written.push(rel);
     }
   }

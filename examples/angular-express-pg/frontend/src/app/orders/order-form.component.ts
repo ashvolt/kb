@@ -9,6 +9,7 @@ import { OrderService } from "./order.service";
   standalone: true,
   imports: [ReactiveFormsModule],
   templateUrl: "./order-form.component.html",
+  styleUrl: "./order-form.component.css",
 })
 export class OrderFormComponent {
   private fb = inject(FormBuilder);

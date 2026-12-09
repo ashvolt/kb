@@ -69,6 +69,8 @@ export interface NgComponent {
   templateLine?: number;
   inputs: string[];
   outputs: string[];
+  /** Stylesheets (styleUrl / styleUrls, relative to the file); "inline" for a `styles` property. */
+  styles: string[];
   /** Form group field -> rules declared with Validators in the class. */
   forms: Record<string, FieldRule[]>;
   loc: Loc;

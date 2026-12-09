@@ -1,7 +1,10 @@
 import type { Command } from "commander";
 import pc from "picocolors";
 import path from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import YAML from "yaml";
 import { KbStore, readManifest } from "@kbx/spec";
+import { buildOpenApi, compareOpenApi, parseOpenApi } from "@kbx/docs";
 import { createConfluence, createTracker, publishConfluence, readPublishFile, readSyncFile, syncTracker, type BodyMode, type ExportChange, type TrackerConfig } from "@kbx/export";
 import { parseRemote } from "@kbx/flow";
 import { context } from "./flow-cmds.js";
@@ -109,6 +112,35 @@ export function registerExportCommands(program: Command) {
         process.exitCode = 1;
       }
       if (!o.dryRun && r.changes.length) note(`commit ${f.kbRel ? `${f.kbRel}/` : ""}_meta/export/${name}.json and the updated pages so the team shares the mapping`);
+    });
+
+  exp
+    .command("openapi")
+    .description("write the API as OpenAPI 3.1 from the KB (local file; nothing is sent anywhere)")
+    .option("-o, --out <file>", "output file (.json or .yaml)", "")
+    .option("--compare <file>", "compare with an existing OpenAPI / Swagger file (JSON or YAML) and list the differences")
+    .action(async (o: { out: string; compare?: string }) => {
+      const cfg = await loadConfig();
+      const store = new KbStore(cfg.kbAbs);
+      const manifest = (await readManifest(store.root)) ?? { product: path.basename(cfg.root), view: "as-is" as const };
+      const { nodes } = await store.loadAll();
+      const { doc, skipped } = buildOpenApi(nodes, manifest);
+      const out = o.out ? path.resolve(o.out) : store.abs("_docs/openapi.json");
+      const text = /\.ya?ml$/i.test(out) ? YAML.stringify(doc) : JSON.stringify(doc, null, 2) + "\n";
+      await mkdir(path.dirname(out), { recursive: true });
+      await writeFile(out, text, "utf8");
+      const ops = Object.values(doc.paths as Record<string, object>).reduce((n, item) => n + Object.keys(item).length, 0);
+      ok(`OpenAPI 3.1: ${ops} operations → ${path.relative(process.cwd(), out) || out}`);
+      for (const s of skipped) note(`left out ${s}`);
+      if (o.compare) {
+        const c = compareOpenApi(doc, parseOpenApi(await readFile(path.resolve(o.compare), "utf8")));
+        const name = path.basename(o.compare);
+        if (!c.onlyKb.length && !c.onlyFile.length && !c.differences.length) ok(`matches ${name}`);
+        for (const k of c.onlyFile) warn(`in ${name}, not found in the code: ${k}`);
+        for (const k of c.onlyKb) warn(`in the code, not in ${name}: ${k}`);
+        for (const d of c.differences) warn(d);
+        if (c.onlyKb.length || c.onlyFile.length || c.differences.length) process.exitCode = 1;
+      }
     });
 
   exp

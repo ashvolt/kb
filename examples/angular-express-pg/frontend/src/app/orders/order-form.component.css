@@ -1,0 +1,8 @@
+.error {
+  color: #b00020;
+  font-size: 0.875rem;
+}
+
+button[type="submit"]:disabled {
+  opacity: 0.6;
+}

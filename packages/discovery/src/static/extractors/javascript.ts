@@ -63,6 +63,8 @@ export function extractJs(ctx: FileCtx): FileExtract {
   const mongooseSchemas = new Map<string, Node>(); // var name -> object node
   let firstSchema: Node | undefined;
   const fileConsts = topLevelConsts(ctx.root);
+  // stylesheets imported by the file (React: import "./x.css", import s from "./x.module.scss")
+  const styleImports = [...ctx.source.matchAll(/^\s*import\s+(?:[\w${},\s*]+\s+from\s+)?['"](\.{1,2}\/[^'"]+\.(?:css|scss|sass|less|styl))['"]/gm)].map((m) => path.posix.normalize(path.posix.join(path.posix.dirname(file), m[1]!)));
 
   nextjsFileRoutes(ctx, out);
 
@@ -136,6 +138,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
           isPage: !FRAMEWORK_SHELL.test(file) && (PAGE_FILE.test(file) || /(Page|Screen|View)$/.test(top.name)),
           loc: loc(file, n),
           framework: "react",
+          ...(styleImports.length ? { styles: styleImports } : {}),
         });
       }
       if (fnStack.length && sameNode(fnStack[fnStack.length - 1]!.node, n)) fnStack.pop();
@@ -245,6 +248,10 @@ export function extractJs(ctx: FileCtx): FileExtract {
         templateLine: tpl ? tpl.startPosition.row + 1 : undefined,
         inputs,
         outputs,
+        styles: [
+          ...[objectPropNode(comp.obj, "styleUrl"), ...(objectPropNode(comp.obj, "styleUrls")?.namedChildren ?? [])].map((x) => strLit(x)).filter((x): x is string => !!x),
+          ...(objectPropNode(comp.obj, "styles") ? ["inline"] : []),
+        ],
         forms: {},
         loc: loc(file, n),
       };

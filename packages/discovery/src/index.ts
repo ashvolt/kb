@@ -9,6 +9,7 @@ export { parseHar, parseTrace, unzip } from "./journeys/recordings.js";
 export { scrubPath, parseSelector, type RawJourney, type RawStep } from "./journeys/steps.js";
 export { scanRepo, type ScanOptions } from "./static/scan.js";
 export { deriveDrafts } from "./static/derive.js";
+export { renderDetails, componentSpecLines, ruleWords } from "./static/render.js";
 export type { Fact, ScanResult, Loc } from "./static/facts.js";
 export * from "./enrich.js";
 export * from "./usecases.js";

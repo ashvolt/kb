@@ -119,6 +119,8 @@ export type Fact =
       outputs?: string[];
       /** Template file (Angular templateUrl), repo-relative. */
       template?: string;
+      /** Stylesheets, repo-relative ("inline" for styles written in the component). */
+      styles?: string[];
       reach?: Reach;
     }
   | { kind: "api-call"; method: string; path: string; inComponent?: string; inFunctions?: string[]; loc: Loc }

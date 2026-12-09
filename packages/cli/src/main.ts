@@ -297,7 +297,7 @@ async function readStdin(): Promise<string> {
 // ---------------------------------------------------------------- docs
 program
   .command("docs")
-  .description("render composed documents (BRD, functional spec, HLD, LLD, WBS, traceability, test strategy) into kb/_docs, and the documentation trees (layouts) in kb.yaml")
+  .description("render composed documents (BRD, functional spec, HLD, LLD, WBS, traceability, test strategy, UI spec) and openapi.json into kb/_docs, and the documentation trees (layouts) in kb.yaml")
   .option("--only <name...>", "render only these templates")
   .option("--layout <name...>", "render these documentation trees (e.g. sdlc → kb/_sdlc), besides kb.yaml layouts")
   .option("--list", "list available templates and layouts")

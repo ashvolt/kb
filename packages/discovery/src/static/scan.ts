@@ -208,6 +208,7 @@ async function angularFacts(repo: string, perFile: Map<string, FileExtract>, war
       ...(c.inputs.length ? { inputs: c.inputs } : {}),
       ...(c.outputs.length ? { outputs: c.outputs } : {}),
       ...(c.templateUrl ? { template: tplFile } : {}),
+      ...(c.styles.length ? { styles: c.styles.map((s) => (s === "inline" ? s : path.posix.normalize(path.posix.join(path.posix.dirname(file), s)))) } : {}),
     });
     for (const a of scan.actions) {
       const classRules = a.form ? (c.forms[a.form] ?? []) : [];

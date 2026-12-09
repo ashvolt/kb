@@ -153,6 +153,7 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
     if (c.inputs?.length) attrs.inputs = c.inputs;
     if (c.outputs?.length) attrs.outputs = c.outputs;
     if (c.template) attrs.template = c.template;
+    if (c.styles?.length) attrs.styles = c.styles;
     const d = put({ id: compId(c.name), type: "Component", title: c.name, attrs }, locRef(c.loc));
     d.tags = uniq([...d.tags, "ui", ...(c.framework ? [c.framework] : [])]);
     if (c.template && !d.code.includes(c.template)) d.code.push(c.template);

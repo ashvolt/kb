@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { deriveDrafts, scanRepo } from "../dist/index.js";
+import { deriveDrafts, renderDetails, scanRepo } from "../dist/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const examples = path.resolve(here, "../../../examples");
@@ -86,6 +86,32 @@ test("angular + express: routes, components, actions and their full threads", as
   // the API side: route -> controller -> service
   assert.deepEqual(drafts.get("API-post-api-orders").attrs.handlerChain, ["orders.controller.create", "order.service.create"]);
   assert.match(drafts.get("API-post-api-orders").code.join(" "), /routes\/orders\.js/);
+
+  // component spec: plain words for the business, events for developers, form checks with messages
+  const form = drafts.get("CMP-order-form-component");
+  assert.deepEqual(form.attrs.styles, ["frontend/src/app/orders/order-form.component.css"]);
+  const spec = renderDetails(form, drafts);
+  assert.match(spec, /- \*\*Styles:\*\* `frontend\/src\/app\/orders\/order-form\.component\.css`/);
+  assert.match(
+    spec,
+    /- “Create order” \(ngSubmit\): checks customer email \(required, a valid email\); quantity \(required, at least 1, at most 100\); note \(at most 200 characters\); sends \[POST \/api\/orders\]\([^)]+\); on success shows “Order created”, goes to `\/orders\/:param`; on error shows “Could not create the order\. Try again\.”\./,
+  );
+  assert.match(spec, /\| `<form>` “Create order” \| `ngSubmit` \| `submit\(\)` \| `OrderFormComponent\.submit` → `OrderService\.create` \|/);
+  assert.match(spec, /\| quantity \| at most 100 \| At most 100 per order \|/);
+  // an action that calls an API but shows nothing when it fails is called out
+  assert.match(renderDetails(drafts.get("CMP-order-list-component"), drafts), /“Cancel” \(click\): sends .*_no message when it fails_/);
+});
+
+test("react: stylesheets imported by a component file", async () => {
+  const root = await repo({
+    "src/components/Button.jsx": `import "./Button.css";\nimport styles from "../theme/buttons.module.scss";\nimport React from "react";\nexport function Button() { return <button className={styles.primary}>Go</button>; }\n`,
+  });
+  try {
+    const drafts = deriveDrafts(await scanRepo({ repo: root, include: INCLUDE, exclude: EXCLUDE }));
+    assert.deepEqual(drafts.get("CMP-button").attrs.styles, ["src/components/Button.css", "src/theme/buttons.module.scss"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("react + express/mongoose: actions through handlers and wrappers; data access from the handler's code", async () => {

@@ -17,6 +17,7 @@ import type { KbNode, KbStore, Manifest } from "@kbx/spec";
 import { Graph } from "./query.js";
 import { listTemplates, renderTemplate, TEMPLATES_DIR, type GenerateReport } from "./render.js";
 import { threadCsv, threadRows } from "./rtm.js";
+import { buildOpenApi } from "./openapi.js";
 
 const BUILTIN_LAYOUTS = fileURLToPath(new URL("../layouts/", import.meta.url));
 
@@ -103,6 +104,12 @@ export async function generateLayout(opts: { store: KbStore; manifest: Manifest;
       text = await readFile(t.file, "utf8");
       templateName = doc;
       if (doc === "traceability") await write(`${path.posix.dirname(out)}/traceability.csv`, threadCsv(threadRows(graph)));
+    }
+    // data files a page asks for: <!-- kbx:write openapi.json --> / <!-- kbx:write traceability.csv -->
+    for (const m of text.matchAll(/<!--\s*kbx:write\s+(openapi\.json|traceability\.csv)\s*-->/g)) {
+      const dir = path.posix.dirname(out);
+      if (m[1] === "openapi.json") await write(`${dir}/openapi.json`, JSON.stringify(buildOpenApi(nodes, opts.manifest).doc, null, 2) + "\n");
+      else await write(`${dir}/traceability.csv`, threadCsv(threadRows(graph)));
     }
     const r = renderTemplate(text, { nodes, graph, manifest: opts.manifest, outPath: out, templateName });
     report.warnings.push(...r.warnings);

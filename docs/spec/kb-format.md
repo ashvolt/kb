@@ -76,6 +76,7 @@ docs:                     # composed documents to generate (default: all built-i
   - wbs
   - traceability
   - test-strategy
+  - ui-spec
 layouts:                  # documentation trees generated as views over the KB (default: none)
   - sdlc                  # → _sdlc/00-Home … 15-Sample-Project (see §6.2)
 ```
@@ -197,7 +198,7 @@ Grouped by the documentation set that uses them. "Granularity" says what one nod
 | Type | Prefix | Folder | One node is… | Key attrs |
 |---|---|---|---|---|
 | Page | PAGE | ux/pages | one route / screen | `route`, `component` |
-| Component | CMP | ux/components | one UI component definition | `isPage`, `framework`, `selector`, `inputs`, `outputs`, `template` |
+| Component | CMP | ux/components | one UI component definition | `isPage`, `framework`, `selector`, `inputs`, `outputs`, `template`, `styles` (stylesheet paths; `inline` for styles written in the component) |
 | Form | FORM | ux/forms | one form with its fields and validation | `fields` |
 | Interaction | ACT | ux/interactions | one user action on one element of a component: a click, a submit, a child component's output event | `component`, `element`, `event`, `handler`, `chain`, `validations`, `reactions` |
 | Endpoint | API | api | one method + path | `method`, `path`, `framework`, `handler`, `validation`, `handlerChain`, `dataAccess` |
@@ -511,6 +512,6 @@ A **conforming writer**:
 
 ## Changelog
 
-- **0.1.2**: manifest `layouts` and layouts (§6.2); `performs` edge (UserFlow → Interaction, Role/Persona → UserFlow); UserFlow `steps` detail, `source`, `file`, `role`; `verifies` may target UserFlow and Interaction. Additive: 0.1.1 KBs stay valid.
+- **0.1.2**: manifest `layouts` and layouts (§6.2); built-in `ui-spec` document and `_docs/openapi.json` with the LLD; Component `styles`; `performs` edge (UserFlow → Interaction, Role/Persona → UserFlow); UserFlow `steps` detail, `source`, `file`, `role`; `verifies` may target UserFlow and Interaction. Additive: 0.1.1 KBs stay valid.
 - **0.1.1**: Interaction type (user actions and their threads); Endpoint `handlerChain`, `dataAccess` (with `columns`) and `validation`; Entity `table`, `store`, column details; database Integrations (`kind: database`); Component `framework`, `selector`, `inputs`, `outputs`, `template`. Additive: 0.1.0 KBs stay valid.
 - **0.1.0**: initial draft: layout, manifest and views, ontology (37 types, 23 edges), two-dimensional lifecycle, ownership and reconciliation with a committed ledger, composed-document directives.
