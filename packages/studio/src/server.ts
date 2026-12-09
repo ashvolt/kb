@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, watch, type FSWatcher } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,6 +46,8 @@ export interface StudioOptions {
 
 export interface StudioHandle {
   url: string;
+  /** With a wildcard host (0.0.0.0, ::): a link per network address of this machine, for sharing. */
+  shareUrls: string[];
   token?: string;
   close(): Promise<void>;
 }
@@ -448,8 +451,12 @@ export async function startStudio(opts: StudioOptions): Promise<StudioHandle> {
   const addr = server.address();
   const port = typeof addr === "object" && addr ? addr.port : opts.port;
   const shown = remote ? host : "localhost";
+  const link = (h: string) => `http://${h.includes(":") ? `[${h}]` : h}:${port}/${token ? `?token=${token}` : ""}`;
+  const wildcard = host === "0.0.0.0" || host === "::";
+  const shareUrls = wildcard ? lanAddresses().map(link) : [];
   return {
-    url: `http://${shown}:${port}/${token ? `?token=${token}` : ""}`,
+    url: wildcard ? (shareUrls[0] ?? link("localhost")) : link(shown),
+    shareUrls,
     token,
     close: () =>
       new Promise<void>((resolve) => {
@@ -457,6 +464,14 @@ export async function startStudio(opts: StudioOptions): Promise<StudioHandle> {
         server.close(() => resolve());
       }),
   };
+}
+
+/** This machine's IPv4 addresses on its networks (not loopback), for links others can open. */
+function lanAddresses(): string[] {
+  return Object.values(networkInterfaces())
+    .flat()
+    .filter((a) => a && a.family === "IPv4" && !a.internal)
+    .map((a) => a!.address);
 }
 
 function isLoopback(host: string) {

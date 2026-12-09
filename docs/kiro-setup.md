@@ -407,6 +407,14 @@ Or review in the browser:
 kbx studio                       # then open http://localhost:4321
 ```
 
+To let other people on your network open the studio from your machine:
+
+```powershell
+kbx studio --host 0.0.0.0 --token pick-a-long-secret
+```
+
+It prints a link with your IP and the token, for example `http://192.168.1.20:4321/?token=pick-a-long-secret`. Send that link to the people you want. Anyone who has the link can edit the KB, so share it only with them. Without `--token`, a new token is made at each start and old links stop working. The first time, Windows asks whether to allow Node.js through the firewall. Allow it for **Private** networks only. If others still cannot connect, open the port: `New-NetFirewallRule -DisplayName "kbx studio" -Direction Inbound -Protocol TCP -LocalPort 4321 -Action Allow -Profile Private` (in an administrator PowerShell).
+
 ### Step 20. Build the documents again
 
 ```powershell

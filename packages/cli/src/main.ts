@@ -348,6 +348,8 @@ program
     }
     const s = await startStudio({ kbRoot: cfg.kbAbs, port: Number(o.port), host: o.host, token: o.token, user, flow, interview });
     ok(`studio running at ${pc.cyan(s.url)}`);
+    if (s.shareUrls.length > 1) for (const u of s.shareUrls.slice(1)) console.log(`  also at ${pc.cyan(u)}`);
+    if (s.shareUrls.length) console.log(pc.dim(`  share a link above with people on your network; on this machine use http://localhost:${o.port}/?token=${s.token}`));
     if (s.token) warn(`team-server mode: anyone on the network with the link (token) can edit this KB. Prefer HTTPS via a reverse proxy.`);
     console.log(pc.dim("Ctrl+C to stop"));
     const stop = () => void s.close().then(() => process.exit(0));
