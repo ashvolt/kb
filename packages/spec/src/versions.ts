@@ -31,9 +31,9 @@ export const STEP_VERSIONS = {
   /** verify --critique: second model checking machine-written text */
   critique: "1.1.0",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "1.1.0",
+  docs: "1.2.0",
   /** studio: the browser editor */
-  studio: "1.1.0",
+  studio: "1.2.0",
   /** llm: providers, routing, concurrency, retries */
   llm: "1.1.0",
 } as const;

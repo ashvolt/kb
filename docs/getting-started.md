@@ -151,7 +151,7 @@ git add kb && git commit -m "kb: discovered"
 kbx studio            # http://localhost:4321
 ```
 
-The studio is a local web app on the same files: pages you can edit (WYSIWYG), the composed documents with diagrams, the graph of how things connect, the board, the review queue, change requests and the interview. Edits in the studio and edits in a text editor are the same thing: Markdown files in `kb/`.
+The studio is a local web app on the same files: pages you can edit (WYSIWYG), the composed documents with diagrams, the graph of how things connect, the board, the review queue, change requests, the interview, and the SDLC documentation tree (under **Documentation trees**). Edits in the studio and edits in a text editor are the same thing: Markdown files in `kb/`.
 
 ## 7. Fill the gaps with the interview
 

@@ -84,6 +84,9 @@ export function Markdown({ md, basePath }: { md: string; basePath: string }) {
     const doc = target.match(/^_docs\/(.+)\.md$/);
     if (doc) return go("doc", doc[1]!);
     if (target === "index.md") return go();
+    // a page of a documentation tree (kb/_sdlc/…): open it in the tree view
+    const tree = target.match(/^_(?!docs\/|assets\/)([a-z0-9][a-z0-9-]*)\/(.+\.md)$/i);
+    if (tree) return go("tree", tree[1]!, tree[2]!);
   };
 
   return <div ref={ref} className="md" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />;

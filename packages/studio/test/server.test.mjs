@@ -194,3 +194,53 @@ test("interview: hidden without one, validated keys, answers serialized, errors 
   const gone = await req("/api/interview", { method: "POST", headers: W, body: JSON.stringify({ key: "ac:FEAT-gone", text: "x" }) });
   assert.equal(gone.status, 409);
 });
+
+test("documentation trees: live READMEs, why a page is empty, editable templates and new pages", async () => {
+  const { kb, req, W } = await setup();
+  const { layouts } = await (await req("/api/layouts")).json();
+  assert.ok(layouts.some((l) => l.name === "sdlc" && l.dir === "_sdlc"));
+
+  const { files } = await (await req("/api/layouts/sdlc/files")).json();
+  const kind = (p) => files.find((f) => f.path === p)?.kind;
+  assert.equal(kind("03-Discovery/Personas/README.md"), "generated");
+  assert.equal(kind("01-Business/Business-Case/README.md"), "people");
+  assert.equal(kind("01-Business/Business-Case/Templates/template.md"), "template");
+  assert.equal(kind("01-Business/Business-Case/Samples/sample.md"), "sample");
+
+  // rendered live from the KB, without kbx docs having written kb/_sdlc
+  const personas = await (await req(`/api/layouts/sdlc/page?path=${encodeURIComponent("03-Discovery/Personas/README.md")}`)).json();
+  assert.equal(personas.editable, false);
+  assert.match(personas.markdown, /No personas described yet/);
+  assert.ok(personas.needs.some((n) => n.type === "Persona" && /interview/.test(n.how)), "says which pages are missing and how to get them");
+  assert.ok(!existsSync(path.join(kb, "_sdlc")), "viewing writes nothing");
+
+  // generated pages cannot be saved
+  let r = await req(`/api/layouts/sdlc/page?path=${encodeURIComponent("03-Discovery/Personas/README.md")}`, { method: "PUT", headers: W, body: JSON.stringify({ markdown: "x", rev: personas.rev }) });
+  assert.equal(r.status, 422);
+  // nor paths outside the tree
+  r = await req(`/api/layouts/sdlc/page?path=${encodeURIComponent("../api/API-get-orders.md")}`);
+  assert.equal(r.status, 400);
+
+  // templates are people's: saving writes kb/_sdlc/…, a stale revision is refused
+  const tplPath = "01-Business/Business-Case/Templates/template.md";
+  const tpl = await (await req(`/api/layouts/sdlc/page?path=${encodeURIComponent(tplPath)}`)).json();
+  assert.equal(tpl.editable, true);
+  r = await req(`/api/layouts/sdlc/page?path=${encodeURIComponent(tplPath)}`, { method: "PUT", headers: W, body: JSON.stringify({ markdown: "# Our business case template\n", rev: tpl.rev }) });
+  assert.equal(r.status, 200);
+  assert.equal(await readFile(path.join(kb, "_sdlc", tplPath), "utf8"), "# Our business case template\n");
+  r = await req(`/api/layouts/sdlc/page?path=${encodeURIComponent(tplPath)}`, { method: "PUT", headers: W, body: JSON.stringify({ markdown: "again", rev: tpl.rev }) });
+  assert.equal(r.status, 409);
+
+  // a new page starts from the folder's template and is listed in the folder README
+  r = await req("/api/layouts/sdlc/pages", { method: "POST", headers: W, body: JSON.stringify({ folder: "01-Business/Business-Case", title: "Move to the cloud" }) });
+  const { path: added } = await r.json();
+  assert.equal(added, "01-Business/Business-Case/move-to-the-cloud.md");
+  assert.equal(await readFile(path.join(kb, "_sdlc", added), "utf8"), "# Move to the cloud\n");
+  const after = await (await req("/api/layouts/sdlc/files")).json();
+  assert.equal(after.files.find((f) => f.path === added)?.kind, "page");
+  const folder = await (await req(`/api/layouts/sdlc/page?path=${encodeURIComponent("01-Business/Business-Case/README.md")}`)).json();
+  assert.match(folder.markdown, /\[Move to the cloud\]\(move-to-the-cloud\.md\)/);
+
+  r = await req("/api/layouts/sdlc/pages", { method: "POST", headers: W, body: JSON.stringify({ folder: "../x", title: "t" }) });
+  assert.equal(r.status, 422);
+});

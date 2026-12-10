@@ -12,6 +12,7 @@ import { SearchView } from "./views/SearchView";
 import { NewNode } from "./views/NewNode";
 import { Changes } from "./views/Changes";
 import { Interview } from "./views/Interview";
+import { LayoutView } from "./views/LayoutView";
 
 // Heavy pieces load on demand.
 const GraphView = lazy(() => import("./views/GraphView"));
@@ -34,6 +35,9 @@ function App() {
       break;
     case "doc":
       main = <DocView name={a!} />;
+      break;
+    case "tree":
+      main = <LayoutView key={a} name={a!} path={b} />;
       break;
     case "node":
       main = <NodeView key={a} id={a!} />;
@@ -66,7 +70,6 @@ function App() {
     default:
       main = <p className="empty">Unknown page “{route.join("/")}”.</p>;
   }
-  void b;
 
   return (
     <div className="app">

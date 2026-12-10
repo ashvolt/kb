@@ -17,6 +17,13 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **studio 1.2.0, docs 1.2.0: SDLC tree in the studio.** The left menu now has a **Documentation trees**
+  section. Its **SDLC** view shows the 00–15 folder tree, with every README built from the KB as it is
+  now, so `kbx docs` doesn't have to run first. When part of a page is empty, the page says which kind
+  of KB page is missing and the command that adds it. In folders written by people, **+ Add page here**
+  starts a new page from the folder's template. Templates, samples and added pages can be edited in
+  place, and saving refuses to overwrite a file that changed on disk in the meantime.
+
 ## 0.2.0 — 2026-12-09
 
 ### Speed

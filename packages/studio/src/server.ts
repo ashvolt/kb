@@ -25,7 +25,7 @@ import {
   type Manifest,
   type NodeType,
 } from "@kbx/spec";
-import { listTemplates, renderTemplate, summaryOf, firstSentence } from "@kbx/docs";
+import { layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, renderLayoutPage, renderTemplate, summaryOf, firstSentence } from "@kbx/docs";
 import type { StudioFlow } from "./flow.js";
 import type { StudioInterview } from "./interview.js";
 
@@ -320,6 +320,78 @@ export function createApp(opts: StudioOptions & { token?: string }) {
     const outPath = name === "index" ? "index.md" : `_docs/${name}.md`;
     const r = renderTemplate(await readFile(t.file, "utf8"), { nodes, manifest, outPath, templateName: name });
     return c.json({ name, title: t.title, path: outPath, markdown: r.markdown, warnings: r.warnings });
+  });
+
+  // ---- documentation trees (layouts, e.g. the SDLC tree in kb/_sdlc) ---------
+  // READMEs render live from the KB (read-only: change the KB); templates, samples and people's pages are editable.
+  const layoutName = (c: Context) => {
+    const name = c.req.param("name") ?? "";
+    return /^[a-z0-9][a-z0-9-]*$/i.test(name) ? name : undefined;
+  };
+  const layoutPath = (p: string | undefined) => {
+    if (!p) return undefined;
+    const norm = path.posix.normalize(p.replace(/\\/g, "/"));
+    if (norm.startsWith("..") || path.posix.isAbsolute(norm) || norm.includes("\0") || !norm.endsWith(".md")) return undefined;
+    return norm;
+  };
+  const manifestOrEmpty = async () => (await readManifest(opts.kbRoot)) ?? ({ spec: "0.1.0", product: "kb", view: "as-is", docs: [], layouts: [] } as unknown as Manifest);
+
+  app.get("/api/layouts", async (c) => {
+    const manifest = await readManifest(opts.kbRoot);
+    const inKb = new Set(manifest?.layouts ?? []);
+    const layouts = (await listLayouts(opts.kbRoot)).map((l) => ({ name: l.name, source: l.source, dir: layoutDir(l.name), inKb: inKb.has(l.name), written: existsSync(store.abs(layoutDir(l.name))) }));
+    return c.json({ layouts });
+  });
+
+  app.get("/api/layouts/:name/files", async (c) => {
+    const name = layoutName(c);
+    const files = name && (await layoutFiles(opts.kbRoot, name));
+    if (!files) return c.json({ error: "not found" }, 404);
+    return c.json({ name, dir: layoutDir(name!), files });
+  });
+
+  app.get("/api/layouts/:name/page", async (c) => {
+    const name = layoutName(c);
+    const p = layoutPath(c.req.query("path"));
+    if (!name || !p) return c.json({ error: "bad path" }, 400);
+    const { nodes } = await cache.get();
+    const page = await renderLayoutPage({ store, manifest: await manifestOrEmpty(), name, path: p, nodes });
+    if (!page) return c.json({ error: "not found" }, 404);
+    return c.json({ ...page, rev: rev(page.markdown) });
+  });
+
+  app.put("/api/layouts/:name/page", async (c) => {
+    const name = layoutName(c);
+    const p = layoutPath(c.req.query("path"));
+    if (!name || !p) return c.json({ error: "bad path" }, 400);
+    const b = (await c.req.json().catch(() => ({}))) as { markdown?: unknown; rev?: unknown };
+    if (typeof b.markdown !== "string" || b.markdown.length > 1_000_000) return c.json({ error: "invalid", message: "markdown required (at most 1 MB)" }, 422);
+    const cur = await renderLayoutPage({ store, manifest: await manifestOrEmpty(), name, path: p, nodes: [] });
+    if (!cur) return c.json({ error: "not found" }, 404);
+    if (!cur.editable) return c.json({ error: "invalid", message: "This page is rebuilt from the KB on every run: change the KB pages it lists instead." }, 422);
+    if (rev(cur.markdown) !== b.rev) return c.json({ error: "conflict", message: "This page changed on disk since you opened it." }, 409);
+    const abs = store.abs(cur.out);
+    await mkdir(path.dirname(abs), { recursive: true });
+    await writeFile(abs, b.markdown, "utf8");
+    return c.json({ ok: true, rev: rev(b.markdown) });
+  });
+
+  /** Add a page to a layout folder, started from the folder's template. */
+  app.post("/api/layouts/:name/pages", async (c) => {
+    const name = layoutName(c);
+    const b = (await c.req.json().catch(() => ({}))) as { folder?: unknown; title?: unknown };
+    const title = typeof b.title === "string" ? b.title.trim().slice(0, 200) : "";
+    const folder = typeof b.folder === "string" ? b.folder.replace(/\/+$/, "") : "";
+    if (!name || !title) return c.json({ error: "invalid", message: "title required" }, 422);
+    const files = await layoutFiles(opts.kbRoot, name);
+    if (!files?.some((f) => f.path === `${folder}/README.md` && f.kind !== "document")) return c.json({ error: "invalid", message: "not a folder of this tree" }, 422);
+    const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "page";
+    let rel = `${folder}/${slug}.md`;
+    for (let i = 2; existsSync(store.abs(`${layoutDir(name)}/${rel}`)) || files.some((f) => f.path === rel); i++) rel = `${folder}/${slug}-${i}.md`;
+    const abs = store.abs(`${layoutDir(name)}/${rel}`);
+    await mkdir(path.dirname(abs), { recursive: true });
+    await writeFile(abs, await newLayoutPage(opts.kbRoot, name, folder, title), "utf8");
+    return c.json({ ok: true, path: rel });
   });
 
   // ---- graph & search -------------------------------------------------------

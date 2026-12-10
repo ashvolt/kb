@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, type LayoutInfo } from "./api";
 import { SET_LABELS, go, href, useKb, useRoute } from "./store";
 
 const REVIEW_STATUSES = new Set(["changed", "stale", "needs-review", "proposed"]);
@@ -8,11 +8,13 @@ export function Sidebar({ onNew }: { onNew: () => void }) {
   const { meta, nodes, issues, version } = useKb();
   const route = useRoute();
   const [docs, setDocs] = useState<{ name: string; title: string }[]>([]);
+  const [layouts, setLayouts] = useState<LayoutInfo[]>([]);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     api.docs().then((r) => setDocs(r.templates.filter((t) => t.name !== "index")));
+    api.layouts().then((r) => setLayouts(r.layouts), () => setLayouts([]));
   }, [version]);
 
   const counts = new Map<string, number>();
@@ -71,6 +73,13 @@ export function Sidebar({ onNew }: { onNew: () => void }) {
       {docs.map((d) => (
         <a key={d.name} className={cls(`doc/${d.name}`)} href={href("doc", d.name)}>
           📄 {d.title}
+        </a>
+      ))}
+
+      {layouts.length > 0 && <h4>Documentation trees</h4>}
+      {layouts.map((l) => (
+        <a key={l.name} className={route[0] === "tree" && route[1] === l.name ? "nav active" : "nav"} href={href("tree", l.name)} title={`kb/${l.dir}${l.inKb ? "" : " (not in kb.yaml layouts: kbx docs does not write it yet)"}`}>
+          🗂️ {l.name.toUpperCase()} {!l.inKb && <span className="count">not in kb.yaml</span>}
         </a>
       ))}
 

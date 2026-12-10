@@ -140,6 +140,35 @@ export interface NodeDetail {
   incoming: { rel: string; id: string; title: string; type: string }[];
 }
 
+export type LayoutFileKind = "generated" | "document" | "people" | "template" | "sample" | "page";
+
+export interface LayoutInfo {
+  name: string;
+  source: "builtin" | "kb";
+  dir: string;
+  /** Listed in kb.yaml layouts (written by kbx docs). */
+  inKb: boolean;
+  written: boolean;
+}
+
+export interface LayoutFile {
+  path: string;
+  kind: LayoutFileKind;
+  title: string;
+  editable: boolean;
+}
+
+export interface LayoutPage {
+  path: string;
+  kind: LayoutFileKind;
+  out: string;
+  markdown: string;
+  warnings: string[];
+  needs: { type: string; how: string }[];
+  editable: boolean;
+  rev: string;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -171,6 +200,12 @@ export const api = {
     call<{ id: string }>("POST", "/api/nodes", input),
   docs: () => call<{ templates: { name: string; title: string; source: string }[] }>("GET", "/api/docs"),
   doc: (name: string) => call<{ name: string; title: string; path: string; markdown: string; warnings: string[] }>("GET", `/api/docs/${encodeURIComponent(name)}`),
+  layouts: () => call<{ layouts: LayoutInfo[] }>("GET", "/api/layouts"),
+  layoutFiles: (name: string) => call<{ name: string; dir: string; files: LayoutFile[] }>("GET", `/api/layouts/${encodeURIComponent(name)}/files`),
+  layoutPage: (name: string, path: string) => call<LayoutPage>("GET", `/api/layouts/${encodeURIComponent(name)}/page?path=${encodeURIComponent(path)}`),
+  saveLayoutPage: (name: string, path: string, markdown: string, rev: string) =>
+    call<{ rev: string }>("PUT", `/api/layouts/${encodeURIComponent(name)}/page?path=${encodeURIComponent(path)}`, { markdown, rev }),
+  newLayoutPage: (name: string, folder: string, title: string) => call<{ path: string }>("POST", `/api/layouts/${encodeURIComponent(name)}/pages`, { folder, title }),
   graph: () => call<{ nodes: { id: string; type: string; title: string; status: string }[]; edges: { source: string; target: string; rel: string }[] }>("GET", "/api/graph"),
   search: (q: string) => call<{ results: { id: string; type: string; title: string; snippet: string }[] }>("GET", `/api/search?q=${encodeURIComponent(q)}`),
   asset: async (p: string): Promise<string | undefined> => {

@@ -449,6 +449,12 @@ The documents now include the business items, use cases and descriptions. They a
 
 The same content, arranged as the 00–15 documentation tree, is in `kb\_sdlc\`.
 
+To read the tree in the studio, click **SDLC** under **Documentation trees** in the left menu. The studio builds every page from the KB as it is now, so you don't have to run `kbx docs` first. In the tree:
+
+- ⚙️ pages are built from the KB and you can't edit them. When part of a page is empty, a yellow box names the kind of KB page that is missing and the command that adds it, for example "Persona: kbx interview (people questions)".
+- ✍️ folders are written by people, because kbx can't find that content in code. Open the folder and click **+ Add page here**. The new page starts as a copy of the folder's template, and the folder's README lists it.
+- 📋 templates, 💡 samples and 📝 pages you added open with an **Edit** button. Saving writes the file in `kb\_sdlc\`.
+
 ### Step 21. Commit the KB
 
 ```powershell
