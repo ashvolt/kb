@@ -20,6 +20,8 @@ export const STEP_VERSIONS = {
   reconcile: "1.1.0",
   /** features: proposing features from a code-only KB (split across model instances) */
   features: "1.2.0",
+  /** capabilities: grouping features into business capabilities (judged by code, journeys and a critic) */
+  capabilities: "1.0.0",
   /** discover --enrich / enrich: page summaries */
   enrich: "1.1.0",
   /** enrich: use cases, overview, component "How it works" */

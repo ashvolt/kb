@@ -130,6 +130,24 @@ Once the first code exists, the project is an existing application. Add `"static
 - **Reruns:** answers are cached, so unchanged code costs nothing. A feature you rejected is not proposed again.
 - Add `"features"` to `discovery.plugins` to run it on every discover.
 
+### 5.2a Group features into capabilities
+
+`kbx discover -p capabilities` groups features by business purpose ("Document signing", "Billing"). Capability BRDs hang off these groups. Run it after `-p features`, and ideally after recording a few real workflows.
+
+- **Proposer:** the `generate` model groups the features, and may name a feature found twice.
+- **Judges** (each grouping):
+  - **code:** every feature must share data, an API, a screen or a module with another feature of the group (others are left out);
+  - **runtime:** recorded journeys show which features people use together (the autopilot's walks do not count);
+  - **critic:** the `critique` model accepts or rejects it with both numbers;
+  - **title:** it must use words the features use.
+- **Repair:** what was rejected goes back to the model once, with the reasons.
+- **Result:**
+  - capabilities are `proposed`, with `realizes` links from their features;
+  - each capability page shows its code and journey support;
+  - duplicates are noted on both features when their code overlaps;
+  - the product page lists what was proposed, rejected and left out.
+- **Options:** `discovery.options.capabilities`: `critic: false` (no critic call), `repair: false`.
+
 ### 5.3 Plain-language summaries (enrich)
 
 `kbx discover --enrich` has the `summarize` model write:

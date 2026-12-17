@@ -207,6 +207,17 @@ A scanned codebase has pages, components and endpoints, but nothing says which *
 
 Accepted features are `proposed`, with an `implements` link from each part, and wait in the studio's review queue. When the code implements a feature the KB already has (from intake or a person), the parts are linked to it instead of creating a duplicate. Suggestions that fail a check are listed with the reason on the module page. A rejected proposal (deprecated) is not suggested again; approved features keep their links on later runs. Answers are cached, so rerunning on unchanged code changes nothing. Add `"features"` to `discovery.plugins` to run it with every `kbx discover`.
 
+## Capabilities from features
+
+Features say what users can do; **capabilities** group them by business purpose ("Document signing", "Billing"), and the capability BRDs hang off them. An existing app has none in its code. `kbx discover -p capabilities` asks the `generate` model to group the features, and judges each grouping with two independent sets of evidence, like a discriminator judges a generator:
+
+- **the code**: each feature must share data, an API, a screen or a module with another feature of the group, or sit near one in the graph; a feature tied to nothing in its group is left out;
+- **the running app**: recorded journeys (kbx record, e2e tests and their runs, traces; not the autopilot's walks, which only follow the modules) show which features people use together;
+- **a critic model** (the `critique` route) accepts or rejects each grouping with both numbers in front of it;
+- the title must use words its features use.
+
+What was rejected goes back to the model once, with the reasons. Accepted capabilities are `proposed`, with `realizes` links from their features, and say on their page how strongly the code and the journeys support them. The model may also point out a feature found twice ("Sign up" / "Sign up for an account"): kbx notes it on both pages only when their code overlaps. Groupings onto a capability the KB already has (from documents or a person) only link to it. Everything proposed, rejected and left out is listed on the product page.
+
 ## Verification (the discriminator)
 
 `kbx verify` checks every page against independent evidence and writes a **Verification** section on it:

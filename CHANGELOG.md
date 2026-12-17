@@ -17,6 +17,11 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **capabilities 1.0.0: capabilities proposed from features.** `kbx discover -p capabilities` has the `generate` model
+  group features by business purpose and judges each grouping twice: the code (shared data, APIs, screens, module,
+  graph distance) and the recorded journeys (features used together; the autopilot's walks do not count), then a
+  critic model. Rejected groupings are asked about once more with the reasons. Capabilities are `proposed` with
+  `realizes` links; features found twice (named by the model or with nearly the same title) are noted when their code overlaps; the product page lists the outcome.
 - **KB format 0.1.4, reconcile 1.1.0, derive 1.3.0, studio 1.3.1: parts.** Interactions and forms are parts of a page: still nodes in the
   graph (traceability, verify and journeys use them as before), stored under `kb/_parts/` and shown inside their
   component or screen, not listed as pages in the studio, the tree or Confluence. A KB from before moves its

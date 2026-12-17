@@ -125,6 +125,7 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | FT-03 | Coverage round: parts no feature claims are asked about once more | attached or new feature | features.test | ✅ |
 | FT-04 | Same-file endpoints count as connected; the HTTP method grounds the title verb | accepted | features.test: judge | ✅ |
 | FT-05 | Rejected (deprecated) features are not proposed again; approved ones keep their links | as described | features.test | ✅ |
+| CAP-01 | Capabilities: a grouping the code and recorded journeys support is proposed with `realizes` links and its evidence; one whose title says nothing its features say is rejected and asked about again; a feature tied to nothing in its group is left out; the critic can reject; duplicates only where code overlaps; everything listed on the product page | as described | capabilities.test (fake models) | ✅ |
 | FT-06 | Real model on the sample app and the Express RealWorld app | recall and precision against the answer keys | bench: features | 🟡 |
 
 ### 3.6 Summaries and the critic

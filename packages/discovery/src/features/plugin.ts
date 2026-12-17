@@ -374,7 +374,7 @@ function nearestModule(id: string, adj: Map<string, Set<string>>, byId: Map<stri
   return undefined;
 }
 
-function near(a: string, b: string, adj: Map<string, Set<string>>, depth: number): boolean {
+export function near(a: string, b: string, adj: Map<string, Set<string>>, depth: number): boolean {
   let frontier = new Set([a]);
   const seen = new Set([a]);
   for (let d = 0; d < depth; d++) {

@@ -9,6 +9,7 @@ import { runtimePlugin } from "./runtime/plugin.js";
 import { intakePlugin } from "./intake/plugin.js";
 import { figmaPlugin } from "./figma/plugin.js";
 import { featuresPlugin } from "./features/plugin.js";
+import { capabilitiesPlugin } from "./capabilities/plugin.js";
 import { journeysPlugin } from "./journeys/plugin.js";
 import { docsPlugin } from "./docs/plugin.js";
 
@@ -19,6 +20,7 @@ export const BUILTIN_PLUGINS: Record<string, DiscoveryPlugin> = {
   journeys: journeysPlugin,
   intake: intakePlugin,
   features: featuresPlugin,
+  capabilities: capabilitiesPlugin,
   figma: figmaPlugin,
   docs: docsPlugin,
 };
