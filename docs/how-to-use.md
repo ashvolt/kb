@@ -187,6 +187,18 @@ The static scan cuts the code into **areas** by URL (`login`, `signup`, `session
   - `mode`: `auto` (default), `declared` or `grouped`;
   - `critic: false`.
 
+### 5.2c Find the services (any repo shape)
+
+`kbx discover -p services` finds the codebases in the repo, whatever the shape: one app, web plus API, a monorepo, or several languages. No model.
+
+- **Units:** a folder with a manifest (package.json, pyproject/requirements, go.mod, pom/gradle, Cargo, csproj, Gemfile, composer, pubspec, Dockerfile). A workspace root is not a service. One package over `client/` and `server/` folders is split by folder.
+- **Role** from the framework and the code: web, api, fullstack, worker, function, cli, mobile, library, database (a package holding only the data model).
+- **Profile:** framework, language, scripts and ports, deployment (Dockerfile, Compose, Render, Vercel, Netlify, Fly, Procfile, serverless, App Engine, Railway), data stores, integrations, config key names from `.env.example` (never values).
+- **Contents:** screens, components, endpoints and data each one holds, by module.
+- **Connections:** workspace packages it uses (declared or imported), and other services whose APIs its screens call.
+- **Product page:** a container diagram (Mermaid) and a table of services.
+- Run it after `-p static` and `-p modules`, so contents are grouped by module.
+
 ### 5.2a Group features into capabilities
 
 `kbx discover -p capabilities` groups features by business purpose ("Document signing", "Billing"). Capability BRDs hang off these groups. Run it after `-p features`, and ideally after recording a few real workflows.

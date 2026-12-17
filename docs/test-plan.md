@@ -132,6 +132,9 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | MD-01 | Modules: areas grouped by weighted code ties (helpers and rendered components followed), average linkage, data-only areas attached; a model only names groups (a group's own name preferred over an area's); technical areas to Platform; a module named like an area is that area | as described | modules.test | ✅ |
 | MD-02 | An approved module keeps its name and areas; a new area tied to it joins with no model call | as described | modules.test | ✅ |
 | MD-03 | Declared modules (modules/ folders, NestJS, Django) used as they are, with no model | as described | modules.test | ✅ |
+| SV-01 | Services: a polyglot monorepo (React web, Express API with Docker and Compose, shared library, Python worker) gives the right roles, ports, deployment, stores, integrations and config key names (no values); the workspace root is not a service; the web calls the API; the product page has a container diagram | as described | services.test | ✅ |
+| SV-02 | One package over client/ and server/ is split; Go/Gin, Spring Boot, ASP.NET Core, Rails, Flutter, FastAPI and axum get their roles | as described | services.test | ✅ |
+| SV-03 | Documenso: web (Next.js fullstack, Docker and Render), 5 libraries, prisma as the database package on PostgreSQL | as described | manual run 2026-12-17 | ✅ |
 | MD-04 | Real model on Documenso: 15 areas -> Authentication, Documents, Account Settings, Platform; Stripe and Accounts alone | as described | manual run 2026-12-17 | ✅ |
 | FT-06 | Real model on the sample app and the Express RealWorld app | recall and precision against the answer keys | bench: features | 🟡 |
 

@@ -221,7 +221,7 @@ Grouped by the documentation set that uses them. "Granularity" says what one nod
 
 | Type | Prefix | Folder | One node is… | Key attrs |
 |---|---|---|---|---|
-| Service | SVC | architecture/services | one deployable unit | `runtime`, `repoPath` |
+| Service | SVC | architecture/services | one codebase the repo holds (deployable, or a library) | `runtime`, `repoPath`, `role` (web/api/fullstack/worker/function/cli/mobile/library/database), `framework`, `language`, `ports`, `deploy`, `dataStores`, `integrations`, `configKeys` (names only), `callsServices` |
 | ADR | ADR | architecture/adr | one architecture decision | `decision`, `state` (proposed/accepted/superseded) |
 | Diagram | DGM | architecture/diagrams | one diagram or whiteboard (Mermaid or Excalidraw) | `format` |
 

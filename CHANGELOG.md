@@ -17,6 +17,14 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **services 1.0.0: services from any repo shape.** `kbx discover -p services` finds the codebases a repo
+  holds from their manifests (package.json, pyproject/requirements, go.mod, pom/gradle, Cargo, csproj,
+  Gemfile, composer, pubspec, Dockerfile): one app, a monorepo, or one package split into client/ and
+  server/. Each gets a role (web, api, fullstack, worker, function, cli, mobile, library, database), its
+  framework, language, ports, deployment (Docker, Compose, Render, Vercel, Fly, Procfile, serverless…), data
+  stores, integrations and config key names (never values); what it holds (screens, endpoints, data, by
+  module); and its connections: workspace packages it uses and the APIs of other services its screens call.
+  The product page gets a container diagram (Mermaid) and a table. No model.
 - **modules 1.0.0: modules from areas.** `kbx discover -p modules` groups the areas the static scan cuts by URL
   into modules. Modules the code declares (NestJS/Angular modules, Django apps, `modules/` folders) are used
   as they are; otherwise the code groups areas by weighted ties with average linkage, a model only names each

@@ -24,6 +24,8 @@ export const STEP_VERSIONS = {
   capabilities: "1.0.1",
   /** modules: grouping the code's areas (cut by URL) into modules (declared, or by weighted code ties) */
   modules: "1.0.0",
+  /** services: the codebases a repo holds (any language or layout), their roles, deployment and connections */
+  services: "1.0.0",
   /** discover --enrich / enrich: page summaries */
   enrich: "1.1.0",
   /** enrich: use cases, overview, component "How it works" */
