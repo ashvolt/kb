@@ -17,6 +17,18 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **KB format 0.1.5, docs 2.0.0: the document set, grouped by module.** New built-in documents: a short
+  product BRD with the map of every document (`application/brd.md`), the application TDD (services, modules,
+  data, deployment), a TDD per service, a BRD and a TDD per module (`modules/<id>/`) and per feature
+  (`modules/<module>/features/<id>/`). A feature's TDD is full for workflow, change and system features and
+  short for access and read ones. Stale pages get no document and are left out of these documents. Templates
+  gain `out` for single documents, `{module}`, `top`, `current` and `<!-- kbx:if -->` parts; new `facts`,
+  `moduledeps` and `docmap` directives; scopes for features, modules and services. Major: the built-in
+  document list grows (new KBs get the set; a `kb.yaml` that lists its documents adds the new names).
+- **services 1.1.0:** records the APIs each screen and component calls as `calls` links, following the
+  helpers it uses (`signDocument()` in a shared package), with the method of each call and paths built in
+  pieces (`"/api/documents/" + id + "/fields"`); a path several endpoints match goes to the most specific.
+- **sections 1.0.1:** document sections are written for top modules only when a template says `top: true`.
 - **services 1.0.0: services from any repo shape.** `kbx discover -p services` finds the codebases a repo
   holds from their manifests (package.json, pyproject/requirements, go.mod, pom/gradle, Cargo, csproj,
   Gemfile, composer, pubspec, Dockerfile): one app, a monorepo, or one package split into client/ and

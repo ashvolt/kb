@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { getAutoBlock, readManifest, type KbNode, type KbStore, type NodeDraft } from "@kbx/spec";
 import { concurrencyOf, debugLog, mapPool, type LlmProvider } from "@kbx/llm";
-import { Graph, listTemplates, parseTemplate, templateFills, fillBlock, summaryOf, type FillSpec } from "@kbx/docs";
+import { Graph, eachTargets, listTemplates, parseTemplate, templateFills, fillBlock, summaryOf, type FillSpec } from "@kbx/docs";
 import { definePlugin, type DiscoveryContext, type DiscoveryResult } from "../plugin.js";
 import { chunkText, extractText } from "../intake/text.js";
 import { quoteSupport } from "../intake/extract.js";
@@ -157,15 +157,15 @@ async function collectJobs(kb: KbStore, g: Graph, only: string[] | undefined, wa
   const seen = new Set<string>();
   for (const t of templates) {
     const text = await readFile(t.file, "utf8");
-    let each: string | undefined;
+    let meta: ReturnType<typeof parseTemplate>["meta"];
     try {
-      each = parseTemplate(text).meta.each;
+      meta = parseTemplate(text).meta;
     } catch (e) {
       warnings.push(`${t.name}: ${(e as Error).message}`);
       continue;
     }
     for (const fill of templateFills(text)) {
-      const targets = fill.of === "product" || !each ? (product ? [product] : []) : g.select(each);
+      const targets = fill.of === "product" || !meta.each ? (product ? [product] : []) : eachTargets(g, meta);
       for (const node of targets) {
         const k = `${node.fm.id}|${fill.key}`;
         if (seen.has(k)) continue;

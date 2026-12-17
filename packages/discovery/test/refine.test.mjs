@@ -162,3 +162,23 @@ test("strongTie: a part only two features use ties them; a widget many features 
   assert.match(strongTie(shapes.get("F1"), shapes.get("F2"), shapes, new Map(), () => false, byId), /same part CMP-fields/);
   assert.equal(strongTie(shapes.get("F1"), shapes.get("F3"), shapes, new Map(), () => false, byId), undefined);
 });
+
+test("callsIn: the API a piece of code calls, with its method, also when the path is built in pieces", async () => {
+  const { callsIn } = await import("../dist/features/refine.js");
+  const ep = (id, method, p) => ({ fm: { id, type: "Endpoint", title: `${method} ${p}`, status: "draft", attrs: { method, path: p }, tags: [], edges: {}, evidence: { code: [] } }, body: "" });
+  const eps = [
+    ep("LIST", "GET", "/api/documents"),
+    ep("CREATE", "POST", "/api/documents"),
+    ep("FIELDS", "POST", "/api/documents/:id/fields"),
+    ep("DEL", "DELETE", "/api/documents/:id/fields/:fid"),
+    ep("RESET", "POST", "/api/auth/reset-password"),
+    ep("AUTH", "ANY", "/api/auth/:param"),
+  ];
+  const code = [
+    'fetch("/api/documents/" + doc.id + "/fields?token=" + token, { method: "POST" })',
+    'fetch("/api/documents/" + 0 + "/fields/" + field.id, {\n  method: "DELETE",\n})',
+    'await axios.post("/api/auth/reset-password", body)',
+  ].join("\n");
+  assert.deepEqual([...callsIn(code, eps)].sort(), ["DEL", "FIELDS", "RESET"]);
+  assert.deepEqual([...callsIn('const r = await fetch("/api/documents")', eps)], ["LIST"]);
+});

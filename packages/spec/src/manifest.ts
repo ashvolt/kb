@@ -7,7 +7,7 @@ import { SPEC_VERSION } from "./schema.js";
 
 export const MANIFEST_FILE = "kb.yaml";
 
-export const BUILTIN_DOCS = ["brd", "brd-capability", "functional-spec", "hld", "lld", "tdd", "wbs", "traceability", "test-strategy", "ui-spec", "cr"] as const;
+export const BUILTIN_DOCS = ["brd-product", "tdd-application", "tdd-service", "brd-module", "tdd-module", "brd-feature", "tdd-feature", "brd", "brd-capability", "functional-spec", "hld", "lld", "tdd", "wbs", "traceability", "test-strategy", "ui-spec", "cr"] as const;
 
 /** Spec §1.1 */
 export const ManifestSchema = z

@@ -81,7 +81,7 @@ test("template front matter and fills are parsed and validated", () => {
   assert.deepEqual(parseTemplate(t).meta, { each: "Capability", out: "caps/{id}/brd.md" });
   assert.deepEqual(templateFills(t).map((f) => [f.key, f.from, f.of, f.format]), [["problem", "sources", "this", "prose"]]);
   assert.throws(() => parseTemplate("---\neach: Nope\n---\n"), /unknown node type/);
-  assert.throws(() => parseTemplate("---\neach: CR\nout: ../x.md\n---\n"), /relative \.md path containing \{id\}/);
+  assert.throws(() => parseTemplate("---\neach: CR\nout: ../x.md\n---\n"), /relative \.md path/);
 });
 
 test("fill gaps: missing and TBD sections per capability", () => {

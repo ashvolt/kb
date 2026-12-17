@@ -1,6 +1,6 @@
 # KB Format Specification
 
-**Version:** 0.1.4 (draft) · **Status:** reference implementation in `@kbx/spec`
+**Version:** 0.1.5 (draft) · **Status:** reference implementation in `@kbx/spec`
 
 This document is the contract between every kbx module (discovery, studio, docs, planner, flow, agent) and any third-party tool. A module that reads and writes a KB according to this spec works with every other module, so each one can be used independently.
 
@@ -496,8 +496,13 @@ In `sdlc`, folders whose content the KB holds are filled from it; their `Templat
 | `fill: <key>` + `heading`, `ask`, `from`, `of`, `format` | A section a generator writes on a page ([§6.3](#63-per-node-documents-and-generated-sections)): the page's `doc-<key>` block without its stamp, or the page's own `## <heading>` section when a person wrote it. Empty: "✍️ TBD: not written yet"; a TBD block is shown with the page's owner |
 | `changes: this` (or `true`) | "Changes applied": accepted change requests (verified, or with `acceptedAt`) with their tracker key (from `external`, else a `KEY-123` in the title), date accepted, the pages they changed (within the scope for `this`) and their summary |
 | `block: <name>` + `of: this \| product` | A generated block of the template's node (or the product page) as it is, without its stamp |
+| `facts: this` | The key facts of the template's node as a two-column table: for a Feature its kind, module (and area), capability, parts and the services they run in; for a Module its areas, features by kind, capabilities and services; then the node's other documents |
+| `moduledeps: this` | For a Module: the other modules it uses and that use it, and through what (calls to their APIs, data they own that it reads or writes) |
+| `docmap: true` | Every per-node document of the manifest, grouped as people look for them: application, services, capabilities, then each module with its features (and their kind) |
 
-**Filters** use these keys: `type` (one or a list), `status`, `tag`, `part_of` (id), `where` (`attrs.key: value`), `within` (an id, or `this` in a per-node template: only nodes in that node's scope, §6.3). All keys must match.
+**Filters** use these keys: `type` (one or a list), `status`, `tag`, `part_of` (id), `where` (`attrs.key: value`), `within` (an id, or `this` in a per-node template: only nodes in that node's scope, §6.3), `self: false` (leave the `within` node itself out), `top: true` (only modules not part of another module). All keys must match.
+
+**Columns** are a node's `title`, `status`, `confidence`, `summary`, any `attrs.*`, `edges.<rel>` (targets) or `in.<rel>` (sources), and: `docs` (its per-node documents), `area` (the module it is part of), `module` (the top module it belongs to), `kind` (a feature's kind), `service` (the services its code is in).
 
 **Text substitution**: `{{product.title}}`, `{{now}}` and `{{status.legend}}`; in a per-node template also `{{self.title}}`, `{{self.id}}` and `{{self.status}}`.
 
@@ -508,13 +513,29 @@ A template MAY start with YAML front matter:
 ```yaml
 ---
 each: Capability                 # render once per (non-deprecated) node of this type
-out: capabilities/{id}/brd.md    # path under _docs/; must contain {id} (default <template>/{id}.md)
+out: capabilities/{id}/brd.md    # path under _docs/; must contain {id} (default <template>/{id}.md);
+                                 # {module}: the id of the top module the node belongs to (or no-module)
+top: true                        # each: Module only: only modules not part of another module
+current: true                    # leave stale pages (no longer found in the code) out of the document
 ---
 ```
 
-The renderer then writes one document per node, with that node as `this`. Documents of nodes that are gone or deprecated are removed, if the file still carries the generated header of the same template. Built in: `brd-capability` (one BRD per capability), `cr` (one per change request, `crs/{id}.md`); `tdd` is a single product-level document.
+A template without `each` MAY still give `out` (no `{id}`), to place its single document (`application/brd.md`). A part of a template MAY depend on its node: `<!-- kbx:if attrs.kind = access | read -->` … `<!-- kbx:end -->` keeps the part when the field has one of the values (`-` matches a field not set; `!=` inverts); without a node every part is kept.
 
-**Scope** (`within`): for a Capability, the node itself, its features (`realizes`, `part_of`), objectives and the KPIs that verify them, risks, requirements (of its features and objectives), rules, NFRs, flows, acceptance criteria and tests, the pages and components that implement its features, the APIs they call and the entities those read and write, the roles and personas that perform its flows, its owners, and every CR that changes any of these. For a CR: the pages it changes, its risks and ADRs, and the work derived from it. For a Product: everything. Otherwise: the node and what is `part_of` or `realizes` it, 3 levels deep.
+The renderer then writes one document per node, with that node as `this`. Documents of nodes that are gone, deprecated or moved (a feature now in another module) are removed, if the file still carries the generated header of the same template, and so are the folders they leave empty. Built in: `brd-capability` (one BRD per capability), `cr` (one per change request, `crs/{id}.md`); `tdd` is a single product-level document.
+
+**The document set** (built in, since 0.1.5), grouped by module and leaving stale pages out:
+
+| Template | Writes | For |
+|---|---|---|
+| `brd-product` | `application/brd.md` | the product on a few pages, and the map of every other document |
+| `tdd-application` | `application/tdd.md` | services, modules, data, integrations, cross-cutting design, deployment |
+| `tdd-service` | `services/{id}/tdd.md` | one codebase: profile, what it holds, connections |
+| `brd-capability` | `capabilities/{id}/brd.md` | one business capability |
+| `brd-module`, `tdd-module` | `modules/{id}/brd.md`, `tdd.md` | one top module (`top: true`); its areas are sections of it |
+| `brd-feature`, `tdd-feature` | `modules/{module}/features/{id}/brd.md`, `tdd.md` | one feature; the TDD is full for workflow, change and system features (and ones not classified), short for access and read ones |
+
+**Scope** (`within`): for a Capability, the node itself, its features (`realizes`, `part_of`), objectives and the KPIs that verify them, risks, requirements (of its features and objectives), rules, NFRs, flows, acceptance criteria and tests, the pages and components that implement its features, the APIs they call and the entities those read and write, the roles and personas that perform its flows, its owners, and every CR that changes any of these. For a CR: the pages it changes, its risks and ADRs, and the work derived from it. For a Product: everything. For a Feature: its parts (`implements`), the components they render (not widgets more than 3 screens render), the APIs they call and the entities those read and write, its forms and actions, rules, requirements, capability, acceptance criteria and tests, the roles of its flows, and its module (area and top module). For a Module: its areas and what is part of them, the features that belong to them (also features found in documents, by where their parts are) with each feature's scope, and the services their code is in. For a Service: the nodes whose first code reference is in its folder (the deepest `repoPath`), the features they implement and their modules, the services it depends on. Otherwise: the node and what is `part_of` or `realizes` it, 3 levels deep.
 
 **Generated sections** (`fill`): a template declares the sections its documents need, so the same file drives generation and rendering. `kbx discover -p docs` reads the fills of the templates in the manifest and writes each one as the auto block `doc-<key>` under `## <heading>` on its page: the template's node (`of: this`) or the product (`of: product`).
 - `from: sources`: only from the Source documents and interview answers. Every answer quotes them word for word (quote support ≥ 0.8, as intake), and every number it states is in a quote. What no source states is written `_TBD: …_`, and the question goes to `attrs.docQuestions`.
@@ -549,6 +570,7 @@ A **conforming writer**:
 
 ## Changelog
 
+- **0.1.5**: the document set grouped by module (§6.3): `out` for single documents, `{module}` in `out`, `top` and `current` in template front matter, `kbx:if` parts; `facts`, `moduledeps` and `docmap` directives; `self` and `top` filters; `module`, `kind` and `service` columns; scopes for Feature, Module and Service. Additive: 0.1.4 KBs stay valid (a `kb.yaml` that lists its documents adds the new ones to get them).
 - **0.1.3**: types Objective, Kpi, Risk; `satisfies` Requirement → Objective, `verifies` Kpi → Objective; per-node templates (`each`, `out`), `within` filter, `{{self.*}}`, `fill`, `changes` and `block` directives, generated document sections (§6.3); built-in `brd-capability`, `tdd` and `cr` documents. Additive: 0.1.2 KBs stay valid.
 - **0.1.2**: manifest `layouts` and layouts (§6.2); built-in `ui-spec` document and `_docs/openapi.json` with the LLD; Component `styles`; `performs` edge (UserFlow → Interaction, Role/Persona → UserFlow); UserFlow `steps` detail, `source`, `file`, `role`; `verifies` may target UserFlow and Interaction. Additive: 0.1.1 KBs stay valid.
 - **0.1.1**: Interaction type (user actions and their threads); Endpoint `handlerChain`, `dataAccess` (with `columns`) and `validation`; Entity `table`, `store`, column details; database Integrations (`kind: database`); Component `framework`, `selector`, `inputs`, `outputs`, `template`. Additive: 0.1.0 KBs stay valid.

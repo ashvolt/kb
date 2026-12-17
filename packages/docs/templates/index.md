@@ -6,6 +6,11 @@ This knowledge base describes **{{product.title}}** for everyone involved: busin
 
 | Document | For | What it answers |
 |---|---|---|
+| [Product BRD](_docs/application/brd.md) | Everyone | The product in a few pages, and the map of every document below, grouped by module |
+| [Application TDD](_docs/application/tdd.md) | Architects, tech leads | Services, modules, data, integrations and deployment of the whole application |
+| Service TDDs (`_docs/services/<id>/tdd.md`) | Developers, DevOps | One codebase: role, runtime, deployment, what it holds, what it connects to |
+| Module BRDs and TDDs (`_docs/modules/<id>/`) | Owners and developers of a module | What the module lets people do; how it is built and what it depends on |
+| Feature BRDs and TDDs (`_docs/modules/<module>/features/<id>/`) | Analysts, developers, testers | One feature in business words; its design (full for workflows and changes, short for access and reads) |
 | [Business Requirements](_docs/brd.md) | Business, stakeholders, managers | Why the product exists, who it serves, what it must do |
 | Capability BRDs (`_docs/capabilities/<id>/brd.md`) | Business owners of each capability | Problem, objectives, KPIs, scope, requirements, rules and risks of one capability |
 | [Functional Specification](_docs/functional-spec.md) | Business analysts, QA | What the system does, screen by screen and rule by rule |

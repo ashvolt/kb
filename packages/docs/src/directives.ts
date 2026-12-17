@@ -13,7 +13,7 @@ export interface DirectiveCtx {
   docs?: (n: KbNode) => string;
 }
 
-const KINDS = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions", "control", "scope", "overview", "features", "endpoints", "dictionary", "testideas", "thread", "fill", "changes", "block"];
+const KINDS = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions", "control", "scope", "overview", "features", "endpoints", "dictionary", "testideas", "thread", "fill", "changes", "block", "docmap", "facts", "moduledeps"];
 
 /** `within: this` (at any depth) becomes the template node's id. */
 function resolveThis(v: unknown, self: KbNode | undefined, key = ""): unknown {
@@ -88,6 +88,12 @@ export function renderDirective(raw: Spec, ctx: DirectiveCtx): string {
       return fill(ctx, spec);
     case "changes":
       return changesApplied(ctx, spec.changes, empty);
+    case "docmap":
+      return docmap(ctx);
+    case "facts":
+      return facts(ctx);
+    case "moduledeps":
+      return moduleDeps(ctx, empty);
     case "block": {
       // a generated block of a page as it is (without its stamp): `of: this` (default) or `of: product`
       const target = spec.of === "product" || !ctx.self ? ctx.g.select("Product")[0] : ctx.self;
@@ -142,6 +148,17 @@ function cell(ctx: DirectiveCtx, n: KbNode, col: string): string {
       const m = moduleOf(ctx.g, n);
       return m ? ctx.link(m) : "";
     }
+    case "module": {
+      const m = ctx.g.topModuleOf(n);
+      return m ? ctx.link(m) : "";
+    }
+    case "kind":
+      return typeof n.fm.attrs.kind === "string" ? n.fm.attrs.kind : "";
+    case "service": {
+      if (n.fm.type === "Module") return ctx.g.select({ type: "Service", within: n.fm.id }).map(ctx.link).join(", ");
+      const ss = n.fm.type === "Feature" ? uniq(ctx.g.in(n.fm.id, "implements").map((m) => ctx.g.serviceOf(m))) : uniq([ctx.g.serviceOf(n)]);
+      return ss.map(ctx.link).join(", ");
+    }
   }
   if (col.startsWith("edges.") || col.startsWith("in.")) {
     const [dir, rel] = col.split(".") as ["edges" | "in", EdgeType];
@@ -157,6 +174,9 @@ function cell(ctx: DirectiveCtx, n: KbNode, col: string): string {
 function colLabel(col: string) {
   if (col === "area") return "Area";
   if (col === "docs") return "Documents";
+  if (col === "module") return "Module";
+  if (col === "kind") return "Kind";
+  if (col === "service") return "Runs in";
   if (col.startsWith("edges.")) return EDGE_LABELS[col.slice(6) as EdgeType]?.out ?? col;
   if (col.startsWith("in.")) return EDGE_LABELS[col.slice(3) as EdgeType]?.in ?? col;
   const last = col.split(".").pop()!;
@@ -393,4 +413,114 @@ function changesApplied(ctx: DirectiveCtx, which: unknown, empty: string): strin
     return `| ${ctx.link(n)} | ${tracker(n)} | ${escapeMd(String(n.fm.attrs.acceptedAt ?? ""))} | ${changed.map(ctx.link).join(", ")} | ${escapeMd(firstSentence(summaryOf(n)))} |`;
   });
   return ["| Change request | Tracker | Accepted | Pages changed | Summary |", "|---|---|---|---|---|", ...rows].join("\n");
+}
+
+// ---------------------------------------------------------------------------- the document set
+
+/** What a feature's kind means (features 1.3.0: kinds found from the code). */
+const KIND_TEXT: Record<string, string> = {
+  access: "access (who gets in and with what rights)",
+  workflow: "workflow (moves work through steps)",
+  change: "change (creates or changes data)",
+  system: "system (runs without a person: webhooks, jobs)",
+  read: "read (finds and shows data)",
+};
+
+function uniq(ns: (KbNode | undefined)[]): KbNode[] {
+  const seen = new Set<string>();
+  return ns.filter((n): n is KbNode => !!n && !seen.has(n.fm.id) && !!seen.add(n.fm.id)).sort((a, b) => a.fm.title.localeCompare(b.fm.title));
+}
+
+/** Every document of the set, grouped as people look for them: application, services, capabilities, modules and their features. */
+function docmap(ctx: DirectiveCtx): string {
+  const { g, link } = ctx;
+  // short labels in the map: [Feature BRD](…) -> [BRD](…)
+  const docs = (n: KbNode) => (ctx.docs?.(n) ?? "").replace(/\[(?:[\w ]+ )?(BRD|TDD)\]/g, "[$1]").replace(/\), \[/g, ") · [");
+  const out: string[] = [];
+  const product = g.select("Product")[0];
+  if (product && docs(product)) out.push(`**Application**: ${docs(product)}`, "");
+  const services = g.select("Service").filter((n) => docs(n));
+  if (services.length) out.push("**Services**", "", ...services.map((s) => `- ${link(s)}${s.fm.attrs.role ? ` (${s.fm.attrs.role})` : ""}: ${docs(s)}`), "");
+  const caps = g.select("Capability").filter((n) => docs(n));
+  if (caps.length) out.push("**Capabilities**", "", ...caps.map((c) => `- ${link(c)}: ${docs(c)}`), "");
+  const mods = g.select({ type: "Module", top: true });
+  const feats = g.select("Feature").filter((f) => docs(f));
+  const byMod = new Map<string, KbNode[]>();
+  for (const f of feats) {
+    const k = g.topModuleOf(f)?.fm.id ?? "~";
+    (byMod.get(k) ?? byMod.set(k, []).get(k)!).push(f);
+  }
+  const feature = (f: KbNode) => `  - ${link(f)}${typeof f.fm.attrs.kind === "string" ? ` _${f.fm.attrs.kind}_` : ""}: ${docs(f)}`;
+  const shown = mods.filter((m) => docs(m) || byMod.has(m.fm.id));
+  if (shown.length || byMod.has("~")) {
+    out.push("**Modules and their features**", "");
+    for (const m of shown) out.push(`- **${link(m)}**${docs(m) ? `: ${docs(m)}` : ""}`, ...(byMod.get(m.fm.id) ?? []).map(feature));
+    if (byMod.has("~")) out.push("- _Not in a module yet_", ...byMod.get("~")!.map(feature));
+  }
+  return out.join("\n").trim() || "_No documents in the set yet: add brd-product, tdd-application, tdd-service, brd-module, tdd-module, brd-feature and tdd-feature to `docs` in kb.yaml._";
+}
+
+/** The facts of the page a per-node document is for, as a two-column table. */
+function facts(ctx: DirectiveCtx): string {
+  const { g, link, self } = ctx;
+  if (!self) throw new Error("facts: needs a per-node template (each:)");
+  const a = self.fm.attrs as Record<string, unknown>;
+  const rows: [string, string][] = [["Page", `${link(self)} \`${self.fm.id}\``], ["Status", `${STATUS_ICON[self.fm.status] ?? ""} ${self.fm.status}${self.fm.tags.includes("inferred") ? " (inferred from the code: to be confirmed)" : ""}`]];
+  if (self.fm.type === "Feature") {
+    const area = g.moduleOf(self);
+    const top = g.topModuleOf(self);
+    const parts = g.in(self.fm.id, "implements");
+    rows.push(
+      ["Kind", typeof a.kind === "string" ? (KIND_TEXT[a.kind] ?? a.kind) : "not classified yet"],
+      ["Module", top ? `${link(top)}${area && area.fm.id !== top.fm.id ? ` (area ${link(area)})` : ""}` : ""],
+      ["Capability", g.out(self.fm.id, "realizes").map(link).join(", ")],
+      ["Built from", parts.map(link).join(", ")],
+      ["Runs in", uniq(parts.map((p) => g.serviceOf(p))).map(link).join(", ")],
+    );
+  } else if (self.fm.type === "Module") {
+    const areas = g.select({ type: "Module", within: self.fm.id, self: false });
+    const feats = g.select({ type: "Feature", within: self.fm.id });
+    const kinds = new Map<string, number>();
+    for (const f of feats) kinds.set(String(f.fm.attrs.kind ?? "unclassified"), (kinds.get(String(f.fm.attrs.kind ?? "unclassified")) ?? 0) + 1);
+    rows.push(
+      ["Areas of the code", areas.map(link).join(", ")],
+      ["Features", feats.length ? `${feats.length} (${[...kinds].map(([k, n]) => `${n} ${k}`).join(", ")})` : ""],
+      ["Capabilities", uniq(feats.flatMap((f) => g.out(f.fm.id, "realizes"))).map(link).join(", ")],
+      ["Runs in", g.select({ type: "Service", within: self.fm.id }).map(link).join(", ")],
+      ["Kind", a.technical ? "technical (no business features)" : a.declared ? "declared in the code" : ""],
+    );
+  } else if (self.fm.type === "Capability") rows.push(["Features", g.in(self.fm.id, "realizes").map(link).join(", ")]);
+  if (ctx.docs?.(self)) rows.push(["Other documents", ctx.docs(self)]);
+  return ["| | |", "|---|---|", ...rows.filter(([, v]) => v).map(([k, v]) => `| **${k}** | ${v} |`)].join("\n");
+}
+
+/** Which other modules a module depends on and which depend on it, and through what (calls, data). */
+function moduleDeps(ctx: DirectiveCtx, empty: string): string {
+  const { g, link, self } = ctx;
+  if (!self || self.fm.type !== "Module") throw new Error("moduledeps: needs each: Module");
+
+  const uses = new Map<string, Set<string>>();
+  const usedBy = new Map<string, Set<string>>();
+  const note = (m: Map<string, Set<string>>, mod: KbNode | undefined, how: string) => {
+    if (!mod || mod.fm.id === self.fm.id) return;
+    (m.get(mod.fm.id) ?? m.set(mod.fm.id, new Set()).get(mod.fm.id)!).add(how);
+  };
+  for (const n of g.nodes) {
+    if (n.fm.status === "deprecated" || !["Page", "Component", "Endpoint", "Form", "Interaction"].includes(n.fm.type)) continue;
+    const from = g.topModuleOf(n);
+    if (!from) continue;
+    for (const rel of ["calls", "reads", "writes"] as EdgeType[])
+      for (const t of g.out(n.fm.id, rel)) {
+        const to = g.topModuleOf(t);
+        if (!to || to.fm.id === from.fm.id) continue;
+        const how = `${rel === "calls" ? "calls" : rel} ${t.fm.title}`;
+        if (from.fm.id === self.fm.id) note(uses, to, how);
+        else if (to.fm.id === self.fm.id) note(usedBy, from, `${n.fm.title} ${how}`);
+      }
+  }
+
+  const rows = (m: Map<string, Set<string>>, dir: string) =>
+    [...m].sort().map(([id, how]) => `| ${dir} | ${link(g.byId.get(id)!)} | ${[...how].sort().slice(0, 6).map(escapeMd).join("; ")}${how.size > 6 ? ` and ${how.size - 6} more` : ""} |`);
+  const all = [...rows(uses, "uses"), ...rows(usedBy, "used by")];
+  return all.length ? ["| | Module | Through |", "|---|---|---|", ...all].join("\n") : empty;
 }

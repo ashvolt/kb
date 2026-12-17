@@ -341,13 +341,17 @@ export function createApp(opts: StudioOptions & { token?: string }) {
     const docs = await nodeDocs(byName, templates.map((t) => t.name), graph);
     let t = byName.get(name);
     let self: (typeof nodes)[number] | undefined;
-    const outPath = name === "index" ? "index.md" : `_docs/${name}.md`;
-    if (!t || name.includes("/")) {
+    let outPath = name === "index" ? "index.md" : `_docs/${name}.md`;
+    if (t && !name.includes("/")) {
+      // a template that says where its document goes (application/brd.md)
+      const single = [...docs.values()].flat().find((d) => d.single && d.template === name);
+      if (single) outPath = single.path;
+    } else {
       const hit = [...docs].flatMap(([id, ds]) => ds.map((d) => ({ id, d }))).find((x) => x.d.path === outPath);
       if (!hit) return undefined;
       t = byName.get(hit.d.template);
-      self = nodes.find((n) => n.fm.id === hit.id);
-      if (!t || !self) return undefined;
+      self = hit.d.single ? undefined : nodes.find((n) => n.fm.id === hit.id);
+      if (!t || (!self && !hit.d.single)) return undefined;
     }
     const r = renderTemplate(await readFile(t.file, "utf8"), { nodes, graph, manifest, outPath, templateName: t.name, self, docs });
     return { name, template: t.name, title: self ? `${t.title}: ${self.fm.title}` : t.title, path: outPath, markdown: r.markdown, warnings: r.warnings };

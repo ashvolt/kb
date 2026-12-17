@@ -239,14 +239,7 @@ export function testIdeas({ g, link }: DetailCtx, empty: string): string {
 // ---------------------------------------------------------------------------- helpers
 
 export function moduleOf(g: Graph, n: KbNode): KbNode | undefined {
-  const own = g.out(n.fm.id, "part_of").find((m) => m.fm.type === "Module");
-  if (own || n.fm.type !== "Feature") return own;
-  // a feature found in a document has no module yet: the area most of its screens and APIs belong to
-  const votes = new Map<string, number>();
-  for (const m of g.in(n.fm.id, "implements"))
-    for (const mod of g.out(m.fm.id, "part_of").filter((x) => x.fm.type === "Module")) votes.set(mod.fm.id, (votes.get(mod.fm.id) ?? 0) + 1);
-  const best = [...votes].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
-  return best ? g.byId.get(best[0]) : undefined;
+  return n.fm.type === "Component" ? g.out(n.fm.id, "part_of").find((m) => m.fm.type === "Module") : g.moduleOf(n);
 }
 
 function uniqNodes(ns: KbNode[]): KbNode[] {

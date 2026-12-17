@@ -9,7 +9,8 @@ import { Graph, linker } from "./query.js";
 import { threadCsv, threadRows } from "./rtm.js";
 import { generateLayout } from "./layout.js";
 import { buildOpenApi } from "./openapi.js";
-import { eachOutPath, parseTemplate } from "./fills.js";
+import { applyConditions, eachOutPath, parseTemplate, singleOutPath, type TemplateMeta } from "./fills.js";
+import { getPath } from "./query.js";
 import fg from "fast-glob";
 
 export const DOCS_DIR = "_docs";
@@ -59,6 +60,21 @@ export interface NodeDoc {
   label: string;
   /** Relative to the KB root. */
   path: string;
+  /** A template without `each` that says where it goes (`out:`): listed under the product, rendered without a node. */
+  single?: boolean;
+}
+
+/** The nodes a per-node template is rendered for. */
+export function eachTargets(g: Graph, meta: TemplateMeta): KbNode[] {
+  if (!meta.each) return [];
+  // a stale page is no longer found in the code: it keeps its page, but gets no document
+  return g.select(meta.top ? { type: meta.each, top: true } : meta.each).filter((n) => n.fm.status !== "stale");
+}
+
+/** Where a template's document for one node (or the template's only document) goes, relative to the KB root. */
+export function docPath(name: string, meta: TemplateMeta, g: Graph, n?: KbNode): string {
+  if (!meta.each || !n) return `${DOCS_DIR}/${singleOutPath(name, meta)}`;
+  return `${DOCS_DIR}/${eachOutPath(name, meta, n.fm.id, meta.out?.includes("{module}") ? g.topModuleOf(n)?.fm.id : undefined)}`;
 }
 export type NodeDocs = Map<string, NodeDoc[]>;
 
@@ -74,12 +90,18 @@ export async function nodeDocs(templates: Map<string, { file: string }>, wanted:
     } catch {
       continue;
     }
-    if (!parsed.meta.each) continue;
     const h1 = /^#\s+(.+)$/m.exec(parsed.body)?.[1] ?? "";
-    const label = h1.replace(/\s*[:\-–—]?\s*\{\{\s*self\.\w+\s*\}\}.*$/, "").trim() || name;
-    for (const n of graph.select(parsed.meta.each)) {
+    const label = h1.replace(/\s*[:\-–—]?\s*\{\{\s*(self|product)\.\w+\s*\}\}.*$/, "").trim() || name;
+    if (!parsed.meta.each) {
+      const product = graph.select("Product")[0];
+      if (!parsed.meta.out || !product) continue;
+      const list = out.get(product.fm.id) ?? out.set(product.fm.id, []).get(product.fm.id)!;
+      list.push({ template: name, label, path: docPath(name, parsed.meta, graph), single: true });
+      continue;
+    }
+    for (const n of eachTargets(graph, parsed.meta)) {
       const list = out.get(n.fm.id) ?? out.set(n.fm.id, []).get(n.fm.id)!;
-      list.push({ template: name, label, path: `${DOCS_DIR}/${eachOutPath(name, parsed.meta, n.fm.id)}` });
+      list.push({ template: name, label, path: docPath(name, parsed.meta, graph, n) });
     }
   }
   return out;
@@ -89,7 +111,12 @@ const BLOCK_RE = /^```kbx[ \t]*\n([\s\S]*?)^```[ \t]*$/gm;
 
 /** Render a template string. Bad directives become a visible warning in the output, not a crash. */
 export function renderTemplate(template: string, opts: RenderOptions & { graph?: Graph }): { markdown: string; warnings: string[] } {
-  const g = opts.graph ?? new Graph(opts.nodes);
+  let g = opts.graph ?? new Graph(opts.nodes);
+  try {
+    if (parseTemplate(template).meta.current) g = new Graph(g.nodes.filter((n) => n.fm.status !== "stale"));
+  } catch {
+    /* reported below */
+  }
   const link = linker(opts.outPath);
   const warnings: string[] = [];
   const product = g.select("Product")[0];
@@ -113,6 +140,7 @@ export function renderTemplate(template: string, opts: RenderOptions & { graph?:
     warnings.push(`${opts.templateName}: front matter: ${(e as Error).message}`);
     source = template;
   }
+  source = applyConditions(source, opts.self, getPath);
   let body = source.replace(BLOCK_RE, (_m, yaml: string) => {
     try {
       const spec = YAML.parse(yaml);
@@ -182,24 +210,29 @@ export async function generateDocs(opts: { store: KbStore; manifest: Manifest; o
       report.warnings.push(`${name}: front matter: ${(e as Error).message}`);
     }
     if (!meta.each) {
-      await emit(`${DOCS_DIR}/${name}.md`, name);
+      await emit(docPath(name, meta, graph), name);
       continue;
     }
-    // one document per node of the type; documents of nodes that are gone or retired are removed
-    const each = graph.select(meta.each);
+    // one document per node of the type; documents of nodes that are gone, retired or moved are removed
     const keep = new Set<string>();
-    for (const n of each) {
-      const rel = `${DOCS_DIR}/${eachOutPath(name, meta, n.fm.id)}`;
+    for (const n of eachTargets(graph, meta)) {
+      const rel = docPath(name, meta, graph, n);
       keep.add(rel);
       await emit(rel, name, n);
     }
-    const pattern = `${DOCS_DIR}/${eachOutPath(name, meta, "*")}`;
+    const pattern = `${DOCS_DIR}/${eachOutPath(name, meta, "*", "*")}`;
     for (const old of await fg(pattern, { cwd: opts.store.root, onlyFiles: true })) {
       if (keep.has(old)) continue;
       const text = await readFile(opts.store.abs(old), "utf8").catch(() => "");
       if (!text.startsWith(`<!-- Generated by kbx from template "${name}".`)) continue; // not ours
       await rm(opts.store.abs(old), { force: true });
       report.removed.push(old);
+      // folders the document leaves empty (a feature that moved to another module)
+      for (let dir = path.posix.dirname(old); dir.startsWith(`${DOCS_DIR}/`); dir = path.posix.dirname(dir)) {
+        const left = await readdir(opts.store.abs(dir)).catch(() => ["?"]);
+        if (left.length) break;
+        await rm(opts.store.abs(dir), { recursive: true, force: true });
+      }
     }
   }
   // the traceability thread as a spreadsheet, next to the traceability document

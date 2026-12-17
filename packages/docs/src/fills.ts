@@ -7,8 +7,17 @@ import { NODE_TYPE_NAMES, getAutoBlock, type KbNode, type NodeType } from "@kbx/
  * A template may start with front matter:
  *   ---
  *   each: Capability                 # render once per node of this type
- *   out: capabilities/{id}/brd.md    # where, under _docs/ ({id} = the node's id)
+ *   out: capabilities/{id}/brd.md    # where, under _docs/ ({id} = the node's id;
+ *                                    #   {module} = the id of the module it belongs to)
+ *   top: true                        # each: Module only - the modules others are grouped under
+ *   current: true                    # leave stale pages (no longer in the code) out of the document
  *   ---
+ * A template without `each` may still say where it goes (`out: application/brd.md`).
+ *
+ * A part of a template can depend on the node it is rendered for:
+ *   <!-- kbx:if attrs.kind = workflow | change | system | - -->  (- = not set; != for "not one of")
+ *   …
+ *   <!-- kbx:end -->
  *
  * A `fill` block declares a section a generator writes onto a KB page, and renders it:
  *   ```kbx
@@ -40,6 +49,10 @@ export interface FillSpec {
 export interface TemplateMeta {
   each?: NodeType;
   out?: string;
+  /** each: Module - only top modules (not part of another module). */
+  top?: boolean;
+  /** Only what is in the code now: stale pages are left out of the document entirely. */
+  current?: boolean;
 }
 
 const FRONT_RE = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*\n/;
@@ -59,15 +72,42 @@ export function parseTemplate(text: string): { meta: TemplateMeta; body: string 
   }
   if (raw.out !== undefined) {
     const out = String(raw.out);
-    if (!out.includes("{id}") || out.includes("..") || out.startsWith("/") || !out.endsWith(".md")) throw new Error(`out: must be a relative .md path containing {id} (got "${out}")`);
+    if (out.includes("..") || out.startsWith("/") || !out.endsWith(".md")) throw new Error(`out: must be a relative .md path (got "${out}")`);
+    if (meta.each && !out.includes("{id}")) throw new Error(`out: must contain {id} when the template has each: (got "${out}")`);
+    if (!meta.each && /\{(id|module)\}/.test(out)) throw new Error(`out: {id} and {module} need each: (got "${out}")`);
     meta.out = out;
+  }
+  if (raw.current !== undefined) meta.current = raw.current === true;
+  if (raw.top !== undefined) {
+    if (meta.each !== "Module") throw new Error("top: only with each: Module");
+    meta.top = raw.top === true;
   }
   return { meta, body: src.slice(m[0].length) };
 }
 
-/** Output path of a per-node template for one node, under _docs/. */
-export function eachOutPath(name: string, meta: TemplateMeta, id: string): string {
-  return (meta.out ?? `${name}/{id}.md`).replace(/\{id\}/g, id);
+/** Output path of a per-node template for one node, under _docs/ ({module}: the module it belongs to, or `no-module`). */
+export function eachOutPath(name: string, meta: TemplateMeta, id: string, module = "no-module"): string {
+  return (meta.out ?? `${name}/{id}.md`).replace(/\{id\}/g, id).replace(/\{module\}/g, module);
+}
+
+/** Output path of a template without `each`, under _docs/. */
+export const singleOutPath = (name: string, meta: TemplateMeta) => meta.out ?? `${name}.md`;
+
+const IF_RE = /<!--\s*kbx:if\s+([\w.]+)\s*(!?=)\s*([^>]*?)\s*-->\n?([\s\S]*?)<!--\s*kbx:end\s*-->\n?/g;
+
+/**
+ * Keep or drop the `<!-- kbx:if path = a | b | - -->` … `<!-- kbx:end -->` parts of a template for one node
+ * (`-` matches a field that is not set). Without a node every part is kept.
+ */
+export function applyConditions(body: string, self: KbNode | undefined, get: (n: KbNode, key: string) => unknown): string {
+  return body.replace(IF_RE, (_m, key: string, op: string, vals: string, inner: string) => {
+    if (!self) return inner;
+    const v = get(self, key);
+    const want = vals.split("|").map((x) => x.trim()).filter(Boolean);
+    const unset = v === undefined || v === null || v === "";
+    const hit = want.some((w) => (w === "-" ? unset : !unset && String(v) === w));
+    return (op === "=") === hit ? inner : "";
+  });
 }
 
 /** Validate and normalise one `fill` directive. */
@@ -142,7 +182,7 @@ export function fillGaps(templates: { name: string; text: string }[], nodes: KbN
     } catch {
       continue;
     }
-    const each = meta.each ? nodes.filter((n) => n.fm.type === meta.each && n.fm.status !== "deprecated") : [];
+    const each = meta.each ? nodes.filter((n) => n.fm.type === meta.each && n.fm.status !== "deprecated" && n.fm.status !== "stale" && (!meta.top || !(n.fm.edges.part_of ?? []).some((p) => nodes.some((m) => m.fm.id === p && m.fm.type === "Module" && m.fm.status !== "deprecated")))) : [];
     for (const f of templateFills(t.text)) {
       const targets = f.of === "product" || !meta.each ? (product ? [product] : []) : each;
       for (const n of targets) {

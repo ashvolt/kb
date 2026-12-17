@@ -4,4 +4,4 @@ export { Graph, summaryOf, firstSentence, sectionOf, type Filter } from "./query
 export { buildOpenApi, compareOpenApi, parseOpenApi, openApiPath, fieldSchema, type OpenApiResult, type OpenApiComparison } from "./openapi.js";
 export { generateLayout, listLayouts, layoutDir, layoutFiles, layoutNeeds, renderLayoutPage, newLayoutPage, editableTemplate, type TemplateRef, type EditableTemplate, type LayoutInfo, type LayoutFile, type LayoutFileKind, type LayoutNeed, type LayoutPage } from "./layout.js";
 export { threadRows, threadTable, threadCsv, type ThreadRow } from "./rtm.js";
-export { parseTemplate, templateFills, fillSpec, fillBlock, fillText, fillGaps, isTbd, eachOutPath, type FillSpec, type FillFrom, type FillGap, type TemplateMeta } from "./fills.js";
+export { parseTemplate, templateFills, fillSpec, fillBlock, fillText, fillGaps, isTbd, eachOutPath, singleOutPath, applyConditions, type FillSpec, type FillFrom, type FillGap, type TemplateMeta } from "./fills.js";

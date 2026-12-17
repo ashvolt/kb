@@ -104,25 +104,26 @@ export class SourceCache {
    * The member's code plus the app's own code it uses: the bodies of helpers it calls, and the components it
    * renders (<Settings />), two levels deep. A page that only wraps a component then says what the component does.
    */
-  async traced(n: KbNode | undefined): Promise<string> {
+  async traced(n: KbNode | undefined, o: { components?: boolean } = {}): Promise<string> {
     const ref = n?.fm.evidence.code[0]?.replace(/#.*$/, "");
     if (!ref) return "";
-    return this.traceFile(path.resolve(this.repo, ref), 2, new Set());
+    return this.traceFile(path.resolve(this.repo, ref), 2, new Set(), o.components !== false);
   }
 
-  private async traceFile(file: string, depth: number, seen: Set<string>): Promise<string> {
+  /** components: false follows only the helpers the code calls, not the components it renders (what the code itself calls). */
+  private async traceFile(file: string, depth: number, seen: Set<string>, components = true): Promise<string> {
     seen.add(file);
     const code = await this.read(file);
     const out = [code];
     if (depth <= 0) return code;
     for (const { names, spec, defaultName } of importsOf(code)) {
       const called = names.filter((x) => new RegExp(`\\b${x}\\s*\\(`).test(code));
-      const rendered = names.filter((x) => /^[A-Z]/.test(x) && new RegExp(`<${x}[\\s/>]`).test(code));
+      const rendered = components ? names.filter((x) => /^[A-Z]/.test(x) && new RegExp(`<${x}[\\s/>]`).test(code)) : [];
       if (!called.length && !rendered.length) continue;
       const target = await this.resolve(spec, file);
       if (!target) continue;
       // a default import is the file's main thing: follow the whole file
-      if (defaultName && (called.includes(defaultName) || rendered.includes(defaultName)) && !seen.has(target)) out.push(await this.traceFile(target, depth - 1, seen));
+      if (defaultName && (called.includes(defaultName) || rendered.includes(defaultName)) && !seen.has(target)) out.push(await this.traceFile(target, depth - 1, seen, components));
       for (const name of [...new Set([...called, ...rendered])].filter((x) => x !== defaultName).slice(0, 12)) out.push(await this.body(target, name, 3));
     }
     return out.join("\n").slice(0, 400_000);
@@ -230,6 +231,52 @@ export function endpointPatterns(nodes: KbNode[]): { id: string; re: RegExp }[] 
     out.push({ id: n.fm.id, re: new RegExp(`['"\`]/${body}/?(?:\\?[^'"\`]*)?['"\`]`) });
   }
   return out;
+}
+
+/**
+ * The endpoints a piece of code calls: a literal path of an endpoint, with the method the call uses
+ * (`method: "POST"` next to it, `.post(` before it, GET otherwise); an endpoint for any method matches every call.
+ */
+export function callsIn(code: string, nodes: KbNode[]): Set<string> {
+  const hit = new Set<string>();
+  // "/api/documents/" + id + "/fields" -> "/api/documents/${x}/fields", so a path built in pieces is one path
+  const part = /[\w$.]+(?:\([^()]*\)|\[[^\]]*\])?/.source;
+  let prev = "";
+  while (prev !== code) {
+    prev = code;
+    code = code.replace(new RegExp(`(['"\\x60])\\s*\\+\\s*${part}\\s*\\+\\s*\\1`, "g"), "${x}");
+  }
+  code = code.replace(new RegExp(`(['"\\x60])\\s*\\+\\s*${part}(?=\\s*[,)])`, "g"), "${x}$1");
+  const byRe = new Map<string, { re: RegExp; ids: string[] }>();
+  for (const p of endpointPatterns(nodes)) {
+    const k = p.re.source;
+    const cur = byRe.get(k) ?? byRe.set(k, { re: new RegExp(k, "g"), ids: [] }).get(k)!;
+    cur.ids.push(p.id);
+  }
+  const byId = new Map(nodes.map((n) => [n.fm.id, n]));
+  // where each literal matched: a literal several paths match (/api/auth/forgot-password and /api/auth/:param)
+  // goes to the most specific one, the path with the fewest parameters
+  const at = new Map<number, { params: number; ids: string[] }[]>();
+  for (const { re, ids } of byRe.values()) {
+    re.lastIndex = 0;
+    const params = (re.source.match(/\[\^/g) ?? []).length;
+    for (const m of code.matchAll(re)) {
+      const i = m.index ?? 0;
+      const after = code.slice(i, i + 300);
+      const before = code.slice(Math.max(0, i - 40), i);
+      const method = (/\bmethod\s*:\s*['"`](\w+)['"`]/i.exec(after)?.[1] ?? /\.(get|post|put|patch|delete)\s*(?:<[^>]*>)?\s*\(\s*$/i.exec(before)?.[1] ?? "GET").toUpperCase();
+      const fits = ids.filter((id) => {
+        const em = String(byId.get(id)?.fm.attrs.method ?? "ANY").toUpperCase();
+        return em === method || em === "ANY" || em === "ALL";
+      });
+      if (fits.length) (at.get(i) ?? at.set(i, []).get(i)!).push({ params, ids: fits });
+    }
+  }
+  for (const cands of at.values()) {
+    const best = Math.min(...cands.map((c) => c.params));
+    for (const c of cands) if (c.params === best) for (const id of c.ids) hit.add(id);
+  }
+  return hit;
 }
 
 export async function shapeOf(f: ShapeInput, nodes: KbNode[], byId: Map<string, KbNode>, src: SourceCache, patterns: { id: string; re: RegExp }[]): Promise<Shape> {

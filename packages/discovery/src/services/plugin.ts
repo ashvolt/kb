@@ -23,7 +23,7 @@ import path from "node:path";
 import fg from "fast-glob";
 import { makeId, slugify, stableHash, type KbNode, type NodeDraft } from "@kbx/spec";
 import { definePlugin } from "../plugin.js";
-import { endpointPatterns, SourceCache } from "../features/refine.js";
+import { callsIn, SourceCache } from "../features/refine.js";
 import { topModuleOf } from "../modules/plugin.js";
 
 export const SERVICES_PLUGIN_ID = "discovery.services";
@@ -161,18 +161,21 @@ export const servicesPlugin = definePlugin({
       if (u.role === "library" && mine.length && mine.every((n) => n.fm.type === "Entity")) (u.role = "database"), (u.because = `${u.because}; holds the data model`);
     }
 
-    // runtime calls: screens of one unit calling APIs of another
+    // runtime calls: the APIs each screen and component calls, through the helpers it uses (api/signDocument.ts);
+    // recorded as `calls` links, and summed up as calls from one service to another
     const src = new SourceCache(ctx.repo);
-    const patterns = endpointPatterns(live);
+    const endpoints = live.filter((n) => n.fm.type === "Endpoint");
     const epUnit = new Map<string, string>();
     for (const [dir, ns] of held) for (const n of ns) if (n.fm.type === "Endpoint") epUnit.set(n.fm.id, dir);
     const calls = new Map<string, Map<string, Set<string>>>(); // from dir -> to dir -> endpoint ids
+    const callLinks: NodeDraft[] = [];
     for (const [dir, ns] of held)
       for (const n of ns) {
         if (n.fm.type !== "Page" && n.fm.type !== "Component") continue;
-        const hit = new Set<string>(n.fm.edges.calls ?? []);
-        const code = await src.traced(n);
-        for (const p of patterns) if (p.re.test(code)) hit.add(p.id);
+        const found = endpoints.length ? callsIn(await src.traced(n, { components: false }), endpoints) : new Set<string>();
+        // every call found, also ones already linked: a link this plugin stops claiming is withdrawn
+        if (found.size) callLinks.push({ id: n.fm.id, type: n.fm.type, title: n.fm.title, edges: { calls: [...found].sort() }, fingerprint: "services.calls" });
+        const hit = new Set<string>([...(n.fm.edges.calls ?? []), ...found]);
         for (const e of hit) {
           const to = epUnit.get(e);
           if (!to || to === dir) continue;
@@ -229,7 +232,8 @@ export const servicesPlugin = definePlugin({
     for (const u of services) roles.set(u.role, (roles.get(u.role) ?? 0) + 1);
     const workspace = units.find((u) => u.workspaceRoot);
     if (workspace && services.every((u) => u.role === "library" || u.role === "database")) warnings.push("a workspace with only libraries: no app found to run");
-    return { drafts, warnings, stats: { services: services.length, ...Object.fromEntries(roles), "cross-calls": [...calls.values()].reduce((n, m) => n + m.size, 0) } };
+    drafts.push(...callLinks);
+    return { drafts, warnings, stats: { services: services.length, ...Object.fromEntries(roles), "cross-calls": [...calls.values()].reduce((n, m) => n + m.size, 0), "calls found": callLinks.reduce((n, d) => n + (d.edges?.calls?.length ?? 0), 0) } };
   },
 });
 

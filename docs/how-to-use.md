@@ -415,6 +415,21 @@ Set `discovery.options.figma.files` to a Figma file URL and `FIGMA_TOKEN`, then 
   - Business sections come only from your documents and interview answers (quoted); the rest from the KB and the repository's config files.
   - What no source states is TBD with an open question.
   - Edit templates in `kb/_templates/` (or in the studio: Edit template).
+- **The document set, grouped by module** (built in; a `kb.yaml` that lists its documents adds `brd-product`, `tdd-application`, `tdd-service`, `brd-module`, `tdd-module`, `brd-feature`, `tdd-feature`):
+
+  ```
+  kb/_docs/
+    application/brd.md, tdd.md          short product BRD (with the map of every document), application TDD
+    services/<id>/tdd.md                one per codebase (kbx discover -p services)
+    capabilities/<id>/brd.md            one per capability
+    modules/<id>/brd.md, tdd.md         one per module (kbx discover -p modules); its areas are sections
+    modules/<id>/features/<id>/brd.md, tdd.md
+  ```
+
+  - A feature's TDD is full (APIs with requests, responses and checks, data with fields, rules) for workflow, change and system features, short (parts, APIs, data) for access and read ones.
+  - Pages no longer found in the code (stale) get no document. A feature that moves module moves its documents.
+  - `kbx discover -p docs` writes the model sections: the product summary, each module's purpose and design overview.
+  - Run `kbx discover -p services` before, so screens are linked to the APIs they call through shared helpers.
 - **SDLC tree:** `kbx docs --layout sdlc` (or `layouts: [sdlc]` in `kb.yaml`) writes `kb/_sdlc/`, folders 00 to 15, filled from the KB. Folders only people can write get a template and a sample, and are never overwritten.
 - **OpenAPI:** `kbx export openapi` writes `kb/_docs/openapi.json` from the KB. `--compare <file>` checks an existing spec against the code.
 
