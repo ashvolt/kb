@@ -297,6 +297,18 @@ async function lockedApp() {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, seen, base: `http://127.0.0.1:${server.address().port}` })));
 }
 
+test("ids for routes from the app's own JSON lists", async () => {
+  const { idsOfList, routeFromLists } = await import("../dist/index.js");
+  assert.deepEqual(idsOfList([{ id: 7, title: "a" }, { id: 9 }]), ["7", "9"]);
+  assert.deepEqual(idsOfList({ data: [{ uuid: "u-1" }] }), ["u-1"]);
+  assert.deepEqual(idsOfList({ id: 3 }), []);
+  const lists = new Map([["/api/documents", ["7", "9"]], ["/api/users/me", []]]);
+  assert.equal(routeFromLists("/documents/:id", lists), "/documents/7");
+  assert.equal(routeFromLists("/documents/:id/sign", lists), "/documents/7/sign");
+  assert.equal(routeFromLists("/projects/:id", lists), undefined);
+  assert.equal(routeFromLists("/documents/:id/fields/:fieldId", lists), undefined);
+});
+
 test("autopilot: pauses for login, then walks each module; ids from links; nothing changed; a saved login is reused", { timeout: 180_000 }, async (t) => {
   const browser = await browserAvailable();
   if (!browser) return t.skip("no browser for playwright-core");
@@ -335,7 +347,7 @@ test("autopilot: pauses for login, then walks each module; ids from links; nothi
     assert.ok(proj.steps.find((s) => s.target?.label === "Details").calls.some((c) => c.path === "/api/details"));
     assert.ok(!kinds.some((k) => /Archive|Save|Sign in/.test(k)), "changing actions and submits are never clicked");
     const rep = r.sessions[1].session;
-    assert.deepEqual(rep.unreached, [{ path: "/reports/:reportId", why: "needs an id: none was linked from the pages walked before; set record.sampleIds" }]);
+    assert.deepEqual(rep.unreached, [{ path: "/reports/:reportId", why: "needs an id: no earlier page linked to one or listed one; set record.sampleIds" }]);
     const mutations = seen.filter((s) => !/^(GET|HEAD|OPTIONS) /.test(s) && s !== "POST /login");
     assert.deepEqual(mutations, [], "no changing request reached the app");
     for (const s of r.sessions) assert.doesNotMatch(await readFile(s.file, "utf8"), /SECRET-/);

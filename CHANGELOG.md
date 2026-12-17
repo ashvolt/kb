@@ -17,6 +17,13 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **record 1.2.0, journeys 1.2.1: fixes from a live Documenso run.** `kbx record` and `kbx record --auto` import
+  their sessions again (the `--import`/`--no-import` pair left the flag unset). The autopilot takes ids from the
+  app's own JSON lists (`GET /api/documents` → `/documents/1`) for apps that open rows by script, logs in with a
+  configured login in a clean browser (a saved login made the login page redirect away), counts `/404` and `/500`
+  pages as reached, and keeps the KB's route templates in "not reached" as written. Framework requests
+  (`/_next/data/…`, Vite, webpack) are no longer API calls. The panel is hidden in screenshots. A field with several
+  `<label for>` takes the first one. The screen flow labels an arrow only with the action right before it.
 - **journeys-generate 1.0.0, journeys 1.2.0: journey tests generated from the KB.** `kbx journeys generate [ids...]`
   writes one Playwright test file per feature (`e2e/kbx/<feature>.spec.ts`) for the workflows that change data. A
   model gets what the KB knows about the feature's screens (routes, actions with labels, controls and test ids, field

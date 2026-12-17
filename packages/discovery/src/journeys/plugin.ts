@@ -566,6 +566,8 @@ function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
       if (visits[visits.length - 1]?.key !== key) visits.push({ key, label: s.page ? title(s.page) : (s.screen ?? s.text.replace(/^(open|arrive at) /, "")), via: lastAct });
       lastAct = undefined;
     } else if (s.kind === "click" || s.kind === "submit" || s.kind === "select") lastAct = s.text.replace(/^(click|submit|select) /, "");
+    // only the action right before an arrival led there (typing, a mark or a typed address did not)
+    else if (s.kind !== "call") lastAct = undefined;
   }
   if (visits.length > 1) {
     const nodeOf = new Map<string, string>();

@@ -160,7 +160,7 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
         const rel = `shots/${String(shots.size + 1).padStart(3, "0")}.jpg`;
         try {
           const mask = (o.maskSelectors ?? ["input[type=password]", "[data-sensitive]"]).map((s) => page.locator(s));
-          const buf = await page.screenshot({ type: "jpeg", quality: 70, animations: "disabled", mask, timeout: 5_000, fullPage: !!o.fullPage });
+          const buf = await page.screenshot({ type: "jpeg", quality: 70, animations: "disabled", mask, timeout: 5_000, fullPage: !!o.fullPage, style: "kbx-recorder,kbx-login-prompt{visibility:hidden!important}" });
           await writeFile(path.join(sdir, rel), buf);
           shots.set(index, rel);
         } catch {
@@ -212,7 +212,7 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       return undefined;
     });
     await context.exposeBinding(STATE_BINDING, () => stateOf());
-    await context.addInitScript({ content: injectScript({ panel: o.panel !== false, title: `kbx · ${o.title}`, mode: o.drive ? "auto" : "manual" }) });
+    await context.addInitScript({ content: injectScript({ panel: o.panel !== false, title: `kbx · ${o.title}`, mode: o.mode === "manual" || !o.drive ? "manual" : "auto" }) });
     if (o.blockMutations)
       await context.route("**/*", (route) => (["GET", "HEAD", "OPTIONS"].includes(route.request().method()) ? route.continue() : route.abort("blockedbyclient")));
 

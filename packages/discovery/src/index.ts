@@ -27,6 +27,6 @@ export { recordSession, sessionSummary, showTrace, type RecordOptions, type Reco
 export { buildSession, canonicalJson, listSessions, readSession, writeSession, newSessionDir, slugOf, SESSION_SUFFIX, type RecordedSession, type SessionStep, type CallInfo, type RawEvent, type RawCall, type SessionListing } from "./record/session.js";
 export { injectScript } from "./record/inject.js";
 export { parseSession } from "./journeys/recordings.js";
-export { autopilot, planWalk, fillRoute, ensureLogin, DEFAULT_AVOID as AUTOPILOT_AVOID, type AutopilotOptions, type AutopilotResult, type ModuleWalk } from "./record/autopilot.js";
+export { autopilot, planWalk, fillRoute, routeFromLists, idsOfList, ensureLogin, DEFAULT_AVOID as AUTOPILOT_AVOID, type AutopilotOptions, type AutopilotResult, type ModuleWalk } from "./record/autopilot.js";
 export { generateJourneyTests, journeyFacts, checkTest, parsePlan, renderSpec, readStamp, targetFeatures, JOURNEY_PROMPT_VERSION, type GenerateReport as JourneyGenerateReport, type PlanTest } from "./journeys/generate.js";
 export { runJourneyTests, journeyRunCommand, type RunJourneysOptions } from "./journeys/run.js";

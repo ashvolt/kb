@@ -134,6 +134,8 @@ export interface BuildOptions {
   keepBaseUrl?: boolean;
 }
 
+/** The framework's own page-data and dev requests (Next.js, Nuxt, Vite, webpack): not the app's API. */
+const FRAMEWORK = /^\/(_next|_nuxt|__nextjs|@vite|@fs|__vite|sockjs-node|__webpack_hmr)\b/;
 const ASSET = /\.(m?js|css|map|png|jpe?g|gif|svg|ico|woff2?|ttf|otf|eot|webp|avif|mp4|webm|mp3|wasm|txt|html?)$/i;
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)$/i;
 const TARGET_KEYS = ["label", "role", "testId", "control", "selector", "tag"] as const;
@@ -171,7 +173,7 @@ function apiCall(c: RawCall, allowed: Set<string>): { method: string; path: stri
   }
   if (!/^https?:$/.test(u.protocol)) return undefined;
   if (!allowed.has(u.origin) && !LOCAL.test(u.hostname)) return undefined;
-  if (ASSET.test(u.pathname)) return undefined;
+  if (ASSET.test(u.pathname) || FRAMEWORK.test(u.pathname)) return undefined;
   return { method: c.method.toUpperCase(), path: scrubPath(u.pathname) };
 }
 
@@ -317,7 +319,8 @@ export function buildSession(o: BuildOptions): RecordedSession {
   if (o.keepBaseUrl || isLocalOrigin(base.origin)) session.baseUrl = base.origin;
   if (o.kbxVersion) session.kbxVersion = o.kbxVersion;
   // route templates from the KB (/reports/:reportId): kept as written; anything else is scrubbed
-  if (o.unreached?.length) session.unreached = o.unreached.map((u) => ({ path: /\/:[A-Za-z_]/.test(u.path) || !/\d/.test(u.path) ? clip(u.path, 200)! : scrubPath(u.path), why: clip(u.why, 160) ?? "" }));
+  // unreached paths are the KB's own route templates (/documents/:id, /404): kept as written
+  if (o.unreached?.length) session.unreached = o.unreached.map((u) => ({ path: clip(u.path, 200)!, why: clip(u.why, 160) ?? "" }));
   if (o.module) session.module = o.module;
   return session;
 }

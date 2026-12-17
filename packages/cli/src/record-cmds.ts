@@ -121,6 +121,8 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
       const rc = recordConfig(cfg);
       const store = new KbStore(cfg.kbAbs);
       const imp = process.argv.includes("--import");
+      // --import and --no-import share commander's "import" key, which leaves it unset: read the flag itself
+      const doImport = !process.argv.includes("--no-import");
 
       if (o.list) return void (await printSessions(rc.dirAbs, store));
       if (o.open) return void (await openTrace(rc.dirAbs, o.open, cfg.repoAbs));
@@ -199,7 +201,7 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
             for (const u of s.session.unreached ?? []) console.log(pc.yellow(`    ⚠ not reached ${u.path}: ${u.why}`));
           }
           if (a.stoppedBy !== "done") console.log(pc.dim(`  stopped (${a.stoppedBy}): the modules walked so far are kept`));
-          if (o.import && a.sessions.length) await importSessions(cfg, store, importJourneys);
+          if (doImport && a.sessions.length) await importSessions(cfg, store, importJourneys);
           return;
         }
         console.log(`${pc.bold("kbx record")} ${title}${role ? pc.dim(` as ${role.name}`) : ""} ${pc.dim(base.origin)}`);
@@ -233,7 +235,7 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
       console.log(pc.dim(`  session: ${rel(r.file)}${r.raw.trace ? ` · raw trace: ${rel(r.raw.trace)}` : ""}`));
       const unmatched = r.session.steps.filter((s) => s.kind !== "open" && s.kind !== "see" && !s.target).length;
       if (unmatched) console.log(pc.yellow(`  ⚠ ${unmatched} step(s) on elements with no name, test id or control: they will not link to actions`));
-      if (o.import) await importSessions(cfg, store, importJourneys);
+      if (doImport) await importSessions(cfg, store, importJourneys);
       else console.log(pc.dim("  not imported: kbx record --import"));
     });
 }

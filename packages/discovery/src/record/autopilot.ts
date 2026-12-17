@@ -106,6 +106,35 @@ export function fillRoute(route: string, samples: Map<string, string>, sampleIds
   return samples.get(route);
 }
 
+/**
+ * Ids the app listed in its own JSON answers (GET /api/documents → [{ "id": 1 }]), as a sample for a route
+ * with one id whose segment before it names the same thing (/documents/:id → /documents/1). For apps whose
+ * lists open a row by script instead of a link.
+ */
+export function routeFromLists(route: string, lists: Map<string, string[]>): string | undefined {
+  const params = route.match(/:[A-Za-z_]\w*|\{[^}]+\}|\*/g) ?? [];
+  if (params.length !== 1) return undefined;
+  const segs = route.split("/");
+  const at = segs.findIndex((x) => x === params[0]);
+  const noun = segs[at - 1]?.toLowerCase();
+  if (!noun || /[:*{]/.test(noun)) return undefined;
+  for (const [apiPath, ids] of lists) if (ids.length && apiPath.toLowerCase().replace(/\/$/, "").split("/").pop() === noun) return route.replace(params[0]!, encodeURIComponent(ids[0]!));
+  return undefined;
+}
+
+/** The ids in a JSON list answer: an array of objects with id (or uuid, or slug), or { data | items | results: [...] }. */
+export function idsOfList(body: unknown): string[] {
+  const arr = Array.isArray(body) ? body : body && typeof body === "object" ? ["data", "items", "results", "rows"].map((k) => (body as Record<string, unknown>)[k]).find(Array.isArray) : undefined;
+  if (!Array.isArray(arr)) return [];
+  const out: string[] = [];
+  for (const x of arr.slice(0, 20)) {
+    if (!x || typeof x !== "object") continue;
+    const id = ["id", "uuid", "slug"].map((k) => (x as Record<string, unknown>)[k]).find((v) => typeof v === "string" || typeof v === "number");
+    if (id !== undefined && String(id).length <= 80) out.push(String(id));
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- logging in, once
 
 export interface AutopilotOptions extends Omit<RecordOptions, "title" | "drive" | "path" | "launched" | "extra" | "mode" | "role"> {
@@ -168,7 +197,8 @@ export async function ensureLogin(browser: Browser, o: AutopilotOptions, log: (m
   const saved = path.join(authDir, `${name.replace(/[^\w.-]+/g, "_")}.json`);
   if (o.role?.storageState) return path.resolve(o.repo, o.role.storageState);
   await mkdir(authDir, { recursive: true });
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: existsSync(saved) ? saved : undefined });
+  // a scripted login starts clean: with the saved login loaded, the login page would only redirect away
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: !o.role?.login && existsSync(saved) ? saved : undefined });
   try {
     if (o.role?.login) {
       log(`logging in as ${name}`);
@@ -252,6 +282,7 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
   const sessions: RecordResult[] = [];
   let stoppedBy: RecordResult["stoppedBy"] = "done";
   const samples = new Map<string, string>();
+  const lists = new Map<string, string[]>();
   const allRoutes: Routable[] = o.nodes.filter((n) => n.fm.type === "Page" && typeof n.fm.attrs.route === "string").map((n) => ({ id: n.fm.id, template: n.fm.attrs.route as string }));
   try {
     const auth = await ensureLogin(browser, o, log);
@@ -268,15 +299,28 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
         blockMutations: !o.allowMutations,
         extra,
         async drive(c) {
+          c.page.on("response", (res) => {
+            const req = res.request();
+            if (req.method() !== "GET" || !/json/i.test(res.headers()["content-type"] ?? "") || res.status() >= 300) return;
+            const u = new URL(res.url());
+            if (u.origin !== base.origin && !(o.apiOrigins ?? []).includes(u.origin)) return;
+            void res
+              .json()
+              .then((b) => {
+                const ids = idsOfList(b);
+                if (ids.length) lists.set(u.pathname, ids);
+              })
+              .catch(() => {});
+          });
           await c.start();
           const unreached = extra.unreached!;
           for (const [k, p] of mod.pages.entries()) {
             if (!c.recording) return;
             while (c.paused && c.recording) await c.page.waitForTimeout(300);
             c.takeSkip();
-            const target = fillRoute(p.route, samples, o.sampleIds);
+            const target = fillRoute(p.route, samples, o.sampleIds) ?? routeFromLists(p.route, lists);
             if (!target) {
-              unreached.push({ path: p.route, why: "needs an id: none was linked from the pages walked before; set record.sampleIds" });
+              unreached.push({ path: p.route, why: "needs an id: no earlier page linked to one or listed one; set record.sampleIds" });
               continue;
             }
             c.say(`page ${k + 1}/${mod.pages.length}`);
@@ -285,13 +329,14 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
               unreached.push({ path: p.route, why: `did not load (${res.message.split("\n")[0]})` });
               continue;
             }
-            if (res && res.status() >= 400) {
+            // an error page answers with its own status (/404, /500): reached
+            if (res && res.status() >= 400 && !p.route.split("/").includes(String(res.status()))) {
               unreached.push({ path: p.route, why: `HTTP ${res.status()}` });
               continue;
             }
             await c.settle();
             const now = new URL(c.page.url()).pathname;
-            if ((o.loginPaths ?? DEFAULT_LOGIN_PATHS).some((g) => globMatch(g, now))) {
+            if (now !== new URL(target, base).pathname && (o.loginPaths ?? DEFAULT_LOGIN_PATHS).some((g) => globMatch(g, now))) {
               unreached.push({ path: p.route, why: `turned away (sent to ${now})` });
               continue;
             }

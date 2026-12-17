@@ -32,9 +32,10 @@ test("kbx record: --list, --import into a UserFlow, refusals before any browser 
     r = kbx("journeys", "run", "--url", "http://localhost:9");
     assert.notEqual(r.code, 0);
     assert.match(r.out, /disposable test environment/);
+    // with no model running it refuses; with one (a dev machine), the sample has no features with screens
     r = kbx("journeys", "generate");
-    assert.notEqual(r.code, 0);
-    assert.match(r.out, /needs a model|is not reachable/);
+    if (r.code !== 0) assert.match(r.out, /needs a model|is not reachable/);
+    else assert.doesNotMatch(r.out, /✓ e2e/);
     r = kbx("record", "Orders");
     assert.notEqual(r.code, 0);
     assert.match(r.out, /where does the app run\?/);

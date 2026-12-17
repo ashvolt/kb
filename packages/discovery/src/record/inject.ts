@@ -55,7 +55,8 @@ function labelOf(el) {
     if (clip(t)) return clip(t);
   }
   if (el.labels && el.labels.length) {
-    const t = Array.from(el.labels).map((l) => l.textContent).join(" ");
+    // the first label: pages that reuse an id give an input every label pointing at that id
+    const t = el.labels[0].textContent;
     if (clip(t)) return clip(t);
   }
   if (isField(el)) return clip(el.getAttribute("placeholder")) || clip(el.getAttribute("title"));
