@@ -1,0 +1,201 @@
+{
+  "background": [
+    {
+      "count": 3,
+      "method": "GET",
+      "p95Ms": 8,
+      "path": "/api/auth/session",
+      "status": 200
+    },
+    {
+      "count": 8,
+      "method": "GET",
+      "p95Ms": 19,
+      "path": "/api/users/me",
+      "status": 200
+    }
+  ],
+  "baseUrl": "http://localhost:3000",
+  "durationMs": 9904,
+  "kbxSession": 1,
+  "marks": [
+    {
+      "atStep": 9,
+      "label": "signer added"
+    }
+  ],
+  "mode": "manual",
+  "role": "user",
+  "startedAt": "2026-12-17T08:44:50.501Z",
+  "steps": [
+    {
+      "heading": "Dashboard",
+      "kind": "open",
+      "n": 1,
+      "path": "/dashboard",
+      "shot": "shots/001.jpg",
+      "t": 0,
+      "title": "Dashboard | Documenso"
+    },
+    {
+      "kind": "click",
+      "n": 2,
+      "shot": "shots/003.jpg",
+      "t": 811,
+      "target": {
+        "label": "Documents",
+        "role": "link",
+        "selector": "div.flex > div.hidden.sm:-my-px > a.border-transparent.inline-flex",
+        "tag": "a"
+      }
+    },
+    {
+      "calls": [
+        {
+          "durationMs": 18,
+          "method": "GET",
+          "path": "/api/documents",
+          "startT": 860,
+          "status": 200
+        }
+      ],
+      "heading": "Documents",
+      "kind": "see",
+      "n": 3,
+      "path": "/documents",
+      "shot": "shots/004.jpg",
+      "t": 836,
+      "title": "Documents | Documenso"
+    },
+    {
+      "kind": "click",
+      "n": 4,
+      "shot": "shots/005.jpg",
+      "t": 1858,
+      "target": {
+        "label": "Open Source Waiver (Example PDF)",
+        "selector": "tbody.divide-y.bg-white > tr.cursor-pointer > td.whitespace-nowrap.px-3",
+        "tag": "td"
+      }
+    },
+    {
+      "heading": "Open Source Waiver (Example PDF)",
+      "kind": "see",
+      "n": 5,
+      "path": "/documents/:param/recipients",
+      "shot": "shots/006.jpg",
+      "t": 1891,
+      "title": "\"Open Source Waiver (Example PDF)\"Recipients | Documenso"
+    },
+    {
+      "calls": [
+        {
+          "durationMs": 17,
+          "method": "POST",
+          "path": "/api/documents/:param/recipients",
+          "startT": 4788,
+          "status": 200
+        }
+      ],
+      "kind": "click",
+      "n": 6,
+      "shot": "shots/008.jpg",
+      "shows": [
+        "Saved."
+      ],
+      "t": 4778,
+      "target": {
+        "label": "Add Signer",
+        "role": "button",
+        "selector": "div.mt-10.overflow-hidden > form > button.inline-flex.gap-x-2",
+        "tag": "button"
+      }
+    },
+    {
+      "calls": [
+        {
+          "durationMs": 21,
+          "method": "POST",
+          "path": "/api/documents/:param/recipients",
+          "startT": 5914,
+          "status": 200
+        }
+      ],
+      "kind": "fill",
+      "n": 7,
+      "t": 5842,
+      "target": {
+        "control": "signers.4.email",
+        "role": "textbox",
+        "selector": "div.block.space-y-2 > div.focus-within:border-neon.focus-within:ring-neon > input.block.w-full",
+        "tag": "input"
+      }
+    },
+    {
+      "calls": [
+        {
+          "durationMs": 17,
+          "method": "POST",
+          "path": "/api/documents/:param/recipients",
+          "startT": 6297,
+          "status": 200
+        }
+      ],
+      "kind": "fill",
+      "n": 8,
+      "t": 6264,
+      "target": {
+        "control": "signers.4.name",
+        "role": "textbox",
+        "selector": "div.block.space-y-2 > div.focus-within:border-neon.focus-within:ring-neon > input.block.w-full",
+        "tag": "input"
+      }
+    },
+    {
+      "heading": "Settings",
+      "kind": "see",
+      "n": 9,
+      "path": "/settings/profile",
+      "shot": "shots/009.jpg",
+      "t": 7375,
+      "title": "Settings | Documenso"
+    },
+    {
+      "kind": "fill",
+      "n": 10,
+      "t": 8505,
+      "target": {
+        "control": "first-name",
+        "label": "Full Name",
+        "role": "textbox",
+        "selector": "#first-name",
+        "tag": "input"
+      }
+    },
+    {
+      "calls": [
+        {
+          "durationMs": 10,
+          "method": "PATCH",
+          "path": "/api/users",
+          "startT": 8577,
+          "status": 200
+        }
+      ],
+      "kind": "click",
+      "n": 11,
+      "shot": "shots/010.jpg",
+      "shows": [
+        "Saved!"
+      ],
+      "t": 8570,
+      "target": {
+        "label": "Save",
+        "role": "button",
+        "selector": "form.divide-y.lg:col-span-9 > div.py-6.px-4 > button.inline-flex.gap-x-2",
+        "tag": "button"
+      }
+    }
+  ],
+  "title": "Add a signer and rename profile"
+}
