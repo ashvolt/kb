@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { ApiError, api, type LayoutFile, type LayoutFileKind, type LayoutPage } from "../api";
 import { Editor } from "../Editor";
 import { Markdown } from "../Markdown";
+import { TemplateEditor } from "../TemplateEditor";
 import { go, href, useKb } from "../store";
 
 const KIND: Record<LayoutFileKind, { icon: string; label: string; hint: string }> = {
-  generated: { icon: "⚙️", label: "from the KB", hint: "Rebuilt from the knowledge base on every run. Change the KB pages it lists to change it." },
-  document: { icon: "📄", label: "document", hint: "A composed document (BRD, HLD…) rendered from the knowledge base. Change the KB pages it lists to change it." },
+  generated: { icon: "⚙️", label: "from the KB", hint: "Rebuilt from the knowledge base on every run. Change the KB pages it lists to change its content, or Edit layout to change the page itself." },
+  document: { icon: "📄", label: "document", hint: "A composed document (BRD, HLD…) rendered from the knowledge base. Change the KB pages it lists to change its content, or Edit template to change the document." },
   people: { icon: "✍️", label: "written by people", hint: "kbx cannot find this in code. Add pages to this folder: they are listed here." },
   template: { icon: "📋", label: "template", hint: "Copied once from the layout; yours to change. New pages in this folder start from it." },
   sample: { icon: "💡", label: "sample", hint: "An example page, copied once from the layout; yours to change." },
@@ -140,13 +141,15 @@ function LayoutPageView({ name, path, files, onCreated }: { name: string; path: 
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState(false);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     if (editing) return; // keep the person's edits; a save checks for changes on disk
     setErr(null);
     api.layoutPage(name, path).then(setPage, (e: Error) => setErr(e.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, path, version]);
+  }, [name, path, version, reload]);
 
   if (err) return <p className="error">{err}</p>;
   if (!page) return <p className="empty">Loading…</p>;
@@ -181,6 +184,19 @@ function LayoutPageView({ name, path, files, onCreated }: { name: string; path: 
     }
   };
 
+  if (editingTemplate)
+    return (
+      <article className="page">
+        <TemplateEditor
+          target={{ layout: name, path: page.path }}
+          onDone={(changed) => {
+            setEditingTemplate(false);
+            if (changed) setReload((x) => x + 1);
+          }}
+        />
+      </article>
+    );
+
   return (
     <article className="page">
       {conflict && (
@@ -209,6 +225,14 @@ function LayoutPageView({ name, path, files, onCreated }: { name: string; path: 
         {canAdd && (
           <button onClick={() => void add()} title="Add a page to this folder (starts from the folder's template)">
             + Add page here
+          </button>
+        )}
+        {!page.editable && (
+          <button
+            onClick={() => setEditingTemplate(true)}
+            title={page.kind === "document" ? "Change the document's template (headings, text, tables)" : "Change this page's layout: its text and which tables and lists it shows from the KB"}
+          >
+            {page.kind === "document" ? "Edit template" : "Edit layout"}
           </button>
         )}
         {page.editable &&

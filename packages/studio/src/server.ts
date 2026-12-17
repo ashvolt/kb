@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, watch, type FSWatcher } from "node:fs";
 import { networkInterfaces } from "node:os";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
@@ -25,7 +25,7 @@ import {
   type Manifest,
   type NodeType,
 } from "@kbx/spec";
-import { layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, renderLayoutPage, renderTemplate, summaryOf, firstSentence } from "@kbx/docs";
+import { Graph, editableTemplate, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, summaryOf, firstSentence } from "@kbx/docs";
 import type { StudioFlow } from "./flow.js";
 import type { StudioInterview } from "./interview.js";
 
@@ -309,17 +309,97 @@ export function createApp(opts: StudioOptions & { token?: string }) {
   });
 
   // ---- composed documents -------------------------------------------------
-  app.get("/api/docs", async (c) => c.json({ templates: (await listTemplates(opts.kbRoot)).map(({ name, title, source }) => ({ name, title, source })) }));
+  // templates, and the documents per-node templates make (one BRD per capability, one page per CR)
+  app.get("/api/docs", async (c) => {
+    const templates = await listTemplates(opts.kbRoot);
+    const each = new Map<string, string>();
+    for (const t of templates) {
+      try {
+        const e = parseTemplate(await readFile(t.file, "utf8")).meta.each;
+        if (e) each.set(t.name, e);
+      } catch {
+        // a broken template still lists; rendering it shows the error
+      }
+    }
+    const { nodes } = await cache.get();
+    const graph = new Graph(nodes);
+    const docs = await nodeDocs(new Map(templates.map((t) => [t.name, t])), [...each.keys()], graph);
+    const title = new Map(nodes.map((n) => [n.fm.id, n.fm.title]));
+    return c.json({
+      templates: templates.map(({ name, title, source }) => ({ name, title, source, ...(each.has(name) ? { each: each.get(name) } : {}) })),
+      nodeDocs: [...docs].flatMap(([id, ds]) => ds.map((d) => ({ template: d.template, label: d.label, id, title: title.get(id) ?? id, name: d.path.replace(/^_docs\//, "").replace(/\.md$/, "") }))).sort((a, b) => a.template.localeCompare(b.template) || a.title.localeCompare(b.title)),
+    });
+  });
 
-  app.get("/api/docs/:name", async (c) => {
-    const name = c.req.param("name");
-    const t = (await listTemplates(opts.kbRoot)).find((x) => x.name === name);
-    if (!t) return c.json({ error: "not found" }, 404);
+  // a template by name, or a per-node document by its path under _docs/ (capabilities/CAP-x/brd, crs/CR-1)
+  const renderDoc = async (name: string) => {
+    const templates = await listTemplates(opts.kbRoot);
     const manifest = (await readManifest(opts.kbRoot)) ?? ({ spec: "0.1.0", product: "kb", view: "as-is", docs: [] } as unknown as Manifest);
     const { nodes } = await cache.get();
+    const graph = new Graph(nodes);
+    const byName = new Map(templates.map((t) => [t.name, t]));
+    const docs = await nodeDocs(byName, templates.map((t) => t.name), graph);
+    let t = byName.get(name);
+    let self: (typeof nodes)[number] | undefined;
     const outPath = name === "index" ? "index.md" : `_docs/${name}.md`;
-    const r = renderTemplate(await readFile(t.file, "utf8"), { nodes, manifest, outPath, templateName: name });
-    return c.json({ name, title: t.title, path: outPath, markdown: r.markdown, warnings: r.warnings });
+    if (!t || name.includes("/")) {
+      const hit = [...docs].flatMap(([id, ds]) => ds.map((d) => ({ id, d }))).find((x) => x.d.path === outPath);
+      if (!hit) return undefined;
+      t = byName.get(hit.d.template);
+      self = nodes.find((n) => n.fm.id === hit.id);
+      if (!t || !self) return undefined;
+    }
+    const r = renderTemplate(await readFile(t.file, "utf8"), { nodes, graph, manifest, outPath, templateName: t.name, self, docs });
+    return { name, template: t.name, title: self ? `${t.title}: ${self.fm.title}` : t.title, path: outPath, markdown: r.markdown, warnings: r.warnings };
+  };
+  app.get("/api/docs/:name", async (c) => {
+    const d = await renderDoc(c.req.param("name"));
+    return d ? c.json(d) : c.json({ error: "not found" }, 404);
+  });
+  app.get("/api/doc", async (c) => {
+    const d = await renderDoc(c.req.query("path") ?? "");
+    return d ? c.json(d) : c.json({ error: "not found" }, 404);
+  });
+
+  // ---- editing the templates behind documents and tree pages: saved as the KB's override in kb/_templates/
+  const templateRef = (c: Context): TemplateRef | undefined => {
+    const doc = c.req.query("doc");
+    if (doc) return { doc };
+    const layout = c.req.query("layout");
+    const p = layoutPath(c.req.query("path"));
+    return layout && /^[a-z0-9][a-z0-9-]*$/i.test(layout) && p ? { layout, path: p } : undefined;
+  };
+  app.get("/api/template", async (c) => {
+    const ref = templateRef(c);
+    const t = ref && (await editableTemplate(opts.kbRoot, ref));
+    if (!t) return c.json({ error: "not found" }, 404);
+    return c.json({ ...t, rev: rev(t.text) });
+  });
+  app.put("/api/template", async (c) => {
+    const ref = templateRef(c);
+    const t = ref && (await editableTemplate(opts.kbRoot, ref));
+    if (!t) return c.json({ error: "not found" }, 404);
+    const b = (await c.req.json().catch(() => ({}))) as { text?: unknown; rev?: unknown };
+    if (typeof b.text !== "string" || b.text.length > 1_000_000) return c.json({ error: "invalid", message: "text required (at most 1 MB)" }, 422);
+    try {
+      parseTemplate(b.text);
+    } catch (e) {
+      return c.json({ error: "invalid", message: `front matter: ${(e as Error).message}` }, 422);
+    }
+    if (rev(t.text) !== b.rev) return c.json({ error: "conflict", message: "This template changed on disk since you opened it." }, 409);
+    const abs = store.abs(t.path);
+    await mkdir(path.dirname(abs), { recursive: true });
+    await writeFile(abs, b.text, "utf8");
+    return c.json({ ok: true, rev: rev(b.text) });
+  });
+  /** Back to the built-in: removes the KB's override. */
+  app.delete("/api/template", async (c) => {
+    const ref = templateRef(c);
+    const t = ref && (await editableTemplate(opts.kbRoot, ref));
+    if (!t) return c.json({ error: "not found" }, 404);
+    if (!t.builtin) return c.json({ error: "invalid", message: "This template is the KB's own: there is no built-in to go back to." }, 422);
+    await rm(store.abs(t.path), { force: true });
+    return c.json({ ok: true });
   });
 
   // ---- documentation trees (layouts, e.g. the SDLC tree in kb/_sdlc) ---------

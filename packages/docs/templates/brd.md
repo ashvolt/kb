@@ -42,11 +42,17 @@ empty: "_No user roles recorded yet. Run the guided interview (`kbx interview`) 
 
 ## 4. Business capabilities
 
-What the business must be able to do, and the features that deliver each capability. Each capability also has its own BRD (problem, objectives, KPIs, scope, rules, risks) in `_docs/capabilities/<capability id>/brd.md`.
+What the business must be able to do, and the features that deliver each capability. Each capability also has its own BRD (problem, objectives, KPIs, scope, rules, risks), linked below.
+
+```kbx
+table: Capability
+columns: [title, status, summary, docs]
+empty: "_No capabilities defined yet. Capabilities group features by business purpose; import a BRD or add them in the studio._"
+```
 
 ```kbx
 tree: { root: { type: Capability }, rel: realizes }
-empty: "_No capabilities defined yet. Capabilities group features by business purpose; import a BRD or add them in the studio._"
+empty: ""
 ```
 
 ## 5. Features at a glance

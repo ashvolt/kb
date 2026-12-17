@@ -484,6 +484,9 @@ To read the tree in the studio, click **SDLC** under **Documentation trees** in 
 - ⚙️ pages are built from the KB and you can't edit them. When part of a page is empty, a yellow box names the kind of KB page that is missing and the command that adds it, for example "Persona: kbx interview (people questions)".
 - ✍️ folders are written by people, because kbx can't find that content in code. Open the folder and click **+ Add page here**. The new page starts as a copy of the folder's template, and the folder's README lists it.
 - 📋 templates, 💡 samples and 📝 pages you added open with an **Edit** button. Saving writes the file in `kb\_sdlc\`.
+- ⚙️ and 📄 pages have **Edit layout** (or **Edit template**): it opens the page's template as text, so you can change headings, wording and which tables it shows. Saving writes the KB's own copy in `kb\_templates\`, used from then on; **Back to built-in** removes it. The content still comes from the KB.
+
+The left menu opens the tree in place: click ▸ next to **SDLC** to see the 00–15 folders. Under **Documents**, the documents made per page are grouped: **Business Requirements** lists one BRD per capability and **Change request** one page per CR.
 
 ### Step 21. Commit the KB
 

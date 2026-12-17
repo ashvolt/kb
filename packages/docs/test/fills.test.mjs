@@ -108,6 +108,18 @@ test("generateDocs writes one document per capability and removes the one of a r
     assert.match(cr, /Cancel an order/);
     assert.doesNotMatch(await readFile(store.abs("_docs/tdd.md"), "utf8"), /Template error/);
 
+    // the product BRD and the SDLC tree link each capability to its BRD, and each CR to its page
+    const m2 = { ...m, docs: ["brd", ...m.docs], layouts: ["sdlc"] };
+    await generateDocs({ store, manifest: m2 });
+    const product = await readFile(store.abs("_docs/brd.md"), "utf8");
+    assert.match(product, /\| Documents \|/);
+    assert.match(product, /\[Business Requirements\]\(capabilities\/CAP-orders\/brd\.md\)/);
+    const catalog = await readFile(store.abs("_sdlc/02-Product/Capability-Catalog/README.md"), "utf8");
+    assert.match(catalog, /\[Business Requirements\]\(\.\.\/\.\.\/\.\.\/_docs\/capabilities\/CAP-orders\/brd\.md\)/);
+    const decisions = await readFile(store.abs("_sdlc/12-Governance/Decisions/README.md"), "utf8");
+    assert.match(decisions, /\[Change request\]\(\.\.\/\.\.\/\.\.\/_docs\/crs\/CR-open\.md\)/);
+    assert.doesNotMatch(brd, /\]\(brd\.md\)/, "a document does not link to itself");
+
     // retire billing: its BRD goes, a file people put there stays
     const billing = (await store.loadAll()).nodes.find((n) => n.fm.id === "CAP-billing");
     await store.write({ ...billing, fm: { ...billing.fm, status: "deprecated" } });

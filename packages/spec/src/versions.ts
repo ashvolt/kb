@@ -31,11 +31,11 @@ export const STEP_VERSIONS = {
   /** verify --critique: second model checking machine-written text */
   critique: "1.2.0",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "1.3.0",
+  docs: "1.4.0",
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
   sections: "1.0.0",
   /** studio: the browser editor */
-  studio: "1.2.0",
+  studio: "1.3.0",
   /** llm: providers, routing, concurrency, retries */
   llm: "1.2.0",
 } as const;

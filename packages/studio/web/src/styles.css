@@ -246,3 +246,9 @@ table.grid td.check { width: 24px; }
 .tree-row .caret { padding: 0; min-width: 12px; }
 .kind { font-size: 11px; }
 .needs ul { margin: 6px 0 0; padding-left: 20px; }
+.template-editor { display: flex; flex-direction: column; gap: 8px; }
+.template-text { width: 100%; min-height: 60vh; font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 13px; line-height: 1.5; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg2, var(--bg)); color: var(--fg); resize: vertical; tab-size: 2; }
+.nav.sub2 { padding-left: 40px; font-size: 12px; }
+.nav-row { display: flex; align-items: center; }
+.nav-row .nav.group { width: auto; flex: none; padding-right: 0; }
+.nav-row .grow { flex: 1; min-width: 0; }

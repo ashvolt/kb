@@ -12,6 +12,6 @@ empty: "_No decisions recorded yet._"
 
 ```kbx
 table: CR
-columns: [title, attrs.state, edges.changes]
+columns: [title, attrs.state, edges.changes, docs]
 empty: "_No change requests yet._"
 ```

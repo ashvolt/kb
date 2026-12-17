@@ -195,6 +195,58 @@ test("interview: hidden without one, validated keys, answers serialized, errors 
   assert.equal(gone.status, 409);
 });
 
+test("per-node documents: a capability BRD opens by its path under _docs/", async () => {
+  const { kb, req } = await setup();
+  await mkdir(path.join(kb, "business/capabilities"), { recursive: true });
+  await writeFile(
+    path.join(kb, "business/capabilities/CAP-orders.md"),
+    "---\nid: CAP-orders\ntype: Capability\ntitle: Order management\nstatus: draft\nconfidence: 0.5\norigin: human\n---\n\n# Order management\n\n## Notes\n",
+  );
+  const r = await req(`/api/doc?path=${encodeURIComponent("capabilities/CAP-orders/brd")}`);
+  assert.equal(r.status, 200);
+  const d = await r.json();
+  assert.equal(d.path, "_docs/capabilities/CAP-orders/brd.md");
+  assert.match(d.title, /Order management/);
+  assert.match(d.markdown, /^# Business Requirements: Order management$/m);
+  assert.doesNotMatch(d.markdown, /Template error/);
+  assert.equal((await req(`/api/doc?path=${encodeURIComponent("capabilities/CAP-nope/brd")}`)).status, 404);
+
+  // listed under their template, for the sidebar
+  const list = await (await req("/api/docs")).json();
+  assert.equal(list.templates.find((t) => t.name === "brd-capability").each, "Capability");
+  assert.deepEqual(list.nodeDocs.filter((x) => x.template === "brd-capability"), [{ template: "brd-capability", label: "Business Requirements", id: "CAP-orders", title: "Order management", name: "capabilities/CAP-orders/brd" }]);
+});
+
+test("templates: documents and tree pages are edited as the KB's own copy, and go back to the built-in", async () => {
+  const { kb, req, W } = await setup();
+  const t = await (await req("/api/template?doc=brd")).json();
+  assert.equal(t.path, "_templates/brd.md");
+  assert.equal(t.overridden, false);
+  assert.equal(t.builtin, true);
+  const put = (q, body) => req(`/api/template?${q}`, { method: "PUT", headers: W, body: JSON.stringify(body) });
+  assert.equal((await put("doc=brd", { text: "# Our BRD\n", rev: "stale" })).status, 409);
+  assert.equal((await put("doc=brd", { text: "---\neach: Nope\n---\n# x\n", rev: t.rev })).status, 422, "front matter is checked");
+  assert.equal((await put("doc=brd", { text: "# Our BRD\n\nWritten our way.\n", rev: t.rev })).status, 200);
+  assert.equal(await readFile(path.join(kb, "_templates/brd.md"), "utf8"), "# Our BRD\n\nWritten our way.\n");
+  assert.match((await (await req("/api/docs/brd")).json()).markdown, /Written our way/);
+  assert.equal((await (await req("/api/template?doc=brd")).json()).overridden, true);
+  assert.equal((await req("/api/template?doc=brd", { method: "DELETE", headers: W })).status, 200);
+  assert.ok(!existsSync(path.join(kb, "_templates/brd.md")));
+
+  // a tree README: its layout source; a README that only shows a document edits that document
+  const home = await (await req(`/api/template?layout=sdlc&path=${encodeURIComponent("02-Product/Capability-Catalog/README.md")}`)).json();
+  assert.equal(home.path, "_templates/layouts/sdlc/02-Product/Capability-Catalog/README.md");
+  assert.match(home.text, /table: Capability/);
+  const r = await put(`layout=sdlc&path=${encodeURIComponent("02-Product/Capability-Catalog/README.md")}`, { text: home.text.replace("Every capability", "All our capabilities"), rev: home.rev });
+  assert.equal(r.status, 200);
+  const page = await (await req(`/api/layouts/sdlc/page?path=${encodeURIComponent("02-Product/Capability-Catalog/README.md")}`)).json();
+  assert.match(page.markdown, /All our capabilities/);
+  const brd = await (await req(`/api/template?layout=sdlc&path=${encodeURIComponent("04-Analysis/BRD/README.md")}`)).json();
+  assert.equal(brd.path, "_templates/brd.md");
+  assert.equal((await req(`/api/template?layout=sdlc&path=${encodeURIComponent("../../x/README.md")}`)).status, 404);
+  assert.equal((await req("/api/template?doc=..%2Fx")).status, 404);
+});
+
 test("documentation trees: live READMEs, why a page is empty, editable templates and new pages", async () => {
   const { kb, req, W } = await setup();
   const { layouts } = await (await req("/api/layouts")).json();

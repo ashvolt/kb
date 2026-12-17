@@ -40,7 +40,7 @@ Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/k
 | [`@kbx/verify`](packages/verify) | The discriminator: code-evidence checks, code↔runtime corroboration, safe GET probes, second-model critique → confidence + review queue | ✅ |
 | [`@kbx/docs`](packages/docs) | Composed-document engine and 8 built-in templates (overridable per KB) | ✅ |
 | [`@kbx/llm`](packages/llm) | Model adapters (Ollama / LM Studio / vLLM / any OpenAI-compatible, Anthropic), per-task routing, local-only guard | ✅ |
-| [`@kbx/studio`](packages/studio) | Local editor: WYSIWYG pages, live composed docs with Mermaid, Excalidraw whiteboards, graph, Kanban board, review queue, change requests (diff, approve, planned work) | ✅ |
+| [`@kbx/studio`](packages/studio) | Local editor: WYSIWYG pages, live composed docs with Mermaid (templates editable in place), the SDLC tree, Excalidraw whiteboards, graph, Kanban board, review queue, change requests (diff, approve, planned work) | ✅ |
 | [`@kbx/planner`](packages/planner) | KB diff → epic, stories and tasks (through the graph, with acceptance criteria); context packs for builders | ✅ |
 | [`@kbx/flow`](packages/flow) | Spec-first workflow: change requests, approvals, work branches, pull requests on GitHub, GitLab, Azure DevOps, Bitbucket or plain git | ✅ |
 | [`@kbx/export`](packages/export) | Work items mirrored in Jira, Azure Boards, Linear, GitHub Issues; KB pages and documents published to Confluence | ✅ |

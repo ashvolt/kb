@@ -169,6 +169,30 @@ export interface LayoutPage {
   rev: string;
 }
 
+/** A document a per-node template makes: the BRD of one capability, the page of one CR. */
+export interface NodeDocItem {
+  template: string;
+  label: string;
+  id: string;
+  title: string;
+  /** Route name: its path under _docs/ without .md (capabilities/CAP-x/brd). */
+  name: string;
+}
+
+export type TemplateRef = { doc: string } | { layout: string; path: string };
+
+export interface EditableTemplate {
+  path: string;
+  text: string;
+  overridden: boolean;
+  builtin: boolean;
+  doc?: string;
+  rev: string;
+}
+
+const templateQuery = (ref: TemplateRef) =>
+  "doc" in ref ? `doc=${encodeURIComponent(ref.doc)}` : `layout=${encodeURIComponent(ref.layout)}&path=${encodeURIComponent(ref.path)}`;
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -198,8 +222,13 @@ export const api = {
   save: (id: string, fm: Frontmatter, body: string, rev: string) => call<{ rev: string }>("PUT", `/api/nodes/${encodeURIComponent(id)}`, { fm, body, rev }),
   create: (input: { type: string; title: string; status?: string; edges?: Record<string, string[]>; attrs?: Record<string, unknown> }) =>
     call<{ id: string }>("POST", "/api/nodes", input),
-  docs: () => call<{ templates: { name: string; title: string; source: string }[] }>("GET", "/api/docs"),
-  doc: (name: string) => call<{ name: string; title: string; path: string; markdown: string; warnings: string[] }>("GET", `/api/docs/${encodeURIComponent(name)}`),
+  docs: () =>
+    call<{ templates: { name: string; title: string; source: string; each?: string }[]; nodeDocs: NodeDocItem[] }>("GET", "/api/docs"),
+  template: (ref: TemplateRef) => call<EditableTemplate>("GET", `/api/template?${templateQuery(ref)}`),
+  saveTemplate: (ref: TemplateRef, text: string, rev: string) => call<{ rev: string }>("PUT", `/api/template?${templateQuery(ref)}`, { text, rev }),
+  resetTemplate: (ref: TemplateRef) => call<{ ok: true }>("DELETE", `/api/template?${templateQuery(ref)}`),
+  doc: (name: string) =>
+    call<{ name: string; template: string; title: string; path: string; markdown: string; warnings: string[] }>("GET", name.includes("/") ? `/api/doc?path=${encodeURIComponent(name)}` : `/api/docs/${encodeURIComponent(name)}`),
   layouts: () => call<{ layouts: LayoutInfo[] }>("GET", "/api/layouts"),
   layoutFiles: (name: string) => call<{ name: string; dir: string; files: LayoutFile[] }>("GET", `/api/layouts/${encodeURIComponent(name)}/files`),
   layoutPage: (name: string, path: string) => call<LayoutPage>("GET", `/api/layouts/${encodeURIComponent(name)}/page?path=${encodeURIComponent(path)}`),

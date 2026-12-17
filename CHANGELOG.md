@@ -17,6 +17,17 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **docs 1.4.0: documents link to the per-node documents.** A new `docs` table column links each node to the
+  documents made for it (its capability BRD, a CR's page), labelled from the template's title. The product BRD
+  (section 4), the SDLC Capability catalogue and Capability maps, and the Governance change-request table use it.
+- **studio 1.3.0: edit documents and tree pages, and open them from the sidebar.** Composed documents get an
+  **Edit template** button and the SDLC tree's generated pages an **Edit layout** button: the template opens as
+  plain text (with its `kbx` blocks), and saving writes the KB's own copy in `kb/_templates/` (documents) or
+  `kb/_templates/layouts/<tree>/` (tree pages), which wins over the built-in. **Back to built-in** removes the copy.
+  A tree page that only shows a document (04-Analysis/BRD) edits that document's template. In the sidebar, the
+  per-node documents are listed under their template (each capability's BRD, each CR's page), and the SDLC tree
+  opens in place to its 00–15 folders and the subfolders of the open one. Links to `_docs/capabilities/<id>/brd.md`
+  and `_docs/crs/<id>.md` open the document in the studio.
 - **verify 1.2.0, critique 1.2.0: `kbx verify --critique` checks the BRD and TDD sections too.** Each section
   a model wrote with `kbx discover -p docs` (not TBD, not edited by you) goes to the critic with the facts its
   writer was given (the source excerpts, the KB facts or the config files) and what the section must say.

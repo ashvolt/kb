@@ -9,6 +9,8 @@ export interface DirectiveCtx {
   link: (n: KbNode) => string;
   /** The node a per-node template is rendered for (`each:`); `this` in directives. */
   self?: KbNode;
+  /** Links to a node's per-node documents (its capability BRD, CR page), for the `docs` column. */
+  docs?: (n: KbNode) => string;
 }
 
 const KINDS = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions", "control", "scope", "overview", "features", "endpoints", "dictionary", "testideas", "thread", "fill", "changes", "block"];
@@ -134,6 +136,8 @@ function cell(ctx: DirectiveCtx, n: KbNode, col: string): string {
       return `${Math.round(n.fm.confidence * 100)}%`;
     case "summary":
       return escapeMd(firstSentence(summaryOf(n)));
+    case "docs":
+      return ctx.docs?.(n) ?? "";
     case "area": {
       const m = moduleOf(ctx.g, n);
       return m ? ctx.link(m) : "";
@@ -152,6 +156,7 @@ function cell(ctx: DirectiveCtx, n: KbNode, col: string): string {
 
 function colLabel(col: string) {
   if (col === "area") return "Area";
+  if (col === "docs") return "Documents";
   if (col.startsWith("edges.")) return EDGE_LABELS[col.slice(6) as EdgeType]?.out ?? col;
   if (col.startsWith("in.")) return EDGE_LABELS[col.slice(3) as EdgeType]?.in ?? col;
   const last = col.split(".").pop()!;
