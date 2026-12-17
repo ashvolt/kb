@@ -467,7 +467,7 @@ The steps below are the order that works on a real repository, for example an An
 
    ```bash
    kbx discover --enrich      # summaries, a use case per feature, the system overview, a "How it works" per screen
-   kbx verify --critique      # a second model checks the summaries and screen descriptions against the code
+   kbx verify --critique      # a second model checks the summaries and screen descriptions against the code, and the BRD/TDD sections against their facts
    ```
 
    A writer and a different critic catch more. For example, set `routes.critique` to a larger model than `routes.summarize` in `kbx.config.json`.

@@ -133,6 +133,7 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | SU-04 | Summaries with guessing words (likely, probably, typically, appears to be) are not written | "answer not used" | pipeline.test: shape check | ✅ |
 | SU-05 | Source documents and the Product page are not summarised by a model | placeholder stays for a person | enrich (by construction); E2E | 🟡 |
 | VE-05 | A "partly supported" verdict is an advisory note by default; `--strict-critique` sends it to review | info / warn | verify.test | ✅ |
+| VE-06 | `--critique` checks model-written BRD/TDD sections against the facts their writer saw and the section's ask; TBD and hand-edited sections are skipped | section check fail → needs-review | verify.test, docs.test | ✅ |
 | VE-06 | A critic "problem" that only repeats a fact ("Reads: Order") is dropped | pass | verify.test | ✅ |
 | VE-07 | The critic gets relations by page name in both directions, not bare ids | names in the prompt | verify.test: criticFacts | ✅ |
 | VE-08 | Thread check: unresolved API call, form rules with no server check, write to an undeclared column, INSERT without a required column (defaults and primary keys excepted), undeclared table → warn; per-field form/server gap, no error feedback, API no screen calls, unused entity or database → note; complete thread → pass | as described; the warn sends the page to review | verify.test: thread | ✅ |

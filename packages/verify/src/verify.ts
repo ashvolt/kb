@@ -23,7 +23,7 @@ import { threadChecks } from "./thread.js";
 export type Outcome = "pass" | "info" | "warn" | "fail";
 
 export interface Check {
-  check: "structure" | "code" | "corroboration" | "thread" | "probe" | "critique";
+  check: "structure" | "code" | "corroboration" | "thread" | "probe" | "critique" | "section";
   outcome: Outcome;
   message: string;
 }
@@ -35,6 +35,17 @@ export interface NodeResult {
   checks: Check[];
   confidence: { before: number; after: number };
   status: { before: NodeStatus; after: NodeStatus };
+}
+
+export interface DocSection {
+  nodeId: string;
+  heading: string;
+  /** What the section must say (the template's ask). */
+  ask: string;
+  /** sources | kb | code: what the facts are. */
+  from: string;
+  text: string;
+  facts: string;
 }
 
 export interface VerifyReport {
@@ -62,6 +73,12 @@ export interface VerifyOptions {
    */
   critiqueGate?: "partly" | "unsupported";
   llm?: LlmRouter;
+  /**
+   * With `critique`: model-written document sections (BRD, TDD) to check, each with the facts its writer
+   * was given. The critic judges whether every statement is supported and whether the text answers what
+   * the section asks; a failure sends the page to review.
+   */
+  sections?: DocSection[];
   /** Check each traceability link (action → API → server checks → data → table). Default true; deterministic. */
   thread?: boolean;
   /** Compute only; do not write the KB. */
@@ -133,6 +150,14 @@ export async function verifyKb(o: VerifyOptions): Promise<VerifyReport> {
       return out;
     });
     todo.forEach((n, i) => critiques.set(n.fm.id, res[i]!));
+    // document sections: supported by what their writer was given, and answering what the section asks
+    const secs = (o.sections ?? []).filter((x) => nodes.some((n) => n.fm.id === x.nodeId));
+    let j = 0;
+    const sres = await mapPool(secs, concurrencyOf(critic), async (x) => {
+      o.progress?.(`critique section ${++j}/${secs.length} ${x.heading} (${x.nodeId})`);
+      return critiqueSection(critic!, x, cdir, gate);
+    });
+    secs.forEach((x, i) => critiques.set(x.nodeId, [...(critiques.get(x.nodeId) ?? []), sres[i]!]));
   }
 
   for (const [i, n] of nodes.entries()) {
@@ -379,6 +404,45 @@ async function critiqueSummary(
       : { check: "critique", outcome: "info", message: `critic note (advisory): ${what} may be partly unsupported${problems}` };
   if (verdict === "unsupported") return { check: "critique", outcome: "fail", message: `${what} is not supported by the code${problems}` };
   return { check: "critique", outcome: "info", message: "critic gave no usable verdict" };
+}
+
+const SECTION_CRITIC = `You are a strict reviewer checking one section of a business or technical document.
+You get the section's heading, what the section must say, the facts its writer was given (excerpts of source documents, or facts from the software's knowledge base and config files), and the text that was written.
+Report two kinds of problem, and nothing else:
+1. A statement that is false, or that the facts do not show (an invented number, name, tool, team or reason).
+2. A statement that does not answer what the section must say, even if it is true elsewhere (for example a feature that is in scope listed under "Out of scope", a requirement listed as a milestone, a rule listed as an assumption).
+A section is short on purpose: never report something it leaves out.
+- "supported": no problems.
+- "partly": one minor problem.
+- "unsupported": a main statement is false or off-topic, or several are.
+List each problem as one short sentence naming the wrong statement. Do not suggest rewrites.
+Answer with JSON only: {"verdict":"supported|partly|unsupported","problems":["…"]}`;
+
+async function critiqueSection(llm: LlmProvider, x: DocSection, cacheDir: string, gate: "partly" | "unsupported"): Promise<Check> {
+  const what = `section "${x.heading}"`;
+  const prompt = `Section: ${x.heading}\nWhat the section must say: ${x.ask}\n\nFacts the writer was given (${x.from === "sources" ? "source excerpts" : x.from === "code" ? "config files and knowledge base" : "knowledge base"}):\n${x.facts.slice(0, 9000)}\n\nText to check:\n${x.text}`;
+  const key = createHash("sha1").update(`${CRITIQUE_VERSION}\nsection\n${cacheId(llm)}\n${prompt}`).digest("hex").slice(0, 20);
+  const file = path.join(cacheDir, `${key}.json`);
+  let parsed = await readFile(file, "utf8").then((t) => JSON.parse(t) as { verdict: string; problems: string[] }, () => undefined);
+  if (!parsed) {
+    try {
+      parsed = parseVerdict(await llm.complete({ system: SECTION_CRITIC, prompt, maxTokens: 1500 }));
+    } catch (e) {
+      return { check: "section", outcome: "info", message: `critic gave no verdict on ${what} (${(e as Error).message})` };
+    }
+    await mkdir(cacheDir, { recursive: true });
+    await writeFile(file, JSON.stringify(parsed, null, 2));
+  }
+  const real = parsed.problems.filter((p) => !OMISSION.test(p));
+  const verdict = parsed.verdict !== "supported" && parsed.problems.length && !real.length ? "supported" : parsed.verdict;
+  const problems = real.length ? `: ${real.map((p) => p.trim().replace(/[.\s]+$/, "")).join("; ")}` : "";
+  if (verdict === "supported") return { check: "section", outcome: "pass", message: `${what} is supported by what its writer was given (${llm.name})` };
+  if (verdict === "partly")
+    return gate === "partly"
+      ? { check: "section", outcome: "warn", message: `${what} is only partly supported${problems}` }
+      : { check: "section", outcome: "info", message: `critic note (advisory): ${what} may be partly unsupported${problems}` };
+  if (verdict === "unsupported") return { check: "section", outcome: "fail", message: `${what} is not supported or does not answer the section${problems}. Fix it on the page (your edit is kept), or rerun kbx discover -p docs after correcting the sources` };
+  return { check: "section", outcome: "info", message: `critic gave no usable verdict on ${what}` };
 }
 
 export function parseVerdict(raw: string): { verdict: string; problems: string[] } {

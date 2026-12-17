@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { getAutoBlock, readManifest, type KbNode, type NodeDraft } from "@kbx/spec";
+import { getAutoBlock, readManifest, type KbNode, type KbStore, type NodeDraft } from "@kbx/spec";
 import { concurrencyOf, debugLog, mapPool, type LlmProvider } from "@kbx/llm";
 import { Graph, listTemplates, parseTemplate, templateFills, fillBlock, summaryOf, type FillSpec } from "@kbx/docs";
 import { definePlugin, type DiscoveryContext, type DiscoveryResult } from "../plugin.js";
@@ -95,34 +95,7 @@ export const docsPlugin = definePlugin({
     const { nodes } = await ctx.kb.loadAll();
     const g = new Graph(nodes);
     const product = nodes.find((n) => n.fm.type === "Product");
-    const manifest = await readManifest(ctx.kb.root);
-    const wanted = new Set(o.templates ?? manifest?.docs ?? []);
-    const templates = (await listTemplates(ctx.kb.root)).filter((t) => wanted.has(t.name));
-
-    // ---- jobs: one per (page, fill); the first template to declare a key wins
-    const jobs: Job[] = [];
-    const seen = new Set<string>();
-    for (const t of templates) {
-      const text = await readFile(t.file, "utf8");
-      let each: string | undefined;
-      try {
-        each = parseTemplate(text).meta.each;
-      } catch (e) {
-        warnings.push(`${t.name}: ${(e as Error).message}`);
-        continue;
-      }
-      for (const fill of templateFills(text)) {
-        const targets = fill.of === "product" || !each ? (product ? [product] : []) : g.select(each);
-        for (const node of targets) {
-          const k = `${node.fm.id}|${fill.key}`;
-          if (seen.has(k)) continue;
-          seen.add(k);
-          jobs.push({ node, fill });
-        }
-      }
-    }
-    if (!product && templates.some((t) => t.name === "tdd")) warnings.push("no Product page: the TDD sections have nowhere to go (kbx init creates one)");
-
+    const jobs = await collectJobs(ctx.kb, g, o.templates, warnings);
     const repo = await readRepoFacts(ctx.repo);
     const corpus = await readCorpus(ctx, nodes, warnings);
 
@@ -172,6 +145,78 @@ export const docsPlugin = definePlugin({
   },
 });
 
+// ---------------------------------------------------------------------------- jobs
+
+/** One job per (page, fill) of the templates in the manifest (or `only`); the first template to declare a key wins. */
+async function collectJobs(kb: KbStore, g: Graph, only: string[] | undefined, warnings: string[]): Promise<Job[]> {
+  const product = g.nodes.find((n) => n.fm.type === "Product");
+  const manifest = await readManifest(kb.root);
+  const wanted = new Set(only ?? manifest?.docs ?? []);
+  const templates = (await listTemplates(kb.root)).filter((t) => wanted.has(t.name));
+  const jobs: Job[] = [];
+  const seen = new Set<string>();
+  for (const t of templates) {
+    const text = await readFile(t.file, "utf8");
+    let each: string | undefined;
+    try {
+      each = parseTemplate(text).meta.each;
+    } catch (e) {
+      warnings.push(`${t.name}: ${(e as Error).message}`);
+      continue;
+    }
+    for (const fill of templateFills(text)) {
+      const targets = fill.of === "product" || !each ? (product ? [product] : []) : g.select(each);
+      for (const node of targets) {
+        const k = `${node.fm.id}|${fill.key}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        jobs.push({ node, fill });
+      }
+    }
+  }
+  if (!product && templates.some((t) => t.name === "tdd")) warnings.push("no Product page: the TDD sections have nowhere to go (kbx init creates one)");
+  return jobs;
+}
+
+/** What the writer of a section may use: the same facts for writing it and for checking it. */
+function factsFor(job: Job, env: { g: Graph; repo: RepoFacts; corpus: Corpus[] }): string {
+  const { node, fill } = job;
+  return fill.from === "sources" ? sourceFacts(job, env.g, env.corpus) : fill.from === "kb" ? kbFacts(node, env.g) : `${codeFacts(env.repo)}\n\n${kbFacts(node, env.g)}`.trim();
+}
+
+export interface WrittenSection {
+  node: KbNode;
+  fill: FillSpec;
+  /** The section as written, without its stamp and provenance note. */
+  text: string;
+  /** What its writer was given. */
+  facts: string;
+}
+
+/**
+ * The model-written document sections in the KB (not TBD, not edited by a person), each with the facts
+ * its writer was given: what `kbx verify --critique` checks them against.
+ */
+export async function writtenSections(o: { kb: KbStore; repo: string; workDir: string; templates?: string[] }): Promise<{ sections: WrittenSection[]; warnings: string[] }> {
+  const warnings: string[] = [];
+  const { nodes } = await o.kb.loadAll();
+  const g = new Graph(nodes);
+  const jobs = await collectJobs(o.kb, g, o.templates, warnings);
+  const live = jobs
+    .map((job) => ({ job, prev: readStamped(job.node.body, fillBlock(job.fill.key), job.fill.heading) }))
+    .filter((x): x is { job: Job; prev: { inputs: string; out: string; text: string } } => typeof x.prev === "object" && x.prev.out === hash(x.prev.text) && !/^_?TBD\b/.test(x.prev.text));
+  if (!live.length) return { sections: [], warnings };
+  const repo = await readRepoFacts(o.repo);
+  const corpus = live.some((x) => x.job.fill.from === "sources") ? await readCorpus({ kb: o.kb, repo: o.repo, workDir: path.join(o.workDir, DOCS_PLUGIN_ID) }, nodes, warnings) : [];
+  const sections = live.map(({ job, prev }) => ({
+    node: job.node,
+    fill: job.fill,
+    text: prev.text.replace(/\n+_(From the sources|Written by a model)[\s\S]*$/, "").trim(),
+    facts: factsFor(job, { g, repo, corpus }),
+  }));
+  return { sections, warnings };
+}
+
 // ---------------------------------------------------------------------------- one section
 
 async function writeSection(
@@ -187,7 +232,7 @@ async function writeSection(
   const asIs = getAutoBlock(node.body, block);
   if (prev && prev.out !== hash(prev.text)) return { job, status: "kept", why: "edited by hand", content: asIs };
 
-  const facts = fill.from === "sources" ? sourceFacts(job, env.g, env.corpus) : fill.from === "kb" ? kbFacts(node, env.g) : `${codeFacts(env.repo)}\n\n${kbFacts(node, env.g)}`.trim();
+  const facts = factsFor(job, env);
   const system = fill.from === "sources" ? SYSTEM_SOURCES : SYSTEM_KB;
   const prompt = sectionPrompt(job, facts);
   const inputs = hash(`${DOCS_PROMPT_VERSION}\n${system}\n${prompt}`);
@@ -238,7 +283,7 @@ function sectionPrompt(job: Job, facts: string): string {
 
 // ---------------------------------------------------------------------------- facts
 
-async function readCorpus(ctx: DiscoveryContext, nodes: KbNode[], warnings: string[]): Promise<Corpus[]> {
+async function readCorpus(ctx: Pick<DiscoveryContext, "kb" | "repo" | "workDir">, nodes: KbNode[], warnings: string[]): Promise<Corpus[]> {
   const out: Corpus[] = [];
   for (const s of nodes.filter((n) => n.fm.type === "Source" && n.fm.status !== "deprecated").sort((a, b) => a.fm.id.localeCompare(b.fm.id))) {
     const rel = typeof s.fm.attrs.path === "string" ? s.fm.attrs.path : undefined;

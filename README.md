@@ -213,6 +213,7 @@ Accepted features are `proposed`, with an `implements` link from each part, and 
 | thread | each link from the screen to the table holds: action → endpoint → server checks → data → declared columns | action calls an API that does not exist, form-only checks with no server check, a write to an undeclared column, an INSERT missing a required column, an undeclared table → warn; no error feedback, API no screen calls, unused entity → note |
 | probe (`--probe`) | parameter-free GET answers (401/403 count as present) | 404/405 → fail |
 | critique (`--critique`) | a second model agrees the summary matches the code | partly → warn, unsupported → fail |
+| section (`--critique`) | a second model agrees each BRD/TDD section written by `discover -p docs` is supported by its facts and answers what the section asks | partly → warn, unsupported → fail |
 
 The thread check reads only the KB (no model, no re-scan); turn it off with `--no-thread`. Confidence is computed from those results. Drafts with problems move to `needs-review` (the studio's review queue); a failing `verified` page goes back to review. Verify never marks anything `verified`: that is a human decision.
 

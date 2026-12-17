@@ -27,9 +27,9 @@ export const STEP_VERSIONS = {
   /** intake: BRDs, PRDs, notes, PDFs -> business pages */
   intake: "1.4.0",
   /** verify: evidence checks, thread, probe */
-  verify: "1.1.0",
+  verify: "1.2.0",
   /** verify --critique: second model checking machine-written text */
-  critique: "1.1.0",
+  critique: "1.2.0",
   /** docs: composed documents and layouts (sdlc) */
   docs: "1.3.0",
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */

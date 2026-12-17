@@ -17,6 +17,13 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **verify 1.2.0, critique 1.2.0: `kbx verify --critique` checks the BRD and TDD sections too.** Each section
+  a model wrote with `kbx discover -p docs` (not TBD, not edited by you) goes to the critic with the facts its
+  writer was given (the source excerpts, the KB facts or the config files) and what the section must say.
+  The critic reports statements the facts do not show and statements that do not answer the section (an
+  in-scope feature under "Out of scope", the problem restated as its root cause). "Unsupported" is a failed
+  `section` check and sends the page to review; "partly" is a note unless `--strict-critique`. Verdicts are
+  cached like the summary critiques.
 - **llm 1.2.0: pick the Kiro models from kiro-cli's list.** `kbx kiro models` shows the models kiro-cli
   offers your account (`kiro-cli chat --list-models`, JSON when supported, plain text otherwise), numbered,
   with the ones kbx's writer and critic use. `kbx kiro models --set` asks for both (a number or an id; answers

@@ -130,6 +130,40 @@ test("critique: a second model rejecting a machine summary sends it to review (c
   }
 });
 
+test("critique: document sections are checked against their writer's facts and their ask", async () => {
+  const { root, store, done } = await setup();
+  try {
+    const prompts = [];
+    const critic = {
+      name: "critic",
+      isLocal: true,
+      ping: async () => true,
+      complete: async (req) => {
+        prompts.push(req);
+        return /Out of scope/.test(req.prompt) ? '{"verdict":"unsupported","problems":["Order lookup is in scope, not out of scope."]}' : '{"verdict":"supported","problems":[]}';
+      },
+    };
+    const sections = [
+      { nodeId: "API-get-orders", heading: "Out of scope", ask: "What is excluded.", from: "sources", text: "- Order lookup", facts: "Order lookup ships in phase 1." },
+      { nodeId: "API-get-orders", heading: "Problem", ask: "Who is hurt.", from: "sources", text: "Staff re-key orders.", facts: "Staff re-key orders." },
+      { nodeId: "NOPE-gone", heading: "Problem", ask: "x", from: "kb", text: "x", facts: "x" },
+    ];
+    const r = await verifyKb({ kb: store, repo: root, workDir: path.join(root, ".kbx"), critique: true, llm: { for: () => critic }, sections, dryRun: true });
+    const res = r.results.find((x) => x.id === "API-get-orders");
+    const sec = res.checks.filter((c) => c.check === "section");
+    assert.equal(sec.length, 2);
+    assert.match(sec.find((c) => c.outcome === "fail").message, /section "Out of scope" .*in scope, not out of scope/);
+    assert.ok(sec.some((c) => c.outcome === "pass" && /"Problem"/.test(c.message)));
+    assert.equal(res.status.after, "needs-review");
+    const sp = prompts.filter((p) => /^Section:/.test(p.prompt));
+    assert.equal(sp.length, 2, "sections of pages not in the KB are skipped");
+    assert.match(sp[0].prompt, /What the section must say: What is excluded\./);
+    assert.match(sp[0].system, /does not answer what the section must say/);
+  } finally {
+    await done();
+  }
+});
+
 test("critique: complaints that the summary leaves something out do not count", async () => {
   const { root, store, done } = await setup();
   try {

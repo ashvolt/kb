@@ -5,7 +5,7 @@ import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import pc from "picocolors";
 import { KbIndex, KbStore, SPEC_VERSION, checkKb, checkSpecCompat, readManifest, writeManifest, type KbNode, type Manifest, type ReconcileReport } from "@kbx/spec";
-import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, writeUseCases, writeOverview, writeComponentSpecs, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery, debugLog } from "@kbx/discovery";
+import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, writeUseCases, writeOverview, writeComponentSpecs, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery, debugLog, writtenSections } from "@kbx/discovery";
 import { fillGaps, generateDocs, layoutDir, listLayouts, listTemplates } from "@kbx/docs";
 import { LLM_TASKS, ollamaModels, pickLocalModel } from "@kbx/llm";
 import { llmRouter } from "./llm.js";
@@ -202,12 +202,16 @@ program
     const runtimeOpts = (cfg.discovery.options.runtime ?? {}) as { baseUrl?: string };
     const baseUrl = typeof o.probe === "string" ? o.probe : o.probe ? runtimeOpts.baseUrl : undefined;
     if (o.probe && !baseUrl) fail("--probe needs a URL, or discovery.options.runtime.baseUrl in kbx.config.json");
+    const critique = !!(o.critique || o.strictCritique);
+    const written = critique ? await writtenSections({ kb: store, repo: cfg.repoAbs, workDir: cfg.workAbs }) : undefined;
+    for (const w of written?.warnings ?? []) console.error(`warning: ${w}`);
     const r = await verifyKb({
       kb: store,
+      sections: written?.sections.map((x) => ({ nodeId: x.node.fm.id, heading: x.fill.heading, ask: x.fill.ask, from: x.fill.from, text: x.text, facts: x.facts })),
       repo: cfg.repoAbs,
       workDir: cfg.workAbs,
       probe: baseUrl ? { baseUrl } : undefined,
-      critique: o.critique || o.strictCritique,
+      critique,
       critiqueGate: o.strictCritique ? "partly" : "unsupported",
       llm: llmRouter(cfg),
       thread: o.thread,

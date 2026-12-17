@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, getAutoBlock, reconcile, writeManifest } from "@kbx/spec";
-import { checkAnswer, docsPlugin, readRepoFacts, runDiscovery, stackTable } from "../dist/index.js";
+import { checkAnswer, docsPlugin, readRepoFacts, runDiscovery, stackTable, writtenSections } from "../dist/index.js";
 
 const BRD = `# Orders BRD
 
@@ -147,6 +147,26 @@ test("docs plugin: grounded sections, refused inventions, TBD + questions, stack
     const again = await store.read("business/capabilities/CAP-order-management.md");
     assert.match(again.body, /Sales staff re-key each web order/);
     assert.equal((again.body.match(/^## Problem$/gm) ?? []).length, 1);
+  } finally {
+    await done();
+  }
+});
+
+test("writtenSections: what verify --critique checks, with the facts each writer saw", async () => {
+  const { root, store, done } = await kb();
+  try {
+    const workDir = path.join(root, ".kbx");
+    await runDiscovery({ plugins: [docsPlugin], repo: root, kb: store, workDir, llm: fakeLlm().router });
+    const cap = await store.read("business/capabilities/CAP-order-management.md");
+    await store.write({ ...cap, body: cap.body.replace("Returns and exchanges", "Returns, exchanges") });
+    const { sections } = await writtenSections({ kb: store, repo: root, workDir });
+    const by = Object.fromEntries(sections.map((x) => [`${x.node.fm.id} ${x.fill.key}`, x]));
+    assert.deepEqual(Object.keys(by).sort(), ["CAP-order-management problem", "CAP-order-management solution", "PRD-shop tdd-design"], "TBD and hand-edited sections are not checked");
+    const p = by["CAP-order-management problem"];
+    assert.equal(p.text, "The sales desk re-keys every web order into the ERP by hand, taking 12 minutes per order.", "no stamp, no provenance note");
+    assert.match(p.facts, /which takes 12 minutes per order/);
+    assert.match(by["CAP-order-management solution"].facts, /Cancel an order/);
+    assert.match(by["PRD-shop tdd-design"].facts, /Angular/);
   } finally {
     await done();
   }
