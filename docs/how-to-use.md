@@ -1,0 +1,454 @@
+# How to use kbx
+
+This guide is for the people who run kbx on a real project: developers, SDETs, business analysts and tech leads. It covers both starting points, an application that already exists and one that does not yet. Then it goes through every feature: what it gives you, the commands, the settings, and where the result lands.
+
+For a first walk-through on the sample app, see [Getting started](getting-started.md). For machines that only have Kiro, see [Running kbx with Kiro](kiro-setup.md). The format of the knowledge base itself is in the [KB Format Specification](spec/kb-format.md).
+
+- [1. The idea in one minute](#1-the-idea-in-one-minute)
+- [2. Set up once](#2-set-up-once)
+- [3. The flow for an existing application](#3-the-flow-for-an-existing-application)
+- [4. The flow for a new application](#4-the-flow-for-a-new-application)
+- [5. Every feature, how to use it](#5-every-feature-how-to-use-it)
+- [6. Settings reference](#6-settings-reference)
+- [7. Data and safety](#7-data-and-safety)
+
+## 1. The idea in one minute
+
+kbx keeps a **knowledge base (KB)** of your application in the repository: one Markdown page per thing (a feature, a page, an API endpoint, a table, a business rule, a test), linked to each other. Tools write their parts of a page; people write theirs, and neither overwrites the other.
+
+The KB is filled from evidence (the code, the running app, recorded workflows, tests, documents, interviews, designs) and checked against independent evidence before anything is called verified. From it, kbx renders the documents (BRD, TDD, functional spec, HLD, LLD, traceability, test strategy, UI spec, OpenAPI). Changes start as edits to the KB (a change request), become planned work, are built by people or agents, and are verified against the code before they are accepted.
+
+```
+existing app:  code ─► discover ─► verify ─► review ─► documents
+               running app ─► crawl / record / journey tests ─► verify
+new app:       documents, interviews, designs ─► proposed KB ─► review ─► documents
+both:          change request (KB edit) ─► approve ─► plan ─► build ─► verify ─► accept
+```
+
+## 2. Set up once
+
+**Install** (nothing is published to a registry; you build the tarballs):
+
+```bash
+git clone <this repository> kbx && cd kbx
+pnpm install && pnpm build && pnpm test
+pnpm pack:all && npm i -g ./packs/*.tgz     # a global `kbx`
+kbx version                                 # kbx version, its commit, and the version of each step
+```
+
+**In your project:**
+
+```bash
+cd path/to/your/app          # or an empty folder for a new app
+kbx init                     # kbx.config.json and kb/kb.yaml; options: --repo <path> --kb <dir> --product <name>
+kbx doctor                   # what is set up, what is missing, what to do next
+```
+
+- **Commit** `kb/` and `kbx.config.json`.
+- **Keep out of git:** `.kbx/` (work files, logs, recordings, test results). `kbx init` adds it to `.gitignore`.
+
+**Pick a model** (only some steps need one; everything else works without):
+
+| Option | When | How |
+|---|---|---|
+| Local model (default) | Data must stay on the machine | Ollama with `qwen2.5:7b` (writer) and optionally `qwen2.5:14b` (critic); `llm.providers.local` points at `http://localhost:11434/v1` |
+| Kiro | The machine has Kiro and no model API | `kbx kiro init`, then `kbx kiro models --set` ([guide](kiro-setup.md)) |
+| A cloud model | Allowed for this project | a provider with `"kind": "anthropic"`; set `llm.localOnly` to false or approve it per profile |
+
+Each task has a route: `llm.routes.summarize`, `generate`, `critique` and `code`.
+- **Profiles:** `llm.profiles` holds named setups, chosen per run with `--llm <profile>` or `KBX_LLM`.
+- **Kiro model, one run only:** `--kiro-model <id>`.
+- **Parallel model calls:** `-j <n>` runs that many calls at once in a step.
+- **A slow step:** `--debug` writes a timed log to `.kbx/logs/`.
+
+## 3. The flow for an existing application
+
+You have code (and maybe a running test environment). kbx describes what is there, and you confirm it.
+
+| # | Step | Command | You get |
+|---|---|---|---|
+| 1 | Scan the code | `kbx discover` | Pages, components, user actions, form checks, API endpoints, data entities and the database, linked; the documents in `kb/_docs` |
+| 2 | Name the features | `kbx discover -p features` | Proposed features grouped from the code, each linked to what implements it |
+| 3 | Plain-language text | `kbx discover --enrich` | Summaries, a use case per feature, a system overview, a "How it works" per screen (all checked against the code facts) |
+| 4 | See it running | `kbx record --auto --role <role>` | One recorded walk per module: timed flows with screenshots, the pages it could not reach |
+| 5 | Record the real workflows | `kbx record "Create project" --role <role>` | A UserFlow page per workflow: steps, API calls with timings, messages shown, screenshots, diagrams |
+| 6 | Check everything | `kbx verify` | A Verification section per page; code and recordings compared; problems to the review queue |
+| 7 | Decide | `kbx review` or `kbx studio` | Approve, reject, flag; nothing becomes "verified" without evidence |
+| 8 | Fill business gaps | `kbx interview`, `kbx intake <docs>` | Roles, capabilities, acceptance criteria, rules: what the code cannot say |
+| 9 | BRD/TDD sections | `kbx discover -p docs`, `kbx check --docs` | Template sections filled from sources and the KB; TBD with a question where nothing states it |
+| 10 | Documents | `kbx docs`, `kbx docs --layout sdlc`, `kbx export openapi` | Composed documents, the SDLC folder tree, OpenAPI |
+| 11 | Tests for changing workflows | `kbx journeys generate <FEAT>`, then `kbx journeys run --role <role>` | Playwright tests checked against the KB, run with tracing, imported as test runs |
+| 12 | Share | `kbx studio`, `kbx export confluence` | The studio for the team; Confluence pages if needed |
+
+From then on, every change goes through a change request ([section 5.8](#58-change-requests-spec-first)). After code changes, run `kbx discover && kbx verify` again (in CI if you like). Pages whose code changed show up as `changed` in the review queue.
+
+**Order matters a little:**
+- The autopilot (step 4) walks the modules and pages the scan found, so scan first.
+- Journey tests (step 11) need features (step 2), and get much better with a recorded workflow of the same feature (step 5): the recording gives the model the way into pages with an id, the real labels, and the messages the app shows.
+
+## 4. The flow for a new application
+
+There is no code yet. The KB starts from what people know, and every item is `proposed` until someone approves it.
+
+| # | Step | Command | You get |
+|---|---|---|---|
+| 1 | Start | `kbx init --product "Shop"` in an empty repository | The KB skeleton |
+| 2 | Documents and meetings | `kbx intake brd.docx notes.md meeting.vtt` | Proposed capabilities, features, flows, requirements, rules, acceptance criteria, NFRs, people, terms; every item quotes its source, unquoted claims are rejected |
+| 3 | Ask what is missing | `kbx interview` | Questions about gaps (who uses it, what they need, how we know it works); answers become proposed nodes |
+| 4 | Designs | `kbx discover -p figma` (with `FIGMA_TOKEN`) | Proposed pages and components from the Figma file, with screen images and navigation |
+| 5 | Decide | `kbx review`, `kbx review approve 'FEAT-*'` | Approved scope |
+| 6 | BRD and TDD | `kbx discover -p docs`, `kbx docs`, `kbx check --docs` | Capability BRDs and a TDD from your templates; empty sections listed for approvers |
+| 7 | Plan the build | `kbx cr new "First release"` … `kbx cr approve` | Epics, stories and tasks from the approved KB, with acceptance criteria |
+| 8 | Track | `kbx export sync jira` (or azure, linear, github) | Work items mirrored in the tracker |
+| 9 | Build | `kbx work start STORY-…` or `kbx agent run STORY-…` | A branch and a context pack per story; an agent can build it under your tests |
+| 10 | Close | `kbx work submit`, `kbx sync`, `kbx discover && kbx verify`, `kbx cr accept` | Done work rolled up; the KB verified against the new code |
+
+Once the first code exists, the project is an existing application. Add `"static"` (and later `"runtime"`) to `discovery.plugins` and follow [section 3](#3-the-flow-for-an-existing-application). Designs and code meet on the same pages: a Figma screen and the code page with the same name become one page.
+
+## 5. Every feature, how to use it
+
+### 5.1 Describe the code (static discovery)
+
+`kbx discover` runs the plugins in `discovery.plugins` (default `static`) and writes what they find into the KB.
+
+- **Finds:** routes and pages, components and what they render, user actions (with the handler, the call chain, the API called, the checks on form fields and the messages they show), API endpoints (Express, Nest, Next.js, Spring, .NET and more), the server's checks, entities and the database schema.
+- **Writes:**
+  - pages under `kb/` (`ux/pages`, `ux/components`, `ux/interactions`, `api`, `data/entities`, `business/modules`);
+  - the composed documents under `kb/_docs` (skip them with `--no-docs`).
+- **Settings:** `discovery.options.static.exclude` (globs) for generated code, demos and fixtures.
+- **Rerunning** updates only what kbx wrote. Your text in a page stays. A thing that is no longer found is marked `stale`, never deleted.
+- `kbx plugins` lists all plugins; `-p <name>` runs only the ones named.
+
+### 5.2 Name the features (features from code)
+
+`kbx discover -p features` asks the `generate` model to group each module's parts into user-facing features ("Upload a document").
+
+- **Checks:** every suggestion is checked against the KB (the parts must exist, belong together, and the wording must match them).
+- **Result:**
+  - accepted features are `proposed`, with `implements` links;
+  - rejected suggestions are listed with the reason on the module page.
+- **Reruns:** answers are cached, so unchanged code costs nothing. A feature you rejected is not proposed again.
+- Add `"features"` to `discovery.plugins` to run it on every discover.
+
+### 5.3 Plain-language summaries (enrich)
+
+`kbx discover --enrich` has the `summarize` model write:
+- a short summary per page;
+- a use case per feature;
+- the system overview;
+- a "How it works" per screen.
+
+All of it is written from facts kbx collected. An answer naming a button, message, path or status code the facts do not contain is refused. `--force-enrich` rewrites summaries kbx wrote before. A summary you edited is yours and is never rewritten.
+
+### 5.4 Crawl the running app (runtime discovery)
+
+`kbx discover -p runtime` opens the running app in a browser, follows links, and records:
+- pages, navigation and forms;
+- the API calls each page makes.
+
+These become runtime evidence on the pages the code scan found, plus anything new.
+
+- **Settings:** `discovery.options.runtime`:
+  - `baseUrl`, `start` (a command that starts the app), `roles` or `auth` (a login per role);
+  - `browser`, and `explore: true` (click each other button once, to learn which API each action calls).
+- **Safety:** it only reads. It never submits forms or clicks logout-like buttons, and changing requests are blocked (recorded, not sent) unless `allowMutations` is set together with `testEnvironment: true`.
+- **Browser:** Edge or Chrome on the machine is used; otherwise `npx playwright install chromium`.
+
+### 5.5 Record workflows (kbx record)
+
+Records what a person does in the running app and turns it into a UserFlow page.
+
+```bash
+kbx record "Create project" --role admin    # a browser opens with the kbx panel: Start, do the workflow, Stop
+kbx record --list                           # sessions, and which are in the KB
+kbx record --import                         # import sessions (all, or the ones named) without a browser
+kbx record --open 2026-12-17-create-project # the raw trace in the Playwright trace viewer
+```
+
+- **The panel:** Start, Pause, Mark (name the next step), Stop. Keyboard: Ctrl+Alt+R to start and stop, Ctrl+Alt+M to mark. Ctrl+C in the terminal stops and keeps what was recorded.
+- **What is kept:**
+  - which element you used (label, role, test id), never what you typed;
+  - every API call with status and duration, attached to the step that caused it;
+  - the messages the app showed (toasts, alerts) with emails and long numbers scrubbed;
+  - a screenshot after each step (password fields masked);
+  - polling, listed apart as background calls.
+- **The flow page** (`kb/functional/flows/FLOW-<title>.md`) has:
+  - a timed step table linked to the pages, actions and endpoints from the code, with the screenshots;
+  - a sequence diagram (user → page → API with times and messages);
+  - a screen-flow diagram;
+  - the background calls.
+- **Raw files:** the trace, HAR and video stay in `.kbx/recordings/<session>/raw/` on your machine. They contain real screen content and request data; never commit them (`kbx check` warns if you do). Add `--no-raw` to keep none.
+- **Options:**
+  - `--url`, `--path` (first page), `--role`;
+  - `--start <cmd>` (start the app first, stop it after);
+  - `--no-import`;
+  - `--yes` to record an app that is not on this machine.
+- **Settings:** `discovery.options.record` (falls back to `runtime`):
+  - `baseUrl`, `start`, `roles`, `apiOrigins` (an API on another port or host);
+  - `maskSelectors`, `correlateMs` (1500), `screenshotsInKb`, `video`, `trace`, `har`.
+
+**Example:** a recorded Documenso session, as written to the flow page:
+
+| # | When | Step | API | Status | ms |
+|---|---|---|---|---|---|
+| 6 | 0:05 | click "Add Signer", shows "Saved." | POST /api/documents/:id/recipients | 200 | 34 |
+| 11 | 0:09 | click "Save", shows "Saved!" | PATCH /api/users | 200 | 13 |
+
+The full example, with screenshots and diagrams, is in [reports/recorder-documenso-2026-12-17.md](reports/recorder-documenso-2026-12-17.md).
+
+### 5.6 Let kbx walk the app (autopilot)
+
+`kbx record --auto [MOD-…]` walks every module the KB knows (or the ones named), page by page, and records one session per module. You only log in.
+
+- **Login:**
+  - with a configured role login, it logs in by itself;
+  - otherwise it pauses on the login page with a banner and you log in, then press Continue.
+- **Saved login:** kept in `.kbx/auth/<role>.json` and reused while it works.
+- **What it does on a page:** opens it, scrolls, opens tabs, menus and dialogs once.
+- **Never:**
+  - submits a form or sends a changing request (they are blocked, and shown as blocked);
+  - clicks anything that matches `avoid` (delete, logout, pay, …).
+- **Pages with an id** (`/documents/:id`): the id comes from a link on a page walked before, or from the app's own list answers (`GET /api/documents`), or from `sampleIds` in the settings.
+- **The report lists every page it could not reach and why:** redirected, needs an id, HTTP error, turned away to the login.
+- **Settings:** `loginPaths`, `authDir`, `sampleIds`, `maxPagesPerModule`, `maxActionsPerPage`, `pageTimeoutMs`, `avoid`, `fullPage`.
+- `--headless` for CI, with a configured login or a saved one.
+
+### 5.7 Tests and recordings you already have (journeys)
+
+`kbx discover -p journeys` reads what already exists, scrubs it, and turns it into flows and test cases:
+- **e2e tests:** Playwright and Cypress specs;
+- **recordings:** HAR files and Playwright traces;
+- **recorded sessions:** from `kbx record`.
+
+- **Tests:** each test becomes a TestCase that `verifies` its flow, actions and APIs; this fills the Tests column of the traceability matrix.
+- **Recordings and traces** become flows. Typed values and bodies are never read.
+- **Settings:** `discovery.options.journeys`:
+  - `tests` and `recordings` (globs);
+  - `sessions` (folders, default `.kbx/recordings`);
+  - `traces` (folders of test results, default `.kbx/test-results`).
+
+### 5.8 Generated journey tests (kbx journeys)
+
+For the workflows that create or change data, kbx writes Playwright tests from what the KB knows.
+
+```bash
+kbx journeys generate FEAT-update-user-profile   # or flow or module ids; all features with screens when empty
+kbx journeys run --role user                      # run them with tracing, then import the runs
+```
+
+- **What the model gets:**
+  - the feature's pages and routes, actions with labels, form fields, test ids;
+  - field checks and their messages;
+  - the APIs called;
+  - the acceptance criteria;
+  - the recorded walk-throughs that reach the feature (the way into pages with an id, the real labels, the messages the app showed).
+- **What kbx checks:** every label, route, API and message in the plan must be in the KB.
+  - A test that uses anything else is refused, and the model is asked once more.
+  - An invented message is left out of a test that still checks something else.
+  - A field cannot be clicked as a link or button.
+- **Output:** one file per feature in `e2e/kbx/<feature>.spec.ts`, plus `e2e/kbx/playwright.config.ts` (written once, then yours).
+  - Generated tests carry a `// covers: AC-…` line per test.
+  - They come back into the KB as TestCases that verify the feature and the criteria.
+- **Your edits are kept.** Each file has a stamp: unchanged KB facts skip the model, and a file you edited is never overwritten (`--force` asks again only for unedited files). Review every generated test before relying on it.
+- **Running:**
+  - needs `@playwright/test` in the app;
+  - needs `"testEnvironment": true` in `discovery.options.record` (the tests create data).
+  - It uses the role's saved login (or its `storageState`) and the browser kbx finds (Edge, Chrome).
+  - Results and traces go to `.kbx/test-results/`, and the runs are imported as "Test run: …" flows.
+  - Options: `--headed`, `--grep <text>`, `--url`, `--no-import`.
+- **Model:** the `generate` route. A 7B model on a CPU takes about 10 minutes per feature; a larger model writes better plans.
+
+### 5.9 Verify (the discriminator)
+
+`kbx verify` checks every page against independent evidence and writes a Verification section on it. It never marks anything verified by itself; it raises confidence or sends the page to the review queue.
+
+- **What it checks:**
+  - code evidence (the file and line still say this);
+  - code and runtime agreeing;
+  - the thread from a screen action to the API, the server's checks and the tables it touches;
+  - recordings against the code: recorded actions and calls the scan did not find, 4xx/5xx answers, slow calls (`record.slowMs`, a warning when an NFR target is linked), an action calling a different API than the code says.
+- **Options:**
+  - `--probe [baseUrl]` sends GET requests to parameter-free endpoints;
+  - `--critique` has the `critique` model check machine-written text and BRD/TDD sections against their facts; `--strict-critique` also sends pages the critic finds only partly supported to review (instead of an advisory note);
+  - `--dry-run` reports without writing;
+  - `--no-thread` skips the traceability thread check.
+- `kbx check` validates the KB against the format specification. `kbx check --docs` lists BRD/TDD sections that are still TBD.
+
+### 5.10 The review queue
+
+Everything that waits for a person is in one place:
+- proposed pages (from intake, interview, features, colleagues);
+- verified pages whose code changed;
+- pages flagged by verify;
+- stale pages.
+
+```bash
+kbx review                          # the queues, with the actions that apply
+kbx review approve 'FEAT-*'         # ids or globs; also reject, verify, flag, deprecate
+kbx review --drafts -t Page         # include discovery drafts; one type only
+```
+
+The same queue is in the studio. Rejected proposals become `deprecated` and are not proposed again.
+
+### 5.11 Documents from your documents (intake)
+
+`kbx intake <files…>` copies documents into `kb/_assets/sources/`, then the `generate` model proposes business nodes from them.
+- **Accepted files:** BRDs, PRDs, notes (`.md`, `.txt`, `.docx`, `.pdf` with text), meeting transcripts (`.vtt`, `.srt`), recordings.
+- **Quotes:** every proposed item must quote its source word for word; items whose quote is not in the text are rejected and listed with the model's open questions on the Source page.
+- **Recordings** are transcribed by a local command (`discovery.options.intake.transcribe`); only the transcript is kept.
+- **Long documents** are sent in parts (`chunkChars`).
+
+### 5.12 The guided interview
+
+`kbx interview` asks what the KB is still missing and turns answers into proposed nodes, without a model: product, people, capabilities, features, acceptance criteria, rules, NFRs and more.
+
+- **Answering:** one item per line; `Title: description` adds a description; `skip` comes back later; `quit` stops.
+- **Options:** `--list` shows open questions; `--section <name>` asks only one section.
+- **Answers** are kept in `kb/_assets/interview/answers.md`. Edit them there and rerun to update the KB.
+
+### 5.13 Designs from Figma
+
+Set `discovery.options.figma.files` to a Figma file URL and `FIGMA_TOKEN`, then `kbx discover -p figma`.
+
+- **What becomes what:**
+  - screens become Pages, components become Components;
+  - instances become `renders` links, prototype links become `navigates_to`;
+  - the screen text is kept on its page.
+- `images: true` stores a PNG per screen.
+- When a page with the same name exists (from code or a person), the design is attached to it instead of creating a duplicate. The API is only read.
+
+### 5.14 Documents: BRD, TDD, specs, SDLC tree, OpenAPI
+
+- `kbx docs` renders the composed documents into `kb/_docs`. `kbx discover` and `verify` also do it unless `--no-docs`.
+  - **Composed documents:** BRD, functional spec, HLD, LLD, WBS, traceability matrix (also `traceability.csv`), test strategy, UI spec.
+  - **Options:** `--only <name>` renders one template; `--list` lists the templates.
+- **From your templates:**
+  - `brd-capability` writes one BRD per capability (`kb/_docs/capabilities/<id>/brd.md`), `tdd` the technical design, `cr` one document per change request.
+  - A template's `fill` blocks declare the sections it needs; `kbx discover -p docs` writes them.
+  - Business sections come only from your documents and interview answers (quoted); the rest from the KB and the repository's config files.
+  - What no source states is TBD with an open question.
+  - Edit templates in `kb/_templates/` (or in the studio: Edit template).
+- **SDLC tree:** `kbx docs --layout sdlc` (or `layouts: [sdlc]` in `kb.yaml`) writes `kb/_sdlc/`, folders 00 to 15, filled from the KB. Folders only people can write get a template and a sample, and are never overwritten.
+- **OpenAPI:** `kbx export openapi` writes `kb/_docs/openapi.json` from the KB. `--compare <file>` checks an existing spec against the code.
+
+### 5.15 The studio
+
+`kbx studio` (port 4321) opens the local editor:
+- WYSIWYG pages, composed documents with live Mermaid, templates editable in place;
+- the SDLC tree;
+- Excalidraw whiteboards, the graph, a Kanban board;
+- the review queue, change requests (diff, approve, planned work), the interview.
+
+For a team server: `--host 0.0.0.0` (needs an access token; `--token`, or one is generated) and `--user <name>`.
+
+### 5.16 Find things
+
+```bash
+kbx ls -t Endpoint            # nodes, by type
+kbx show FEAT-upload          # a node and its links
+kbx search "reset password"   # titles and content
+kbx impact ENT-user           # everything that depends on it (a change's blast radius)
+```
+
+### 5.17 Change requests (spec first)
+
+Every change starts as an edit to the KB on a branch.
+
+| Step | Command | What happens |
+|---|---|---|
+| Open | `kbx cr new "Order notes"` | Branch `cr/order-notes` and a CR page; edit the KB there (studio or editor) |
+| See | `kbx cr diff`, `kbx cr list` | The spec changes; CRs with status and progress |
+| Submit | `kbx cr submit` | Changed nodes become proposed; a pull request lists every change and what is linked to it |
+| Approve | `kbx cr approve` (or `--by <name>` with plain git) | Approvals read from the pull request; the planner writes epics, stories and tasks |
+| Re-plan | `kbx cr plan` | After more KB edits; your edits to work items are kept |
+| Accept | `kbx discover && kbx verify && kbx cr accept` | Implementation verified; the CR's nodes become verified |
+
+`kbx plan --base <rev>` plans any KB diff without a CR (for example a to-be branch); `--dry-run` prints only.
+
+### 5.18 Build the work
+
+- `kbx work start STORY-…` creates branch `work/<story>`, state `in-progress`, and a **context pack**: the story, its criteria, the changed spec, neighbouring nodes and the code they point at.
+- `kbx work pack STORY-…` prints the pack again.
+- `kbx work narrate [ids…]` adds "As a …, I want …, so that …" to stories.
+- `kbx work submit STORY-…` sets `in-review` and opens the pull request.
+- `kbx sync` marks merged work done and rolls it up to story, epic and CR.
+- `kbx agent run STORY-…` does the build under supervision:
+  - **builders:** the built-in local loop, Claude Code, Aider, or any CLI agent (`kbx agent builders`);
+  - **checks:** your `agent.checks` (tests), then rediscovery and `kbx verify` on the spec nodes;
+  - **cloud:** a builder that sends code off the machine needs `--allow-cloud` while `llm.localOnly` is true.
+
+Git hosts: GitHub, GitLab, Azure DevOps, Bitbucket or plain git. The host comes from the `origin` remote, and its token from an environment variable.
+
+### 5.19 Trackers and Confluence
+
+- `kbx export sync [tracker] [ids…]` mirrors epics, stories, tasks and bugs in Jira, Azure Boards, Linear or GitHub Issues.
+  - `--dry-run` reads and writes nothing.
+  - `kbx export status` works offline.
+- `kbx export confluence` publishes pages and documents to a space, one way, only what changed.
+  - A page edited in Confluence is reported as a conflict, never overwritten without `--force`.
+  - `--dry-run` needs no token.
+- Credentials come only from environment variables (see the README).
+
+### 5.20 Versions and logs
+
+- `kbx version` prints the tool version, its commit, and each step's version.
+- Every run is logged in `.kbx/runs.jsonl`; `--debug` writes a step-by-step log to `.kbx/logs/`.
+- Include both when you report a problem.
+
+## 6. Settings reference
+
+A `kbx.config.json` for an existing app with a test environment, a login and a local model (only `repo`, `kbDir`, `workDir` and `discovery.plugins` are needed; everything else is optional):
+
+```json
+{
+  "repo": ".",
+  "kbDir": "kb",
+  "workDir": ".kbx",
+  "discovery": {
+    "plugins": ["static", "features", "journeys"],
+    "options": {
+      "static": { "exclude": ["**/*.md", "docs/**"] },
+      "record": {
+        "baseUrl": "http://localhost:3000",
+        "testEnvironment": true,
+        "roles": [
+          {
+            "name": "user",
+            "login": {
+              "path": "/login",
+              "fill": { "input[name=email]": "${APP_EMAIL}", "input[name=password]": "${APP_PASSWORD}" },
+              "submit": "button[type=submit]",
+              "waitFor": "/dashboard"
+            }
+          }
+        ],
+        "sampleIds": { "/projects/:id": ["demo-1"] },
+        "slowMs": 1000
+      }
+    }
+  },
+  "llm": {
+    "providers": {
+      "local": { "kind": "openai-compatible", "baseUrl": "http://localhost:11434/v1", "model": "qwen2.5:7b" },
+      "critic": { "kind": "openai-compatible", "baseUrl": "http://localhost:11434/v1", "model": "qwen2.5:14b" }
+    },
+    "routes": { "summarize": "local", "generate": "local", "critique": "critic", "code": "local" },
+    "localOnly": true
+  }
+}
+```
+
+- `${NAME}` in a login is read from the environment: keep passwords out of the file.
+- `discovery.options.runtime` takes the same `baseUrl`, `start` and `roles`; `record` falls back to it.
+- `testEnvironment: true` says the app is a disposable test environment: journey tests need it, and so does `allowMutations` (crawler or autopilot allowed to send changing requests). Never set it for a shared or production system.
+
+## 7. Data and safety
+
+- **The KB holds descriptions, never data.** No typed values, request bodies, cookies or tokens:
+  - recordings keep which element was used, never what was typed;
+  - URLs have ids replaced by `:param`;
+  - messages have emails and long numbers scrubbed.
+- **Raw recordings stay local.** Traces, HAR files and videos stay in `.kbx/` and contain real data; never commit them. Use a test account: screenshots show the screen.
+- **Local by default.** With `llm.localOnly: true`, nothing goes to a cloud model; a step that would is refused or must be approved. Kiro and other cloud profiles say when data leaves the machine.
+- **Read-only by default.** The crawler and the autopilot never send changing requests. Journey tests change data, so they need `testEnvironment: true`. An app that is not on this machine needs `--yes` to be recorded.
+- **Nothing is deleted automatically.** What discovery no longer finds becomes `stale`; a rejected proposal becomes `deprecated`.

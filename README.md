@@ -50,7 +50,7 @@ Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/k
 
 ## Quick start
 
-New to kbx? [Getting started](docs/getting-started.md) walks through the whole loop on the sample app (describe → interview → change spec-first → build → verify → accept), locally, in about 20 minutes. On a machine with only Kiro, describing another repository: [Running kbx with Kiro](docs/kiro-setup.md), step by step.
+Using kbx on a project? [How to use kbx](docs/how-to-use.md) gives the flow for an existing application and for a new one, then every feature with its commands and settings. New to kbx? [Getting started](docs/getting-started.md) walks through the whole loop on the sample app (describe → interview → change spec-first → build → verify → accept), locally, in about 20 minutes. On a machine with only Kiro, describing another repository: [Running kbx with Kiro](docs/kiro-setup.md), step by step.
 
 ```bash
 pnpm install && pnpm build && pnpm test

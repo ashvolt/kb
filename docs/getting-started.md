@@ -9,7 +9,7 @@ This guide walks through the whole kbx loop on the bundled sample app, on your o
 
 Steps 1 to 4 need no model and no accounts. Everything runs locally, and nothing leaves your machine. The steps that use a local model (summaries, documents → requirements, feature proposals, the coding agent) are covered [at the end](#with-a-local-model).
 
-Takes about 20 minutes.
+Takes about 20 minutes. For your own project afterwards, [How to use kbx](how-to-use.md) has the flow for an existing and a new application, and every feature with its commands and settings.
 
 ## What you need
 
