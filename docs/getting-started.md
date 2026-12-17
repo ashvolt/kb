@@ -478,11 +478,12 @@ The steps below are the order that works on a real repository, for example an An
 
    ```bash
    kbx record "Create project" --role admin    # a browser opens with the kbx panel: Start, do the workflow, Stop
+   kbx record --auto                           # or let kbx walk every module itself; you only log in
    kbx record --list                           # the sessions, and which are in the KB
    kbx record --open 2027-01-15-create-project # replay the raw trace in the Playwright trace viewer
    ```
 
-   The flow page (`kb/functional/flows/FLOW-create-project.md`) gets each step with its time, the API calls it caused with status and duration, a screenshot, and sequence and screen-flow diagrams. kbx keeps which element you used, never what you typed. Set `discovery.options.record` (`baseUrl`, `start`, `roles`, `apiOrigins` for an API on another port) or let it use the runtime settings. Log in with a test account: screenshots show the screen.
+   The flow page (`kb/functional/flows/FLOW-create-project.md`) gets each step with its time, the API calls it caused with status and duration, a screenshot, and sequence and screen-flow diagrams. kbx keeps which element you used, never what you typed. Set `discovery.options.record` (`baseUrl`, `start`, `roles`, `apiOrigins` for an API on another port) or let it use the runtime settings. Log in with a test account: screenshots show the screen. The autopilot never submits a form or sends a changing request; pages with an id in the route need a link to them on an earlier page, or `"sampleIds": { "/projects/:id": ["demo-1"] }`.
 
 Then adjust `kbx.config.json`:
 

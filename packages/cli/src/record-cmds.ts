@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import type { Command } from "commander";
 import pc from "picocolors";
-import { listSessions, recordSession, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
+import { autopilot, listSessions, recordSession, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
 import { KbStore } from "@kbx/spec";
 import { loadConfig, type ResolvedConfig } from "./config.js";
 import { KBX_VERSION } from "./runinfo.js";
@@ -37,6 +37,16 @@ export interface RecordConfig {
   browser?: string;
   keepBaseUrl?: boolean;
   testEnvironment?: boolean;
+  /** Autopilot (kbx record --auto). */
+  loginPaths?: string[];
+  authDir?: string;
+  fullPage?: boolean;
+  sampleIds?: Record<string, string[]>;
+  maxPagesPerModule?: number;
+  maxActionsPerPage?: number;
+  pageTimeoutMs?: number;
+  avoid?: string;
+  allowMutations?: boolean;
   [k: string]: unknown;
 }
 
@@ -53,6 +63,8 @@ export function recordConfig(cfg: ResolvedConfig): RecordConfig & { dirAbs: stri
     startTimeoutMs: rc.startTimeoutMs ?? (rt.startTimeoutMs as number | undefined),
     browser: rc.browser ?? (rt.browser as string | undefined),
     testEnvironment: rc.testEnvironment ?? (rt.testEnvironment as boolean | undefined),
+    allowMutations: rc.allowMutations ?? (rt.allowMutations as boolean | undefined),
+    avoid: rc.avoid,
     roles,
     dirAbs: rc.dir ? path.resolve(cfg.root, rc.dir) : path.join(cfg.workAbs, "recordings"),
   };
@@ -75,7 +87,7 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
   program
     .command("record")
     .description("record a workflow in the running app (visible browser, Start/Stop panel) and turn it into a UserFlow page with timings, diagrams and screenshots")
-    .argument("[title...]", 'name of the workflow, e.g. "Create project"')
+    .argument("[title...]", 'name of the workflow, e.g. "Create project" (with --auto: the modules to walk, e.g. MOD-projects)')
     .option("--url <baseUrl>", "where the app runs (default: discovery.options.record.baseUrl or runtime.baseUrl)")
     .option("--path <path>", "page to open first (default /)")
     .option("--role <name>", "log in as this role (discovery.options.record.roles or runtime.roles)")
@@ -85,9 +97,10 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
     .option("--list", "list the recorded sessions")
     .option("--import", "import the recorded sessions (all, or the ones named) into the KB, without a browser")
     .option("--open <session>", "open a session's raw trace in the Playwright trace viewer")
-    .option("--headless", "no visible browser (only useful with a script driving it)")
+    .option("--auto", "autopilot: walk every module of the KB (or the ones named) by itself; you only log in. One session per module, nothing is changed")
+    .option("--headless", "no visible browser (only useful with a script driving it, or --auto with a saved or configured login)")
     .option("--yes", "record an app that is not on this machine (a shared or production system)")
-    .action(async (titleParts: string[], o: { url?: string; path?: string; role?: string; start?: string; import: boolean; raw: boolean; list?: boolean; open?: string; headless?: boolean; yes?: boolean }) => {
+    .action(async (titleParts: string[], o: { url?: string; path?: string; role?: string; start?: string; import: boolean; raw: boolean; list?: boolean; open?: string; headless?: boolean; yes?: boolean; auto?: boolean }) => {
       const cfg = await loadConfig();
       const rc = recordConfig(cfg);
       const store = new KbStore(cfg.kbAbs);
@@ -105,8 +118,8 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
         return void (await importSessions(cfg, store, importJourneys, picked.map((s) => s!.dir)));
       }
 
-      const title = titleParts.join(" ").trim();
-      if (!title) throw new Error('name the workflow: kbx record "Create project"');
+      const title = o.auto ? "autopilot" : titleParts.join(" ").trim();
+      if (!title) throw new Error('name the workflow: kbx record "Create project" (or walk every module: kbx record --auto)');
       const baseUrl = o.url ?? rc.baseUrl;
       if (!baseUrl) throw new Error("where does the app run? Pass --url http://localhost:4200, or set discovery.options.record.baseUrl (or runtime.baseUrl) in kbx.config.json");
       const base = new URL(baseUrl);
@@ -130,6 +143,49 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
           await waitForUrl(base, 5_000).catch(() => {
             throw new Error(`nothing answers at ${base.href}. Start the app first, or pass --start "npm start" (or set record.start).`);
           });
+        if (o.auto) {
+          console.log(`${pc.bold("kbx record --auto")}${titleParts.length ? ` ${titleParts.join(" ")}` : " every module"}${role ? pc.dim(` as ${role.name}`) : ""} ${pc.dim(base.origin)}`);
+          const { nodes } = await store.loadAll();
+          const a = await autopilot({
+            nodes,
+            modules: titleParts,
+            baseUrl,
+            role: role ?? (o.role ? { name: o.role } : undefined),
+            repo: cfg.repoAbs,
+            dir: rc.dirAbs,
+            authDir: rc.authDir ? path.resolve(cfg.root, rc.authDir) : undefined,
+            loginPaths: rc.loginPaths,
+            sampleIds: rc.sampleIds,
+            maxPagesPerModule: rc.maxPagesPerModule,
+            maxActionsPerPage: rc.maxActionsPerPage,
+            pageTimeoutMs: rc.pageTimeoutMs,
+            fullPage: rc.fullPage,
+            avoid: rc.avoid,
+            allowMutations: rc.allowMutations,
+            testEnvironment: rc.testEnvironment,
+            browser: rc.browser,
+            headless: o.headless,
+            trace: o.raw && rc.trace !== false,
+            har: o.raw && rc.har !== false,
+            video: o.raw && rc.video !== false,
+            screenshots: rc.screenshots,
+            maskSelectors: rc.maskSelectors,
+            apiOrigins: rc.apiOrigins,
+            correlateMs: rc.correlateMs,
+            settleMs: rc.settleMs,
+            keepBaseUrl: rc.keepBaseUrl,
+            kbxVersion: KBX_VERSION,
+            signal: stop.signal,
+            log: (m) => console.log(pc.dim(`  ${m}`)),
+          });
+          for (const s of a.sessions) {
+            console.log(`${pc.green("✓")} ${s.session.title}: ${sessionSummary(s.session)}`);
+            for (const u of s.session.unreached ?? []) console.log(pc.yellow(`    ⚠ not reached ${u.path}: ${u.why}`));
+          }
+          if (a.stoppedBy !== "done") console.log(pc.dim(`  stopped (${a.stoppedBy}): the modules walked so far are kept`));
+          if (o.import && a.sessions.length) await importSessions(cfg, store, importJourneys);
+          return;
+        }
         console.log(`${pc.bold("kbx record")} ${title}${role ? pc.dim(` as ${role.name}`) : ""} ${pc.dim(base.origin)}`);
         r = await recordSession({
           title,

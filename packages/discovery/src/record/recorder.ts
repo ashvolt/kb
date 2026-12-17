@@ -48,8 +48,14 @@ export interface RecordOptions {
   drive?: (c: RecorderControl) => Promise<void>;
   /** Stop when aborted (Ctrl+C): what was recorded so far is written. */
   signal?: AbortSignal;
-  /** Extra fields for the session (autopilot: module, unreached). */
+  /** Extra fields for the session (autopilot: module, unreached). Read when the session is written. */
   extra?: Pick<RecordedSession, "module" | "unreached">;
+  /** A browser that is already running (the autopilot walks several modules in one window). Not closed. */
+  launched?: Browser;
+  /** Block POST/PUT/PATCH/DELETE (recorded as failed "blocked"): the autopilot never changes data. */
+  blockMutations?: boolean;
+  /** Screenshots of the whole page instead of the viewport. */
+  fullPage?: boolean;
 }
 
 export interface RecorderControl {
@@ -64,6 +70,10 @@ export interface RecorderControl {
   say(message?: string): void;
   /** Wait until the page has no API call in flight for a moment (capped at settleMs). */
   settle(): Promise<void>;
+  /** The person pressed "Skip page" since the last call (autopilot). */
+  takeSkip(): boolean;
+  /** Paused from the panel: the autopilot waits. */
+  readonly paused: boolean;
   readonly recording: boolean;
 }
 
@@ -72,6 +82,8 @@ export interface RecordResult {
   dir: string;
   file: string;
   raw: { trace?: string; har?: string; video?: string };
+  /** What ended it: the panel's Stop, the window closing, Ctrl+C, or the driver finishing. */
+  stoppedBy: "panel" | "closed" | "signal" | "done";
 }
 
 const API_TYPES = /^(fetch|xhr|eventsource)$/;
@@ -87,7 +99,7 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
   const keepRaw = { trace: o.trace !== false, har: o.har !== false, video: o.video !== false };
   if (keepRaw.har || keepRaw.video || keepRaw.trace) await mkdir(rawDir, { recursive: true });
 
-  const browser: Browser = await launch({ browser: o.browser, headless: o.headless ?? false }, log, o.repo);
+  const browser: Browser = o.launched ?? (await launch({ browser: o.browser, headless: o.headless ?? false }, log, o.repo));
   let context: BrowserContext | undefined;
   try {
     // ---- log in first, in a context of its own: only its cookies move on
@@ -120,6 +132,8 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     let startedAt = 0;
     let stoppedAt = 0;
     let message: string | undefined;
+    let skip = false;
+    let stoppedBy: RecordResult["stoppedBy"] = "done";
     let stopResolve!: () => void;
     const stopped = new Promise<void>((r) => (stopResolve = r));
     const inflight = new Set<Request>();
@@ -146,7 +160,7 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
         const rel = `shots/${String(shots.size + 1).padStart(3, "0")}.jpg`;
         try {
           const mask = (o.maskSelectors ?? ["input[type=password]", "[data-sensitive]"]).map((s) => page.locator(s));
-          const buf = await page.screenshot({ type: "jpeg", quality: 70, animations: "disabled", mask, timeout: 5_000 });
+          const buf = await page.screenshot({ type: "jpeg", quality: 70, animations: "disabled", mask, timeout: 5_000, fullPage: !!o.fullPage });
           await writeFile(path.join(sdir, rel), buf);
           shots.set(index, rel);
         } catch {
@@ -180,9 +194,13 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       const ev = input as Omit<RawEvent, "kind"> & { kind: RawEvent["kind"] | "control"; action?: string; label?: string };
       if (ev?.kind === "control") {
         if (ev.action === "start") await start();
-        else if (ev.action === "stop") await stop();
+        else if (ev.action === "stop") {
+          stoppedBy = "panel";
+          await stop();
+        }
         else if (ev.action === "pause") paused = !paused;
         else if (ev.action === "resume") paused = false;
+        else if (ev.action === "skip") skip = true;
         else if (ev.action === "mark" && ev.label && recording) marks.push({ t: Date.now(), label: String(ev.label).slice(0, 120) });
         return stateOf();
       }
@@ -194,7 +212,9 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       return undefined;
     });
     await context.exposeBinding(STATE_BINDING, () => stateOf());
-    await context.addInitScript({ content: injectScript({ panel: o.panel !== false, title: `kbx · ${o.title}` }) });
+    await context.addInitScript({ content: injectScript({ panel: o.panel !== false, title: `kbx · ${o.title}`, mode: o.drive ? "auto" : "manual" }) });
+    if (o.blockMutations)
+      await context.route("**/*", (route) => (["GET", "HEAD", "OPTIONS"].includes(route.request().method()) ? route.continue() : route.abort("blockedbyclient")));
 
     // ---- network (only while recording; bodies and headers are never read)
     context.on("request", (r) => {
@@ -230,14 +250,27 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
 
     page = await context.newPage();
     // full page loads report their route from the init script as well; popups are followed the same way
-    context.on("page", (p) => p.on("close", () => {
-      if (context!.pages().length === 0) void stop();
-    }));
-    page.on("close", () => {
-      if (context!.pages().length === 0) void stop();
-    });
-    browser.on("disconnected", () => void stop());
-    o.signal?.addEventListener("abort", () => void stop(), { once: true });
+    const closed = () => {
+      if (context && context.pages().length === 0 && !stoppedAt) {
+        stoppedBy = "closed";
+        void stop();
+      }
+    };
+    context.on("page", (p) => p.on("close", closed));
+    page.on("close", closed);
+    const onDisconnect = () => {
+      stoppedBy = "closed";
+      void stop();
+    };
+    browser.once("disconnected", onDisconnect);
+    o.signal?.addEventListener(
+      "abort",
+      () => {
+        stoppedBy = "signal";
+        void stop();
+      },
+      { once: true },
+    );
 
     await page.goto(new URL(o.path ?? "/", base).href, { waitUntil: "domcontentloaded", timeout: 60_000 });
     log(o.drive ? "driving the session" : "browser open: press Start in the kbx panel (bottom right), walk the workflow, then press Stop or close the window");
@@ -252,6 +285,14 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       mark: (label) => void (recording && marks.push({ t: Date.now(), label })),
       say: (m) => void (message = m),
       settle,
+      takeSkip: () => {
+        const s = skip;
+        skip = false;
+        return s;
+      },
+      get paused() {
+        return paused;
+      },
       get recording() {
         return recording && !stoppedAt;
       },
@@ -272,6 +313,7 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       await context.tracing.stop({ path: file }).then(() => (raw.trace = file), () => {});
     }
     const video = page.video();
+    browser.off("disconnected", onDisconnect);
     await context.close().catch(() => {});
     context = undefined;
     if (keepRaw.har) raw.har = path.join(rawDir, "session.har");
@@ -303,10 +345,10 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     const used = new Set(session.steps.map((s) => s.shot).filter(Boolean));
     for (const rel of shots.values()) if (!used.has(rel)) await rm(path.join(sdir, rel), { force: true });
     const file = await writeSession(sdir, session);
-    return { session, dir: sdir, file, raw };
+    return { session, dir: sdir, file, raw, stoppedBy };
   } finally {
     await context?.close().catch(() => {});
-    await browser.close().catch(() => {});
+    if (!o.launched) await browser.close().catch(() => {});
   }
 }
 

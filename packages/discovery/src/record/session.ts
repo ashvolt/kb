@@ -316,7 +316,8 @@ export function buildSession(o: BuildOptions): RecordedSession {
   if (o.role) session.role = o.role;
   if (o.keepBaseUrl || isLocalOrigin(base.origin)) session.baseUrl = base.origin;
   if (o.kbxVersion) session.kbxVersion = o.kbxVersion;
-  if (o.unreached?.length) session.unreached = o.unreached.map((u) => ({ path: scrubPath(u.path), why: clip(u.why, 160) ?? "" }));
+  // route templates from the KB (/reports/:reportId): kept as written; anything else is scrubbed
+  if (o.unreached?.length) session.unreached = o.unreached.map((u) => ({ path: /\/:[A-Za-z_]/.test(u.path) || !/\d/.test(u.path) ? clip(u.path, 200)! : scrubPath(u.path), why: clip(u.why, 160) ?? "" }));
   if (o.module) session.module = o.module;
   return session;
 }

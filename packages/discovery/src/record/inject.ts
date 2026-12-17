@@ -21,6 +21,8 @@ export interface InjectOptions {
   panel: boolean;
   /** Text shown in the panel's title line. */
   title: string;
+  /** auto: the autopilot walks; the panel offers Pause, Skip page and Stop, and no Start. */
+  mode?: "manual" | "auto";
 }
 
 export function injectScript(o: InjectOptions): string {
@@ -176,7 +178,9 @@ const mount = () => {
   const root = host.attachShadow({ mode: "closed" });
   root.innerHTML = "<style>" + css + "</style>" +
     "<div class=p><div class=h><span class=r></span><b></b><span class=x title='Collapse'>–</span></div>" +
-    "<div class=b><button class=go data-a=start>Start</button><button data-a=pause disabled>Pause</button><button data-a=mark disabled>Mark step</button><button class=st data-a=stop disabled>Stop</button></div>" +
+    (OPTS.mode === "auto"
+      ? "<div class=b><button data-a=pause disabled>Pause</button><button data-a=skip disabled>Skip page</button><button class=st data-a=stop disabled>Stop</button></div>"
+      : "<div class=b><button class=go data-a=start>Start</button><button data-a=pause disabled>Pause</button><button data-a=mark disabled>Mark step</button><button class=st data-a=stop disabled>Stop</button></div>") +
     "<div class=m><input placeholder='Step name, e.g. Step 2: details' maxlength=120><button data-a=markok>Add</button></div>" +
     "<div class=c></div></div>";
   document.documentElement.appendChild(host);
@@ -185,10 +189,14 @@ const mount = () => {
   const btn = (a) => root.querySelector("[data-a=" + a + "]");
   const paint = () => {
     p.classList.toggle("rec", state.recording && !state.paused);
-    btn("start").disabled = state.recording; btn("pause").disabled = !state.recording; btn("mark").disabled = !state.recording; btn("stop").disabled = !state.recording;
+    for (const a of ["pause", "mark", "skip", "stop"]) if (btn(a)) btn(a).disabled = !state.recording;
+    if (btn("start")) btn("start").disabled = state.recording;
     btn("pause").textContent = state.paused ? "Resume" : "Pause";
     const s = state.recording ? Math.round((Date.now() - state.startedAt) / 1000) : 0;
-    count.textContent = state.recording ? (state.paused ? "Paused · " : "Recording · ") + state.steps + " steps · " + state.calls + " calls · " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") : (state.message || "Press Start, then use the app. Nothing is recorded before Start.");
+    const clock = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    count.textContent = state.recording
+      ? (state.paused ? "Paused · " : state.message ? state.message + " · " : "Recording · ") + state.steps + " steps · " + state.calls + " calls · " + clock
+      : (state.message || (OPTS.mode === "auto" ? "Starting…" : "Press Start, then use the app. Nothing is recorded before Start."));
   };
   const act = async (a, label) => {
     const r = await window.__kbxRecord({ kind: "control", action: a, label, t: now() });
@@ -228,3 +236,26 @@ if (document.documentElement) mount(); else document.addEventListener("DOMConten
 // apps that replace the whole document element (rare) lose the panel: put it back
 new MutationObserver(() => { if (host && !host.isConnected) mount(); }).observe(document, { childList: true });
 `;
+
+/**
+ * The login prompt of the autopilot: a banner over the app's login page ("Log in as admin, then press
+ * Continue"). Shown in a browser context that records nothing; only its cookies are kept afterwards.
+ */
+export const CONTINUE_BINDING = "__kbxContinue";
+
+export function loginPromptScript(message: string): string {
+  return `(() => {
+if (window.top !== window || window.__kbxPrompt) return;
+window.__kbxPrompt = true;
+const mount = () => {
+  const host = document.createElement("kbx-login-prompt");
+  const root = host.attachShadow({ mode: "closed" });
+  root.innerHTML = "<style>:host{all:initial}.p{position:fixed;z-index:2147483647;left:50%;bottom:12px;transform:translateX(-50%);pointer-events:none;font:13px/1.4 system-ui,sans-serif;background:#fff8c5;color:#1f2328;border:1px solid #d4a72c;border-radius:8px;padding:8px 12px;box-shadow:0 4px 16px rgba(0,0,0,.15);display:flex;gap:10px;align-items:center}button{all:unset;pointer-events:auto;cursor:pointer;padding:4px 10px;border-radius:6px;background:#1f883d;color:#fff}</style><div class=p><span></span><button>Continue</button></div>";
+  root.querySelector("span").textContent = ${JSON.stringify(message)};
+  root.querySelector("button").addEventListener("click", () => window.${CONTINUE_BINDING} && window.${CONTINUE_BINDING}());
+  document.documentElement.appendChild(host);
+};
+if (document.documentElement) mount(); else document.addEventListener("DOMContentLoaded", mount);
+})();`;
+}
+

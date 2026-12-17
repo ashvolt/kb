@@ -17,6 +17,16 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **record 1.1.0: `kbx record --auto`, the autopilot.** Walks every module of the KB (or the ones named, e.g.
+  `kbx record --auto MOD-projects`) in a visible browser by itself. You only log in: a saved login
+  (`.kbx/auth/<role>.json`) is reused while it works; otherwise kbx notices the login wall (sent to a login route,
+  a password field, or 401/403 from the API), shows "log in as admin, then press Continue", records nothing while
+  you do, and saves the login for the next run. Each module's pages are opened (pages with ids filled from links
+  seen on earlier pages, or `record.sampleIds`), scrolled to the bottom so lazy parts load, and each safe tab, menu
+  or dialog is opened once. Changing requests are blocked, actions that call a changing API or match `avoid`
+  (delete, save, pay, log out…) are never clicked, and forms are never submitted. One session per module, imported
+  as a "Walk: <module>" UserFlow tagged `autopilot`, with the pages it could not reach and why. The panel offers
+  Pause, Skip page and Stop.
 - **record 1.0.0, journeys 1.1.0: `kbx record`, a workflow recorder.** `kbx record "Create project" [--role admin]`
   opens the running app in a visible browser with a small kbx panel (Start · Pause · Mark step · Stop; Ctrl+Alt+R,
   Ctrl+Alt+M) in a closed Shadow DOM, so the app's styles are untouched. Nothing is captured before Start. kbx

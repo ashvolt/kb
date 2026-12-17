@@ -234,3 +234,126 @@ test("recordSession: a driven session in a real browser; values never captured, 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// ---------------------------------------------------------------- autopilot
+
+const AUTOPILOT_KB = [
+  { id: "MOD-projects", type: "Module", title: "Projects" },
+  { id: "MOD-reports", type: "Module", title: "Reports" },
+  { id: "PAGE-projects", type: "Page", title: "Projects", attrs: { route: "/projects" }, edges: { part_of: ["MOD-projects"], renders: ["CMP-projects"] } },
+  { id: "PAGE-project", type: "Page", title: "Project", attrs: { route: "/projects/:id" }, edges: { part_of: ["MOD-projects"] } },
+  { id: "PAGE-reports", type: "Page", title: "Reports", attrs: { route: "/reports" }, edges: { part_of: ["MOD-reports"] } },
+  { id: "PAGE-report", type: "Page", title: "Report", attrs: { route: "/reports/:reportId" }, edges: { part_of: ["MOD-reports"] } },
+  { id: "CMP-projects", type: "Component", title: "ProjectsComponent" },
+  { id: "API-delete", type: "Endpoint", title: "DELETE /api/projects/:id", attrs: { method: "DELETE", path: "/api/projects/:id" } },
+  { id: "API-details", type: "Endpoint", title: "GET /api/details", attrs: { method: "GET", path: "/api/details" } },
+  { id: "ACT-details", type: "Interaction", title: "Details", attrs: { event: "click", element: { label: "Details" } }, edges: { part_of: ["CMP-projects"], calls: ["API-details"] } },
+  { id: "ACT-remove", type: "Interaction", title: "Remove", attrs: { event: "click", element: { label: "Archive it" } }, edges: { part_of: ["CMP-projects"], calls: ["API-delete"] } },
+  { id: "ACT-save", type: "Interaction", title: "Save", attrs: { event: "ngSubmit", element: { label: "Save" } }, edges: { part_of: ["CMP-projects"] } },
+  { id: "ACT-logout", type: "Interaction", title: "Log out", attrs: { event: "click", element: { label: "Log out" } }, edges: { part_of: ["CMP-projects"] } },
+];
+
+async function autopilotKb() {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-auto-"));
+  const store = new KbStore(path.join(root, "kb"));
+  await reconcile(store, "discovery.static", AUTOPILOT_KB);
+  return { root, store, nodes: (await store.loadAll()).nodes };
+}
+
+test("planWalk: modules, pages without ids first, only actions that open or show something", async () => {
+  const { root, nodes } = await autopilotKb();
+  try {
+    const { planWalk } = await import("../dist/index.js");
+    const plan = planWalk(nodes);
+    assert.deepEqual(plan.map((m) => `${m.id}: ${m.pages.map((p) => p.route).join(" ")}`), ["MOD-projects: /projects /projects/:id", "MOD-reports: /reports /reports/:reportId"]);
+    assert.deepEqual(plan[0].pages[0].actions.map((a) => a.label), ["Details"], "changing calls, submits and log out are never clicked");
+    assert.deepEqual(planWalk(nodes, { only: ["reports"] }).map((m) => m.id), ["MOD-reports"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+async function lockedApp() {
+  const seen = [];
+  const layout = (body, script = "") => `<!doctype html><html><head><title>App</title></head><body>${body}<script>fetch("/api/track", { method: "POST", body: "{}" }).catch(() => {});${script}</script></body></html>`;
+  const server = http.createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    const authed = /sid=1/.test(req.headers.cookie ?? "");
+    const html = (b) => res.writeHead(200, { "content-type": "text/html" }).end(b);
+    if (req.url === "/login" && req.method === "GET") return html(`<!doctype html><form method="post" action="/login"><input name="user"><input type="password" name="pw"><button>Sign in</button></form>`);
+    if (req.url === "/login" && req.method === "POST") return res.writeHead(302, { location: "/projects", "set-cookie": "sid=1; Path=/" }).end();
+    if (req.url.startsWith("/api/")) return res.writeHead(authed ? 200 : 401, { "content-type": "application/json" }).end("{}");
+    if (!authed) return res.writeHead(302, { location: "/login" }).end();
+    if (req.url === "/" || req.url === "/projects")
+      return html(layout(`<h1>Projects</h1><a href="/projects/42">Alpha</a> <a href="/projects/43">Beta</a>
+<button type="button" id="d">Details</button><div id="panel" hidden>more</div>
+<button type="button" onclick="fetch('/api/projects/42', { method: 'DELETE' })">Archive it</button>
+<form onsubmit="event.preventDefault(); fetch('/api/projects', { method: 'POST' })"><input name="n"><button>Save</button></form>
+<div style="height:3000px"></div>`, `document.getElementById("d").onclick = () => { document.getElementById("panel").hidden = false; fetch("/api/details"); };`));
+    if (/^\/projects\/\d+$/.test(req.url)) return html(layout(`<h1>Project</h1>`, `fetch("/api/projects/42");`));
+    if (req.url === "/reports") return html(layout(`<h1>Reports</h1>`));
+    res.writeHead(404).end("no");
+  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, seen, base: `http://127.0.0.1:${server.address().port}` })));
+}
+
+test("autopilot: pauses for login, then walks each module; ids from links; nothing changed; a saved login is reused", { timeout: 180_000 }, async (t) => {
+  const browser = await browserAvailable();
+  if (!browser) return t.skip("no browser for playwright-core");
+  const { autopilot } = await import("../dist/index.js");
+  const { server, seen, base: url } = await lockedApp();
+  const { root, store, nodes } = await autopilotKb();
+  try {
+    let logins = 0;
+    const opts = {
+      nodes,
+      baseUrl: url,
+      repo: root,
+      dir: path.join(root, ".kbx", "recordings"),
+      role: { name: "admin" },
+      browser,
+      headless: true,
+      video: false,
+      har: false,
+      settleMs: 600,
+      loginTimeoutMs: 20_000,
+      async onLogin(page) {
+        logins++;
+        await page.fill("input[name=user]", "SECRET-USER");
+        await page.fill("input[type=password]", "SECRET-PW");
+        await page.click("text=Sign in");
+      },
+    };
+    const r = await autopilot(opts);
+    assert.equal(logins, 1, "the login wall was found and waited for");
+    assert.ok(existsSync(path.join(root, ".kbx", "auth", "admin.json")), "login saved for the next run");
+    assert.deepEqual(r.sessions.map((s) => `${s.session.module} ${s.session.mode}`), ["MOD-projects auto", "MOD-reports auto"]);
+    const proj = r.sessions[0].session;
+    const kinds = proj.steps.map((s) => `${s.kind}:${s.path ?? s.target?.label}`);
+    assert.ok(kinds.includes("click:Details"), kinds.join(", "));
+    assert.ok(kinds.includes("see:/projects/:param"), "the id came from a link on the list page");
+    assert.ok(proj.steps.find((s) => s.target?.label === "Details").calls.some((c) => c.path === "/api/details"));
+    assert.ok(!kinds.some((k) => /Archive|Save|Sign in/.test(k)), "changing actions and submits are never clicked");
+    const rep = r.sessions[1].session;
+    assert.deepEqual(rep.unreached, [{ path: "/reports/:reportId", why: "needs an id: none was linked from the pages walked before; set record.sampleIds" }]);
+    const mutations = seen.filter((s) => !/^(GET|HEAD|OPTIONS) /.test(s) && s !== "POST /login");
+    assert.deepEqual(mutations, [], "no changing request reached the app");
+    for (const s of r.sessions) assert.doesNotMatch(await readFile(s.file, "utf8"), /SECRET-/);
+
+    // the walk imports like any session
+    const [imp] = await runDiscovery({ plugins: [journeysPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx") });
+    assert.equal(imp.result.stats.sessions, 2);
+    const flow = (await store.loadAll()).nodes.find((n) => n.fm.id === "FLOW-walk-projects");
+    assert.ok(flow?.fm.tags.includes("autopilot"));
+    assert.match(getAutoBlock(flow.body, "journey"), /^Autopilot walk/);
+    assert.match(getAutoBlock((await store.loadAll()).nodes.find((n) => n.fm.id === "FLOW-walk-reports").body, "journey"), /\*\*Not reached:\*\*\n\n- `\/reports\/:reportId`/);
+
+    // a second run: the saved login still works, no prompt
+    const r2 = await autopilot({ ...opts, modules: ["MOD-reports"] });
+    assert.equal(logins, 1);
+    assert.equal(r2.sessions.length, 1);
+  } finally {
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

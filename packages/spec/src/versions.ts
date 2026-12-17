@@ -37,7 +37,7 @@ export const STEP_VERSIONS = {
   /** studio: the browser editor */
   studio: "1.3.0",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */
-  record: "1.0.0",
+  record: "1.1.0",
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */
   journeys: "1.1.0",
   /** llm: providers, routing, concurrency, retries */
