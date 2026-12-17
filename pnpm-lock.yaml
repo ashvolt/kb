@@ -232,6 +232,9 @@ importers:
 
   packages/discovery:
     dependencies:
+      '@kbx/docs':
+        specifier: workspace:*
+        version: link:../docs
       '@kbx/llm':
         specifier: workspace:*
         version: link:../llm

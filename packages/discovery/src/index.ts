@@ -20,4 +20,6 @@ export { pdfText } from "./intake/pdf.js";
 export { featuresPlugin, FEATURES_PLUGIN_ID, parseFeatures, judge, undirected as partsGraph, type FeaturesOptions, type FeatureCandidate } from "./features/plugin.js";
 export * from "./interview/interview.js";
 export { figmaPlugin, FIGMA_PLUGIN_ID, figmaKey, figmaNodeUrl, type FigmaOptions } from "./figma/plugin.js";
+export { docsPlugin, DOCS_PLUGIN_ID, DOCS_PROMPT_VERSION, checkAnswer, type DocsOptions } from "./docs/plugin.js";
+export { readRepoFacts, stackTable, type RepoFacts, type StackItem } from "./docs/repo.js";
 export { debugLog, debugOn } from "@kbx/llm";

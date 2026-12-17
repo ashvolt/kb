@@ -19,6 +19,7 @@
     "node": ">=22.12"
   },
   "dependencies": {
+    "@kbx/docs": "workspace:*",
     "@kbx/llm": "workspace:*",
     "@kbx/spec": "workspace:*",
     "fast-glob": "^3.3.3",

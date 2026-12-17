@@ -1,6 +1,6 @@
 # KB Format Specification
 
-**Version:** 0.1.2 (draft) · **Status:** reference implementation in `@kbx/spec`
+**Version:** 0.1.3 (draft) · **Status:** reference implementation in `@kbx/spec`
 
 This document is the contract between every kbx module (discovery, studio, docs, planner, flow, agent) and any third-party tool. A module that reads and writes a KB according to this spec works with every other module, so each one can be used independently.
 
@@ -181,6 +181,9 @@ Grouped by the documentation set that uses them. "Granularity" says what one nod
 | Module | MOD | business/modules | a functional area of the code, usually one per resource or bounded context | `resource` |
 | Term | TERM | business/glossary | one domain word and its definition | `synonyms` |
 | Requirement | REQ | requirements | one testable need, stated by the business | `priority` (must/should/could), `kind` (functional/non-functional) |
+| Objective | OBJ | business/objectives | one business outcome the product is meant to achieve ("Reduce order processing time") | `goal` (the OKR it serves) |
+| Kpi | KPI | business/kpis | one measure of success | `baseline`, `target`, `measuredBy`, `reviewDate` |
+| Risk | RISK | business/risks | one thing that may go wrong for the product or the project | `kind` (business/technical), `likelihood`, `impact` (H/M/L), `mitigation` |
 
 **Functional** (BA)
 
@@ -284,7 +287,7 @@ An edge is stored **once, on its source node**. Reverse relationships ("used by"
 |---|---|---|
 | `part_of` | most → Module/Product/Capability/Epic/Story | containment / hierarchy |
 | `realizes` | Feature → Capability | the feature delivers this business ability |
-| `satisfies` | Feature/Endpoint/Page/Story → Requirement | fulfils the requirement |
+| `satisfies` | Feature/Endpoint/Page/Story → Requirement; Requirement → Objective | fulfils the requirement; the requirement serves the objective |
 | `implements` | Endpoint/Component/Page → Feature | is (part of) the implementation of |
 | `renders` | Page/Component → Component | UI composition |
 | `navigates_to` | Page/Interaction/UserFlow → Page | UI navigation |
@@ -292,7 +295,7 @@ An edge is stored **once, on its source node**. Reverse relationships ("used by"
 | `reads` / `writes` | Endpoint/Service → Entity | data access |
 | `emits` / `consumes` | Service/Endpoint → Event | messaging |
 | `guarded_by` | Page/Endpoint/Feature → Role/BusinessRule | access or rule enforcement |
-| `verifies` | TestCase → AC/Requirement/Feature/UserFlow/Interaction/Endpoint | test evidence |
+| `verifies` | TestCase → AC/Requirement/Feature/UserFlow/Interaction/Endpoint; Kpi → Objective | test evidence; the KPI measures the objective |
 | `deployed_to` | Service → Environment | deployment |
 | `decided_by` | any → ADR | the decision that shaped it |
 | `owned_by` | Capability/Module/Service → Stakeholder | accountability |
@@ -482,10 +485,36 @@ In `sdlc`, folders whose content the KB holds are filled from it; their `Templat
 | `dictionary: <filter>` + `level` | Data dictionary: one section per entity with its fields and types, and the APIs that read and write it |
 | `thread: <filter>` (default `Interaction`) | The traceability thread, one row per user action and API it calls: screen, action, checked in the UI, API, checked by the server, data (tables and columns), what the user sees after, features and requirements, tests, gaps (API not found, form checks not repeated on the server, no message on failure, no data written, no requirement, no test). Requirements no action reaches follow, marked "nothing implements it" or "no user action traced". When the `traceability` document is generated, the same rows are written to `_docs/traceability.csv` (UTF-8 with BOM, CRLF, node ids included, cells starting with `= + - @` prefixed with `'` so spreadsheets do not run them) |
 | `testideas: true` | Test scenarios that follow from the KB: one per status code and access check of each API, and the main and alternative flows of each feature's use case |
+| `fill: <key>` + `heading`, `ask`, `from`, `of`, `format` | A section a generator writes on a page ([§6.3](#63-per-node-documents-and-generated-sections)): the page's `doc-<key>` block without its stamp, or the page's own `## <heading>` section when a person wrote it. Empty: "✍️ TBD: not written yet"; a TBD block is shown with the page's owner |
+| `changes: this` (or `true`) | "Changes applied": accepted change requests (verified, or with `acceptedAt`) with their tracker key (from `external`, else a `KEY-123` in the title), date accepted, the pages they changed (within the scope for `this`) and their summary |
+| `block: <name>` + `of: this \| product` | A generated block of the template's node (or the product page) as it is, without its stamp |
 
-**Filters** use these keys: `type` (one or a list), `status`, `tag`, `part_of` (id), `where` (`attrs.key: value`). All keys must match.
+**Filters** use these keys: `type` (one or a list), `status`, `tag`, `part_of` (id), `where` (`attrs.key: value`), `within` (an id, or `this` in a per-node template: only nodes in that node's scope, §6.3). All keys must match.
 
-**Text substitution**: `{{product.title}}`, `{{now}}` and `{{status.legend}}`.
+**Text substitution**: `{{product.title}}`, `{{now}}` and `{{status.legend}}`; in a per-node template also `{{self.title}}`, `{{self.id}}` and `{{self.status}}`.
+
+### 6.3 Per-node documents and generated sections
+
+A template MAY start with YAML front matter:
+
+```yaml
+---
+each: Capability                 # render once per (non-deprecated) node of this type
+out: capabilities/{id}/brd.md    # path under _docs/; must contain {id} (default <template>/{id}.md)
+---
+```
+
+The renderer then writes one document per node, with that node as `this`. Documents of nodes that are gone or deprecated are removed, if the file still carries the generated header of the same template. Built in: `brd-capability` (one BRD per capability), `cr` (one per change request, `crs/{id}.md`); `tdd` is a single product-level document.
+
+**Scope** (`within`): for a Capability, the node itself, its features (`realizes`, `part_of`), objectives and the KPIs that verify them, risks, requirements (of its features and objectives), rules, NFRs, flows, acceptance criteria and tests, the pages and components that implement its features, the APIs they call and the entities those read and write, the roles and personas that perform its flows, its owners, and every CR that changes any of these. For a CR: the pages it changes, its risks and ADRs, and the work derived from it. For a Product: everything. Otherwise: the node and what is `part_of` or `realizes` it, 3 levels deep.
+
+**Generated sections** (`fill`): a template declares the sections its documents need, so the same file drives generation and rendering. `kbx discover -p docs` reads the fills of the templates in the manifest and writes each one as the auto block `doc-<key>` under `## <heading>` on its page: the template's node (`of: this`) or the product (`of: product`).
+- `from: sources`: only from the Source documents and interview answers. Every answer quotes them word for word (quote support ≥ 0.8, as intake), and every number it states is in a quote. What no source states is written `_TBD: …_`, and the question goes to `attrs.docQuestions`.
+- `from: kb`: from the pages in the node's scope. `from: code`: from the repository's manifest and config files (dependencies, containers, CI, migrations, config key names; never `.env` values) and the KB.
+- Names, paths, numbers and most words of an answer must occur in what it was given; a refused answer gets one repair round, then a TBD note that the next run retries.
+- Blocks carry the stamp below; a block a person edited is kept, and a section written by a person without markers is shown as it is.
+
+The same plugin writes the `stack` block (the TDD's technology table) on the Product page from the manifest files, without a model.
 
 Narrative (LLM-written) sections are not directives. They are ordinary auto blocks that a producer fills, so the ownership rules in [§5](#5-ownership-and-reconciliation) apply to them unchanged:
 - `usecase` on Feature pages (under `## Use case`) and `overview` on the Product page (under `## What the system does`), written by `kbx discover --enrich`;
@@ -512,6 +541,7 @@ A **conforming writer**:
 
 ## Changelog
 
+- **0.1.3**: types Objective, Kpi, Risk; `satisfies` Requirement → Objective, `verifies` Kpi → Objective; per-node templates (`each`, `out`), `within` filter, `{{self.*}}`, `fill`, `changes` and `block` directives, generated document sections (§6.3); built-in `brd-capability`, `tdd` and `cr` documents. Additive: 0.1.2 KBs stay valid.
 - **0.1.2**: manifest `layouts` and layouts (§6.2); built-in `ui-spec` document and `_docs/openapi.json` with the LLD; Component `styles`; `performs` edge (UserFlow → Interaction, Role/Persona → UserFlow); UserFlow `steps` detail, `source`, `file`, `role`; `verifies` may target UserFlow and Interaction. Additive: 0.1.1 KBs stay valid.
 - **0.1.1**: Interaction type (user actions and their threads); Endpoint `handlerChain`, `dataAccess` (with `columns`) and `validation`; Entity `table`, `store`, column details; database Integrations (`kind: database`); Component `framework`, `selector`, `inputs`, `outputs`, `template`. Additive: 0.1.0 KBs stay valid.
 - **0.1.0**: initial draft: layout, manifest and views, ontology (37 types, 23 edges), two-dimensional lifecycle, ownership and reconciliation with a committed ledger, composed-document directives.

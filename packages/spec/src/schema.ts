@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** KB Format Specification version implemented by this package. See docs/spec/kb-format.md */
-export const SPEC_VERSION = "0.1.2";
+export const SPEC_VERSION = "0.1.3";
 
 export type DocSet = "business" | "functional" | "ux-api" | "architecture" | "quality" | "ops" | "delivery" | "provenance";
 
@@ -20,6 +20,9 @@ export const NODE_TYPES = {
   Module: { prefix: "MOD", folder: "business/modules", set: "business" },
   Term: { prefix: "TERM", folder: "business/glossary", set: "business" },
   Requirement: { prefix: "REQ", folder: "requirements", set: "business" },
+  Objective: { prefix: "OBJ", folder: "business/objectives", set: "business" },
+  Kpi: { prefix: "KPI", folder: "business/kpis", set: "business" },
+  Risk: { prefix: "RISK", folder: "business/risks", set: "business" },
   // Functional
   Feature: { prefix: "FEAT", folder: "functional/features", set: "functional" },
   UserFlow: { prefix: "FLOW", folder: "functional/flows", set: "functional" },

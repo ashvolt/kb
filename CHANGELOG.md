@@ -17,6 +17,20 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **sections 1.0.0, docs 1.3.0, intake 1.4.0, spec 0.1.3: BRD and TDD from your templates.** New built-in
+  documents: `brd-capability` (one BRD per capability, `_docs/capabilities/<id>/brd.md`), `tdd` (the system
+  technical design) and `cr` (one per change request, `_docs/crs/<id>.md`). Add them to `docs:` in `kb.yaml`
+  (new KBs get them by default). A template may now say `each: Capability` (render once per node), filter with
+  `within: this` (only the node's scope: its features, objectives, KPIs, risks, requirements, rules, screens,
+  APIs, data, roles, owners and CRs), and declare generated sections with `fill` blocks.
+  `kbx discover -p docs` writes those sections onto the capability or product page: `from: sources` only from
+  your documents and interview answers (quoted word for word, every number in a quote), `from: kb` and
+  `from: code` from the KB and the repository's manifest and config files (never `.env` values). What no source
+  states is written TBD, with an open question in the documents; a person's edit is kept; a section a person
+  writes on the page is shown as it is. The TDD's tech stack table is read from the manifests without a model.
+  `kbx check --docs` lists the sections still TBD or not written. New `changes` directive ("Changes applied",
+  from accepted CRs) and `block` directive. New types Objective (OBJ), Kpi (KPI) and Risk (RISK), which
+  intake now proposes from documents (quote-checked like the rest).
 - **studio 1.2.0, docs 1.2.0: SDLC tree in the studio.** The left menu now has a **Documentation trees**
   section. Its **SDLC** view shows the 00–15 folder tree, with every README built from the KB as it is
   now, so `kbx docs` doesn't have to run first. When part of a page is empty, the page says which kind

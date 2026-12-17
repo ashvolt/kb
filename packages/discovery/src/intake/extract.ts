@@ -17,6 +17,9 @@ export const INTAKE_TYPES = [
   "Stakeholder",
   "Term",
   "Integration",
+  "Objective",
+  "Kpi",
+  "Risk",
 ] as const;
 export type IntakeType = (typeof INTAKE_TYPES)[number];
 
@@ -36,7 +39,7 @@ export interface Extraction {
 }
 
 /** Bump when the prompt changes: invalidates the extraction cache. */
-export const PROMPT_VERSION = "intake-2";
+export const PROMPT_VERSION = "intake-3";
 
 /** Item types that state what the product must do; an undecided point must never become one. */
 const DECIDED_TYPES = new Set<IntakeType>(["Feature", "UserFlow", "Requirement", "BusinessRule", "AcceptanceCriteria", "NFR"]);
@@ -71,6 +74,9 @@ Item types:
 - Persona: a described archetype of a user, only when the text describes one.
 - Term: domain vocabulary that needs a definition.
 - Integration: an external system the product talks to.
+- Objective: a business outcome the product is meant to achieve ("Reduce order processing time"). parent = Capability title, if any.
+- Kpi: a measure of success with a number or target ("Average time to submit a request from 12 to 3 minutes"). parent = Objective title, if any.
+- Risk: something that may go wrong for the project or product, as the text states it. parent = Capability title, if any.
 
 Rules:
 - Titles: short, plain language, sentence case, no IDs. Features start with a verb ("Export orders to CSV").

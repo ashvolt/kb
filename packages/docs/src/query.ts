@@ -10,12 +10,15 @@ export type Filter =
       tag?: string;
       part_of?: string;
       where?: Record<string, unknown>;
+      /** Only nodes in this node's scope (see Graph.scope); `this` in a per-node template. */
+      within?: string;
     };
 
 /** Read-only view of the KB graph used by directives. */
 export class Graph {
   readonly byId: Map<string, KbNode>;
   private incoming = new Map<string, { rel: EdgeType; id: string }[]>();
+  private scopes = new Map<string, Set<string>>();
 
   constructor(readonly nodes: KbNode[]) {
     this.byId = new Map(nodes.map((n) => [n.fm.id, n]));
@@ -36,7 +39,57 @@ export class Graph {
       .filter((n) => !flt.tag || n.fm.tags.includes(flt.tag))
       .filter((n) => !flt.part_of || (n.fm.edges.part_of ?? []).includes(flt.part_of))
       .filter((n) => !flt.where || Object.entries(flt.where).every(([k, v]) => getPath(n, k) === v))
+      .filter((n) => !flt.within || this.scope(flt.within).has(n.fm.id))
       .sort((a, b) => a.fm.title.localeCompare(b.fm.title) || a.fm.id.localeCompare(b.fm.id));
+  }
+
+  /**
+   * What a per-node document covers (spec §6.3). For a Capability: its features, objectives and their
+   * KPIs, risks, requirements, rules, acceptance criteria, tests, the screens and APIs that implement
+   * its features and the data they touch, the flows and roles of those features, its owners and the
+   * change requests that changed any of these. For a CR: the pages it changes and the risks part of it.
+   * For a Product: everything. Otherwise: the node and what is part of it. The node itself is included.
+   */
+  scope(id: string): Set<string> {
+    const hit = this.scopes.get(id);
+    if (hit) return hit;
+    const self = this.byId.get(id);
+    if (!self) throw new Error(`within: no node with id ${id}`);
+    const set = new Set<string>([id]);
+    const add = (ns: KbNode[], ...types: NodeType[]) => {
+      const out = ns.filter((n) => !types.length || types.includes(n.fm.type));
+      for (const n of out) set.add(n.fm.id);
+      return out;
+    };
+    const t = self.fm.type;
+    if (t === "Product") for (const n of this.nodes) set.add(n.fm.id);
+    else if (t === "Capability") {
+      const kids = this.in(id, "part_of");
+      const feats = add([...this.in(id, "realizes"), ...kids], "Feature");
+      const objs = add(kids, "Objective");
+      add(objs.flatMap((o) => this.in(o.fm.id, "verifies")), "Kpi");
+      add(kids, "Risk", "NFR", "BusinessRule", "Requirement", "UserFlow");
+      add([...feats.flatMap((f) => this.out(f.fm.id, "satisfies")), ...objs.flatMap((o) => this.in(o.fm.id, "satisfies"))], "Requirement");
+      add(feats.flatMap((f) => [...this.out(f.fm.id, "guarded_by"), ...this.in(f.fm.id, "part_of")]), "BusinessRule", "NFR", "SecurityControl", "UserFlow");
+      const reqs = [...set].map((x) => this.byId.get(x)!).filter((n) => n.fm.type === "Requirement");
+      const acs = add([...feats, ...reqs].flatMap((n) => this.in(n.fm.id, "verifies")), "AcceptanceCriteria", "TestCase");
+      add(acs.flatMap((a) => this.in(a.fm.id, "verifies")), "TestCase");
+      const impl = add(feats.flatMap((f) => this.in(f.fm.id, "implements")));
+      const apis = add([...impl, ...impl.flatMap((n) => this.out(n.fm.id, "calls"))], "Endpoint");
+      add(apis.flatMap((a) => [...this.out(a.fm.id, "reads"), ...this.out(a.fm.id, "writes")]), "Entity");
+      const flows = [...set].map((x) => this.byId.get(x)!).filter((n) => n.fm.type === "UserFlow");
+      add(flows.flatMap((f) => this.in(f.fm.id, "performs")), "Role", "Persona");
+      add(this.out(id, "owned_by"), "Stakeholder");
+    } else if (t === "CR") {
+      add(this.out(id, "changes"));
+      add(this.in(id, "part_of"), "Risk", "ADR");
+      const work = add(this.in(id, "derived_from"), "Epic", "Story", "Task");
+      add(work.flatMap((w) => this.in(w.fm.id, "part_of")), "Story", "Task");
+    } else for (const x of this.reach(id, ["^part_of", "^realizes"], 3)) set.add(x);
+    // change requests that changed anything in scope
+    if (t !== "CR" && t !== "Product") for (const cr of this.nodes) if (cr.fm.type === "CR" && (cr.fm.edges.changes ?? []).some((x) => set.has(x))) set.add(cr.fm.id);
+    this.scopes.set(id, set);
+    return set;
   }
 
   out(id: string, rel: EdgeType): KbNode[] {

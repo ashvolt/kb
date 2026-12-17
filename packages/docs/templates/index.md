@@ -7,9 +7,12 @@ This knowledge base describes **{{product.title}}** for everyone involved: busin
 | Document | For | What it answers |
 |---|---|---|
 | [Business Requirements](_docs/brd.md) | Business, stakeholders, managers | Why the product exists, who it serves, what it must do |
+| Capability BRDs (`_docs/capabilities/<id>/brd.md`) | Business owners of each capability | Problem, objectives, KPIs, scope, requirements, rules and risks of one capability |
 | [Functional Specification](_docs/functional-spec.md) | Business analysts, QA | What the system does, screen by screen and rule by rule |
 | [High-Level Design](_docs/hld.md) | Architects, tech leads | How the system is structured |
 | [Low-Level Design](_docs/lld.md) | Developers | APIs, data and components in detail |
+| [Technical Design](_docs/tdd.md) | Architects, tech leads, security, DevOps | The design decisions in one shape: stack, frontend, APIs, data, security, delivery |
+| Change requests (`_docs/crs/<id>.md`) | Reviewers of a change | What one change does to the KB, its test plan and planned work |
 | [Work Breakdown](_docs/wbs.md) | Managers, delivery heads | What work exists and how it rolls up |
 | [Traceability Matrix](_docs/traceability.md) | Everyone, auditors | Requirement → implementation → test |
 | [Test Strategy](_docs/test-strategy.md) | SDET, QA | What is tested, what is not, quality gates |

@@ -2,10 +2,26 @@ import { EDGE_LABELS, NODE_STATUS, NODE_TYPE_NAMES, type EdgeType, type KbNode }
 import { escapeMd, firstSentence, getPath, sectionOf, summaryOf, type Filter, type Graph } from "./query.js";
 import { blockText, control, dictionary, endpoints, features, moduleOf, overview, scope, testIdeas } from "./detail.js";
 import { threadRows, threadTable } from "./rtm.js";
+import { fillSpec, fillText, isTbd } from "./fills.js";
 
 export interface DirectiveCtx {
   g: Graph;
   link: (n: KbNode) => string;
+  /** The node a per-node template is rendered for (`each:`); `this` in directives. */
+  self?: KbNode;
+}
+
+const KINDS = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions", "control", "scope", "overview", "features", "endpoints", "dictionary", "testideas", "thread", "fill", "changes", "block"];
+
+/** `within: this` (at any depth) becomes the template node's id. */
+function resolveThis(v: unknown, self: KbNode | undefined, key = ""): unknown {
+  if (key === "within" && v === "this") {
+    if (!self) throw new Error("within: this needs a per-node template (each: in the template's front matter)");
+    return self.fm.id;
+  }
+  if (Array.isArray(v)) return v.map((x) => resolveThis(x, self));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolveThis(x, self, k)]));
+  return v;
 }
 
 type Spec = Record<string, unknown>;
@@ -24,9 +40,10 @@ const STATUS_ICON: Record<string, string> = {
 export const STATUS_LEGEND = NODE_STATUS.map((s) => `${STATUS_ICON[s]} ${s}`).join(" · ");
 
 /** Render one ```kbx block. Throws with a readable message on bad input; the caller inlines it. */
-export function renderDirective(spec: Spec, ctx: DirectiveCtx): string {
+export function renderDirective(raw: Spec, ctx: DirectiveCtx): string {
+  const spec = resolveThis(raw, ctx.self) as Spec;
   const empty = (spec.empty as string | undefined) ?? "_None yet._";
-  const kind = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions", "control", "scope", "overview", "features", "endpoints", "dictionary", "testideas", "thread"].find((k) => k in spec);
+  const kind = KINDS.find((k) => k in spec);
   const icon = (n: KbNode) => STATUS_ICON[n.fm.status] ?? "";
   const dctx = { ...ctx, icon };
   const level = Number(spec.level ?? 3);
@@ -65,8 +82,17 @@ export function renderDirective(spec: Spec, ctx: DirectiveCtx): string {
       return stats(ctx);
     case "questions":
       return questions(ctx, spec.questions as Filter | true, empty);
+    case "fill":
+      return fill(ctx, spec);
+    case "changes":
+      return changesApplied(ctx, spec.changes, empty);
+    case "block": {
+      // a generated block of a page as it is (without its stamp): `of: this` (default) or `of: product`
+      const target = spec.of === "product" || !ctx.self ? ctx.g.select("Product")[0] : ctx.self;
+      return (target && blockText(target, String(spec.block))) || empty;
+    }
     default:
-      throw new Error(`unknown directive; expected one of list, table, sections, tree, diagram, matrix, coverage, stats, questions, control, scope, overview, features, endpoints, dictionary, testideas, thread`);
+      throw new Error(`unknown directive; expected one of ${KINDS.join(", ")}`);
   }
 }
 
@@ -81,13 +107,18 @@ function list({ g, link }: DirectiveCtx, f: Filter, empty: string) {
     .join("\n");
 }
 
-/** Open questions recorded on pages (`attrs.openQuestions`, e.g. by document intake), each with where it came from. */
+/**
+ * Open questions recorded on pages (`attrs.openQuestions`, e.g. by document intake; `attrs.docQuestions`,
+ * by the document-section generator for what no source states), each with where it came from.
+ */
 function questions(ctx: DirectiveCtx, f: Filter | true, empty: string) {
   const seen = new Map<string, KbNode[]>();
   for (const n of ctx.g.select(f === true ? undefined : f)) {
-    const qs = n.fm.attrs.openQuestions;
-    if (!Array.isArray(qs)) continue;
-    for (const q of qs) if (typeof q === "string" && q.trim()) seen.set(q.trim(), [...(seen.get(q.trim()) ?? []), n]);
+    for (const key of ["openQuestions", "docQuestions"]) {
+      const qs = n.fm.attrs[key];
+      if (!Array.isArray(qs)) continue;
+      for (const q of qs) if (typeof q === "string" && q.trim() && !(seen.get(q.trim()) ?? []).includes(n)) seen.set(q.trim(), [...(seen.get(q.trim()) ?? []), n]);
+    }
   }
   if (!seen.size) return empty;
   return [...seen].map(([q, ns]) => `- ${escapeMd(q)} _(from ${ns.map(ctx.link).join(", ")})_`).join("\n");
@@ -314,4 +345,47 @@ function graphDiagram({ g }: DirectiveCtx, spec: Spec): string {
   const lines = ["flowchart LR", ...ns.map((n) => `  ${mid(n.fm.id)}["${label(n.fm.title)}"]`)];
   for (const n of ns) for (const r of rels) for (const t of n.fm.edges[r] ?? []) if (ids.has(t)) lines.push(`  ${mid(n.fm.id)} -->|${r}| ${mid(t)}`);
   return lines.join("\n");
+}
+
+// ---------------------------------------------------------------------------- generated sections
+
+/** A section the document-section generator wrote on a page (spec §6.3), or what is missing. */
+function fill(ctx: DirectiveCtx, spec: Spec): string {
+  const f = fillSpec(spec);
+  const product = ctx.g.select("Product")[0];
+  const target = f.of === "product" || !ctx.self ? product : ctx.self;
+  if (!target) return "_No product page yet: run `kbx init` or `kbx interview`._";
+  const text = fillText(target, f.key, f.heading);
+  const where = `${ctx.link(target)}, section "${f.heading}"`;
+  if (!text) return `✍️ _TBD: not written yet. Run \`kbx discover -p docs\` (needs a model), or write it on ${where}._`;
+  if (!isTbd(text)) return text;
+  const owners = ctx.g.out(target.fm.id, "owned_by");
+  const owner = owners.length ? owners.map(ctx.link).join(", ") : target.fm.owner;
+  return `✍️ ${text}${owner ? ` Owner: ${owner}.` : ""}`;
+}
+
+const HOST_KEYS = new Set(["github", "gitlab", "azure", "bitbucket", "git", "confluence"]);
+
+/**
+ * "Changes applied": accepted change requests (verified, or with `acceptedAt`), with their tracker key,
+ * the date accepted and the pages they changed. `changes: this` keeps the CRs (and pages) in the
+ * template node's scope; `changes: true` lists all.
+ */
+function changesApplied(ctx: DirectiveCtx, which: unknown, empty: string): string {
+  const scope = which === true || which === undefined ? undefined : ctx.g.scope(which === "this" ? (ctx.self?.fm.id ?? "") : String(which));
+  const crs = ctx.g.nodes
+    .filter((n) => n.fm.type === "CR" && (n.fm.status === "verified" || !!n.fm.attrs.acceptedAt))
+    .filter((n) => !scope || (n.fm.edges.changes ?? []).some((x) => scope.has(x)))
+    .sort((a, b) => String(a.fm.attrs.acceptedAt ?? "").localeCompare(String(b.fm.attrs.acceptedAt ?? "")) || a.fm.id.localeCompare(b.fm.id));
+  if (!crs.length) return empty;
+  const tracker = (n: KbNode) => {
+    const ext = Object.entries(n.fm.external ?? {}).filter(([k]) => !HOST_KEYS.has(k));
+    if (ext.length) return ext.map(([k, v]) => `${k} ${escapeMd(v)}`).join(", ");
+    return n.fm.title.match(/\b[A-Z][A-Z0-9]+-\d+\b/)?.[0] ?? "";
+  };
+  const rows = crs.map((n) => {
+    const changed = ctx.g.out(n.fm.id, "changes").filter((x) => !scope || scope.has(x.fm.id));
+    return `| ${ctx.link(n)} | ${tracker(n)} | ${escapeMd(String(n.fm.attrs.acceptedAt ?? ""))} | ${changed.map(ctx.link).join(", ")} | ${escapeMd(firstSentence(summaryOf(n)))} |`;
+  });
+  return ["| Change request | Tracker | Accepted | Pages changed | Summary |", "|---|---|---|---|---|", ...rows].join("\n");
 }

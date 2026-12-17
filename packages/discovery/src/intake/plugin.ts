@@ -263,6 +263,8 @@ export const intakePlugin = definePlugin({
         }
         if (c.type === "Feature" && target.type === "Capability") addEdge(id, "realizes", target.id);
         else if (c.type === "Requirement" && target.type === "Feature" && drafts.has(target.id)) addEdge(target.id, "satisfies", id);
+        else if (c.type === "Requirement" && target.type === "Objective") addEdge(id, "satisfies", target.id);
+        else if (c.type === "Kpi" && target.type === "Objective") addEdge(id, "verifies", target.id);
         else addEdge(id, "part_of", target.id);
       }
       if (c.type === "Capability" && product.length === 1) addEdge(id, "part_of", product[0]!.fm.id);

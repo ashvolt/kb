@@ -4,9 +4,9 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import pc from "picocolors";
-import { KbIndex, KbStore, SPEC_VERSION, checkKb, checkSpecCompat, readManifest, writeManifest, type Manifest, type ReconcileReport } from "@kbx/spec";
+import { KbIndex, KbStore, SPEC_VERSION, checkKb, checkSpecCompat, readManifest, writeManifest, type KbNode, type Manifest, type ReconcileReport } from "@kbx/spec";
 import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, writeUseCases, writeOverview, writeComponentSpecs, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery, debugLog } from "@kbx/discovery";
-import { generateDocs, layoutDir, listLayouts, listTemplates } from "@kbx/docs";
+import { fillGaps, generateDocs, layoutDir, listLayouts, listTemplates } from "@kbx/docs";
 import { LLM_TASKS, ollamaModels, pickLocalModel } from "@kbx/llm";
 import { llmRouter } from "./llm.js";
 import { verifyKb } from "@kbx/verify";
@@ -417,12 +417,14 @@ program
 program
   .command("check")
   .description("validate the KB against the KB Format Specification")
-  .action(async () => {
+  .option("--docs", "also list the document sections (BRD, TDD) that are still empty or TBD, so approvers see the gaps")
+  .action(async (o: { docs?: boolean }) => {
     const cfg = await loadConfig();
     const manifest = await requireManifest(cfg);
     const compat = checkSpecCompat(manifest);
     if (compat) warn(compat);
     const { nodes, issues } = await new KbStore(cfg.kbAbs).loadAll();
+    if (o.docs) await printDocGaps(cfg, manifest, nodes);
     const problems = checkKb(nodes, issues);
     for (const p of problems) console.log(`${p.severity === "error" ? pc.red("✗") : pc.yellow("⚠")} ${p.id ?? p.path}: ${p.message}`);
     const errors = problems.filter((p) => p.severity === "error").length;
@@ -583,6 +585,25 @@ registerKiroCommands(program);
 
 // ---------------------------------------------------------------- helpers
 
+/** Document sections still empty or TBD, per page, with what fills them. */
+async function printDocGaps(cfg: ResolvedConfig, manifest: Manifest, nodes: KbNode[]) {
+  const templates = (await listTemplates(cfg.kbAbs)).filter((t) => manifest.docs.includes(t.name));
+  const gaps = fillGaps(await Promise.all(templates.map(async (t) => ({ name: t.name, text: await readFile(t.file, "utf8") }))), nodes);
+  if (!gaps.length) {
+    ok("documents: every generated section has content");
+    return;
+  }
+  const byNode = new Map<string, typeof gaps>();
+  for (const g of gaps) byNode.set(g.node.fm.id, [...(byNode.get(g.node.fm.id) ?? []), g]);
+  console.log(pc.bold(`Document sections to fill (${gaps.length}):`));
+  for (const [id, gs] of byNode) {
+    console.log(`  ${pc.bold(id)} ${pc.dim(`(${gs[0]!.node.path})`)}`);
+    for (const g of gs) console.log(`    ${g.why === "missing" ? pc.yellow("○ not written") : pc.magenta("✍ TBD       ")} ${g.fill.heading} ${pc.dim(`[${g.template}, from ${g.fill.from}]`)}`);
+  }
+  const missing = gaps.filter((g) => g.why === "missing").length;
+  console.log(pc.dim(`  ${missing ? "not written: run `kbx discover -p docs` (needs a model). " : ""}TBD: add a source (\`kbx intake\`), answer \`kbx interview\`, or write the section on the page.\n`));
+}
+
 async function enrich(cfg: ResolvedConfig, store: KbStore, force: boolean) {
   let llm;
   try {
@@ -621,7 +642,7 @@ async function docs(store: KbStore, manifest: Manifest, only?: string[], layouts
   const r = await generateDocs({ store, manifest, only, layouts });
   clearLine();
   const dirs = ["_docs", ...(layouts ?? (only ? [] : manifest.layouts)).map(layoutDir)].map((d) => path.relative(process.cwd(), store.abs(d)) || d);
-  ok(`documents: ${r.written.length} written, ${r.unchanged.length} unchanged ${pc.dim(`(${dirs.join(", ")})`)}`);
+  ok(`documents: ${r.written.length} written, ${r.unchanged.length} unchanged${r.removed.length ? `, ${r.removed.length} removed (their page is gone or retired)` : ""} ${pc.dim(`(${dirs.join(", ")})`)}`);
   for (const w of r.warnings) console.log(pc.yellow(`  ⚠ ${w}`));
 }
 

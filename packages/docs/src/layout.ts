@@ -109,7 +109,7 @@ async function readmeCtx(opts: { store: KbStore; manifest: Manifest; name: strin
 }
 
 export async function generateLayout(opts: { store: KbStore; manifest: Manifest; name: string; nodes?: KbNode[]; graph?: Graph }): Promise<GenerateReport> {
-  const report: GenerateReport = { written: [], unchanged: [], warnings: [] };
+  const report: GenerateReport = { written: [], unchanged: [], removed: [], warnings: [] };
   const sources = await layoutSources(opts.store.root, opts.name);
   if (!sources.size) {
     report.warnings.push(`no layout named "${opts.name}" (built-in or kb/${TEMPLATES_DIR}/layouts/${opts.name}/)`);
@@ -211,6 +211,9 @@ const NEED_HOW: Record<string, string> = {
   Capability: "kbx interview (capabilities), or kbx discover -p features",
   Feature: "kbx discover -p features, or kbx interview (features)",
   Requirement: "kbx intake <documents>, or add pages in the studio",
+  Objective: "kbx intake <documents> (business case, BRD), or add pages in the studio",
+  Kpi: "kbx intake <documents> (success measures), or add pages in the studio",
+  Risk: "kbx intake <documents> (risk log, BRD), or add pages in the studio",
   BusinessRule: "kbx intake <documents>, or kbx discover",
   NFR: "kbx interview (quality questions), or kbx intake <documents>",
   QualityGate: "kbx interview (quality questions)",

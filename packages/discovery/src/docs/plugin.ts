@@ -1,0 +1,421 @@
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { getAutoBlock, readManifest, type KbNode, type NodeDraft } from "@kbx/spec";
+import { concurrencyOf, debugLog, mapPool, type LlmProvider } from "@kbx/llm";
+import { Graph, listTemplates, parseTemplate, templateFills, fillBlock, summaryOf, type FillSpec } from "@kbx/docs";
+import { definePlugin, type DiscoveryContext, type DiscoveryResult } from "../plugin.js";
+import { chunkText, extractText } from "../intake/text.js";
+import { quoteSupport } from "../intake/extract.js";
+import { INTERVIEW_FILE } from "../interview/interview.js";
+import { readRepoFacts, stackTable, type RepoFacts } from "./repo.js";
+
+/**
+ * Document sections (spec §6.3). The templates in the manifest declare, with `fill` blocks, the sections
+ * their documents need; this plugin writes each one as an auto block on the page it belongs to (the
+ * capability for a capability BRD, the product for the TDD):
+ * - `from: sources`: only from the source documents and interview answers. Every answer must quote them
+ *   word for word and every number it states must be in a quote. What no source states is written as
+ *   TBD with an open question; it is never guessed.
+ * - `from: kb`: from the pages the KB holds for that scope (features, rules, screens, APIs, data).
+ * - `from: code`: from the repository's manifest and config files and the API and data pages.
+ * Each block records a hash of its inputs and of its own text: unchanged inputs are not rewritten, and a
+ * block a person edited (or took over by removing the markers) is never overwritten.
+ * The tech stack of the TDD (`stack` block on the product page) is read from the manifests, no model.
+ */
+
+export const DOCS_PLUGIN_ID = "discovery.docs";
+/** Part of every block's input hash: bump when a prompt or check changes, so blocks are rewritten. */
+export const DOCS_PROMPT_VERSION = "docs-2";
+
+export interface DocsOptions {
+  /** Templates to read fills from (default: the manifest's docs). */
+  templates?: string[];
+  /** Rewrite blocks even when their inputs are unchanged (never ones a person edited). */
+  force?: boolean;
+  /** Quote support needed for a source quote, 0..1 (default 0.8, as intake). */
+  minSupport?: number;
+}
+
+const GUESS = /\b(likely|probably|presumably|possibly|perhaps|typically|it seems|appears to be|might be|could be)\b/i;
+const REFUSAL = /\b(as an ai|i cannot|i can't|i'm sorry|i am unable|language model)\b/i;
+const MAX_FACTS = 10_000;
+
+const SYSTEM_SOURCES = `You write one section of a business document about a software product, from excerpts of its source documents (BRDs, notes, meeting transcripts, interview answers).
+Use ONLY what the excerpts state. Never invent numbers, dates, names, teams, systems or reasons.
+Answer with JSON only, one of:
+{"text": "...", "quotes": ["..."]}            for a prose section
+{"items": ["...", "..."], "quotes": ["..."]}  for a list section
+{"missing": "..."}                              when the excerpts do not state what the section needs
+Rules:
+- quotes: the sentences you used, each copied EXACTLY, word for word, from the excerpts. At least one.
+- Every number, amount, percentage or date you write must appear in one of your quotes.
+- Plain language, short sentences. No headings, code or markdown tables. No guessing words (likely, probably, typically).
+- If the excerpts only partly cover the section, write what they state and nothing more.`;
+
+const SYSTEM_KB = `You write one section of a software specification from facts taken from its knowledge base: features, screens, APIs, rules, data and config, as found in the code and approved by people.
+Use ONLY the facts given. Never invent screens, fields, APIs, tools, numbers or reasons.
+Answer with JSON only, one of:
+{"text": "..."}               for a prose section
+{"items": ["...", "..."]}     for a list section
+{"missing": "..."}            when the facts do not show what the section needs
+Rules:
+- Name a screen, API, tool, file or field only as the facts write it. Mention a number only if the facts contain it.
+- When the facts show a decision only in part, state that part; do not fill gaps with common practice.
+- Plain language, short sentences. No headings, code or markdown tables. No guessing words (likely, probably, typically).`;
+
+interface Corpus {
+  id: string;
+  title: string;
+  chunks: string[];
+}
+
+interface Job {
+  node: KbNode;
+  fill: FillSpec;
+}
+
+interface Outcome {
+  job: Job;
+  /** Content for the block (stamp included); undefined = leave the block as it is. */
+  content?: string;
+  question?: string;
+  status: "written" | "current" | "kept" | "tbd" | "failed" | "skipped";
+  why?: string;
+}
+
+export const docsPlugin = definePlugin({
+  id: DOCS_PLUGIN_ID,
+  mode: "brownfield",
+  description: "document sections the BRD and TDD templates declare (fill blocks), from sources, the KB and the repository's config; TBD where nothing states them",
+  async discover(ctx: DiscoveryContext): Promise<DiscoveryResult> {
+    const o = ctx.options as DocsOptions;
+    const warnings: string[] = [];
+    const { nodes } = await ctx.kb.loadAll();
+    const g = new Graph(nodes);
+    const product = nodes.find((n) => n.fm.type === "Product");
+    const manifest = await readManifest(ctx.kb.root);
+    const wanted = new Set(o.templates ?? manifest?.docs ?? []);
+    const templates = (await listTemplates(ctx.kb.root)).filter((t) => wanted.has(t.name));
+
+    // ---- jobs: one per (page, fill); the first template to declare a key wins
+    const jobs: Job[] = [];
+    const seen = new Set<string>();
+    for (const t of templates) {
+      const text = await readFile(t.file, "utf8");
+      let each: string | undefined;
+      try {
+        each = parseTemplate(text).meta.each;
+      } catch (e) {
+        warnings.push(`${t.name}: ${(e as Error).message}`);
+        continue;
+      }
+      for (const fill of templateFills(text)) {
+        const targets = fill.of === "product" || !each ? (product ? [product] : []) : g.select(each);
+        for (const node of targets) {
+          const k = `${node.fm.id}|${fill.key}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          jobs.push({ node, fill });
+        }
+      }
+    }
+    if (!product && templates.some((t) => t.name === "tdd")) warnings.push("no Product page: the TDD sections have nowhere to go (kbx init creates one)");
+
+    const repo = await readRepoFacts(ctx.repo);
+    const corpus = await readCorpus(ctx, nodes, warnings);
+
+    let llm: LlmProvider | undefined;
+    try {
+      llm = ctx.llm?.for("generate");
+    } catch (e) {
+      warnings.push(`no model: ${(e as Error).message}`);
+    }
+    if (!llm && jobs.length) warnings.push("llm.routes.generate is not set: only the tech stack and TBD notes for sections no source covers are written; the rest need a model");
+
+    let done = 0;
+    const outcomes = await mapPool(jobs, llm ? concurrencyOf(llm) : 1, async (job): Promise<Outcome> => {
+      ctx.progress?.(`docs: section ${++done}/${jobs.length} ${job.fill.heading} (${job.node.fm.title})`);
+      return writeSection(job, { g, repo, corpus, llm, force: !!o.force, minSupport: o.minSupport ?? 0.8 });
+    });
+
+    // ---- drafts: every page with sections, so its open questions are kept current
+    const byNode = new Map<string, { node: KbNode; blocks: NonNullable<NodeDraft["blocks"]>; questions: string[] }>();
+    for (const out of outcomes) {
+      const e = byNode.get(out.job.node.fm.id) ?? byNode.set(out.job.node.fm.id, { node: out.job.node, blocks: {}, questions: [] }).get(out.job.node.fm.id)!;
+      if (out.content !== undefined) e.blocks[fillBlock(out.job.fill.key)] = { heading: out.job.fill.heading, content: out.content };
+      if (out.question) e.questions.push(out.question);
+      if (out.status === "failed") warnings.push(`${out.job.node.fm.id} "${out.job.fill.heading}": ${out.why}`);
+      debugLog(`docs ${out.job.node.fm.id} ${out.job.fill.key}: ${out.status}${out.why ? ` (${out.why})` : ""}`);
+    }
+    if (product && repo.stack.length) {
+      const e = byNode.get(product.fm.id) ?? byNode.set(product.fm.id, { node: product, blocks: {}, questions: [] }).get(product.fm.id)!;
+      e.blocks.stack = { heading: "Technology stack", content: stackTable(repo.stack) };
+    }
+    const drafts: NodeDraft[] = [...byNode.values()].map(({ node, blocks, questions }) => ({
+      id: node.fm.id,
+      type: node.fm.type,
+      title: node.fm.title,
+      attrs: questions.length ? { docQuestions: [...new Set(questions)].sort() } : {},
+      blocks,
+      // sections are documents about the page, not what it means: a verified page stays verified
+      fingerprint: "docs",
+    }));
+
+    const count = (s: Outcome["status"]) => outcomes.filter((x) => x.status === s).length;
+    return {
+      drafts,
+      warnings,
+      stats: { sections: jobs.length, written: count("written"), current: count("current"), tbd: count("tbd"), kept: count("kept"), failed: count("failed"), ...(count("skipped") ? { "no model": count("skipped") } : {}), stack: repo.stack.length, sources: corpus.length },
+    };
+  },
+});
+
+// ---------------------------------------------------------------------------- one section
+
+async function writeSection(
+  job: Job,
+  env: { g: Graph; repo: RepoFacts; corpus: Corpus[]; llm?: LlmProvider; force: boolean; minSupport: number },
+): Promise<Outcome> {
+  const { node, fill } = job;
+  const block = fillBlock(fill.key);
+  const prev = readStamped(node.body, block, fill.heading);
+  const question = `${fill.heading} (${node.fm.title}): ${fill.ask}`;
+  if (prev === "human") return { job, status: "kept", why: "you own it (markers removed)" };
+  // unchanged blocks are emitted as they are, so the ledger keeps knowing they are this producer's
+  const asIs = getAutoBlock(node.body, block);
+  if (prev && prev.out !== hash(prev.text)) return { job, status: "kept", why: "edited by hand", content: asIs };
+
+  const facts = fill.from === "sources" ? sourceFacts(job, env.g, env.corpus) : fill.from === "kb" ? kbFacts(node, env.g) : `${codeFacts(env.repo)}\n\n${kbFacts(node, env.g)}`.trim();
+  const system = fill.from === "sources" ? SYSTEM_SOURCES : SYSTEM_KB;
+  const prompt = sectionPrompt(job, facts);
+  const inputs = hash(`${DOCS_PROMPT_VERSION}\n${system}\n${prompt}`);
+  // a TBD note says nothing new while its inputs are unchanged; its question still stands
+  const stillTbd = prev && /^_?TBD\b/.test(prev.text) ? question : undefined;
+  if (prev && prev.inputs === inputs && !env.force) return { job, status: "current", question: stillTbd, content: asIs };
+  const stamp = (text: string, stampInputs = inputs) => `<!-- kbx:${block} inputs=${stampInputs} out=${hash(text)} -->\n${text}`;
+
+  if (!facts) {
+    const why = fill.from === "sources" ? "no source document or interview answer covers it yet. Add one with `kbx intake <file>` or `kbx interview`" : "the KB holds nothing to write it from yet";
+    return { job, status: "tbd", content: stamp(`_TBD: ${why}._`), question };
+  }
+  // no model: nothing to write; the document says the section is not written yet
+  if (!env.llm) return { job, status: "skipped", content: asIs, question: stillTbd };
+
+  const check = (raw: string) => checkAnswer(raw, fill, facts, env.minSupport);
+  try {
+    const first = await env.llm.complete({ system, prompt, maxTokens: 1200 });
+    let r = check(first);
+    if ("problem" in r) {
+      // one repair round: the model sees why its answer was refused
+      const retry = `${prompt}\n\nYour previous answer was refused (${r.problem}):\n${first.slice(0, 3000)}\n\nWrite the corrected answer now, as JSON. Remove anything the facts above do not contain.`;
+      r = check(await env.llm.complete({ system, prompt: retry, maxTokens: 1200 }));
+    }
+    if ("problem" in r) {
+      // an earlier answer from other inputs is out of date: replace it; the note's stamp has no inputs, so the next run tries again
+      return { job, status: "failed", why: `answer not used: ${r.problem}`, content: stamp(`_TBD: the model's last answer was refused (${r.problem}). Run \`kbx discover -p docs\` again, or write it here._`, "0"), question };
+    }
+    if ("missing" in r) return { job, status: "tbd", content: stamp(`_TBD: ${fill.from === "sources" ? "the sources do not say" : "the KB does not show"} ${r.missing}._`), question };
+    return { job, status: "written", content: stamp(r.text) };
+  } catch (e) {
+    return { job, status: "failed", why: (e as Error).message, question: stillTbd, content: asIs };
+  }
+}
+
+function sectionPrompt(job: Job, facts: string): string {
+  const { node, fill } = job;
+  const scope = node.fm.type === "Product" ? `the whole product "${node.fm.title}"` : `the ${node.fm.type.toLowerCase()} "${node.fm.title}"`;
+  return [
+    `Section: ${fill.heading}`,
+    `About: ${scope}`,
+    `What the section must say: ${fill.ask}`,
+    `Format: ${fill.format === "list" ? 'a list ("items"), one short line per item, 1 to 12 items' : 'prose ("text"), 1 to 5 sentences'}`,
+    fill.from === "sources" ? `<excerpts>\n${facts}\n</excerpts>` : `<facts>\n${facts}\n</facts>`,
+    "Write the section now, as JSON.",
+  ].join("\n\n");
+}
+
+// ---------------------------------------------------------------------------- facts
+
+async function readCorpus(ctx: DiscoveryContext, nodes: KbNode[], warnings: string[]): Promise<Corpus[]> {
+  const out: Corpus[] = [];
+  for (const s of nodes.filter((n) => n.fm.type === "Source" && n.fm.status !== "deprecated").sort((a, b) => a.fm.id.localeCompare(b.fm.id))) {
+    const rel = typeof s.fm.attrs.path === "string" ? s.fm.attrs.path : undefined;
+    if (!rel) continue;
+    const abs = [path.join(ctx.kb.root, rel), path.join(ctx.repo, rel)].find((p) => existsSync(p));
+    if (!abs) {
+      warnings.push(`${s.fm.id}: source file ${rel} not found`);
+      continue;
+    }
+    try {
+      const text = await extractText(abs, { cacheDir: path.join(ctx.workDir, "..", "discovery.intake", "transcripts") });
+      out.push({ id: s.fm.id, title: s.fm.title, chunks: chunkText(text, 1500) });
+    } catch (e) {
+      warnings.push(`${s.fm.id}: ${(e as Error).message}`);
+    }
+  }
+  const interview = await readFile(ctx.kb.abs(INTERVIEW_FILE), "utf8").catch(() => "");
+  if (interview.trim()) {
+    const text = interview.replace(/<!--[\s\S]*?-->/g, "").replace(/_\(nothing\)_/g, "").trim();
+    if (text) out.push({ id: "SRC-interview", title: "Interview answers", chunks: chunkText(text, 1500) });
+  }
+  return out;
+}
+
+const STOP = new Set(["about", "after", "also", "before", "from", "have", "into", "more", "must", "only", "other", "over", "should", "that", "their", "them", "then", "there", "these", "they", "this", "what", "when", "where", "which", "while", "with", "would", "your", "each", "line", "item", "items", "sources", "section", "state", "states", "give", "gives", "sentence", "sentences"]);
+const words = (s: string) => new Set(s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").split(" ").filter((w) => w.length >= 4 && !STOP.has(w)).map((w) => w.replace(/(ies|es|s)$/, "")));
+
+/** Source excerpts most about this page and section: linked sources first, then the rest, by shared words. */
+function sourceFacts(job: Job, g: Graph, corpus: Corpus[]): string {
+  if (!corpus.length) return "";
+  const { node, fill } = job;
+  const scope = node.fm.type === "Product" ? [node] : [...g.scope(node.fm.id)].map((id) => g.byId.get(id)!).filter(Boolean);
+  const topic = words([node.fm.title, ...scope.filter((n) => n.fm.type !== "Product").slice(0, 40).map((n) => n.fm.title), fill.heading, fill.ask].join(" "));
+  const linked = new Set(scope.flatMap((n) => [...(n.fm.edges.sourced_from ?? []), ...n.fm.evidence.sources.map((s) => s)]));
+  const scored: { src: Corpus; i: number; text: string; score: number }[] = [];
+  for (const src of corpus)
+    src.chunks.forEach((text, i) => {
+      const w = words(text);
+      let score = 0;
+      for (const t of topic) if (w.has(t)) score++;
+      const isLinked = linked.has(src.id) || [...linked].some((l) => l.endsWith(src.title));
+      if (score > 0) scored.push({ src, i, text, score: score + (isLinked ? 2 : 0) });
+    });
+  scored.sort((a, b) => b.score - a.score || a.src.id.localeCompare(b.src.id) || a.i - b.i);
+  const picked: typeof scored = [];
+  let size = 0;
+  for (const s of scored) {
+    if (size + s.text.length > MAX_FACTS) continue;
+    picked.push(s);
+    size += s.text.length;
+  }
+  picked.sort((a, b) => a.src.id.localeCompare(b.src.id) || a.i - b.i);
+  return picked.map((p) => `[${p.src.title}]\n${p.text}`).join("\n\n");
+}
+
+/** What the KB holds for the page's scope, one fact per line. */
+function kbFacts(node: KbNode, g: Graph): string {
+  const scope = [...g.scope(node.fm.id)].map((id) => g.byId.get(id)!).filter((n) => n && n.fm.status !== "deprecated" && n.fm.id !== node.fm.id);
+  const lines: string[] = [];
+  const own = summaryOf(node).replace(/\s+/g, " ").trim();
+  if (own && !/^_.*_$/.test(own)) lines.push(`${node.fm.type} "${node.fm.title}": ${own}`);
+  const order = ["Module", "Feature", "Objective", "Kpi", "Requirement", "BusinessRule", "AcceptanceCriteria", "UserFlow", "Role", "Persona", "Page", "Endpoint", "Entity", "Integration", "Service", "NFR", "SecurityControl", "Risk", "Environment"];
+  for (const t of order) {
+    for (const n of scope.filter((x) => x.fm.type === t).slice(0, 60)) {
+      const a = n.fm.attrs as Record<string, unknown>;
+      const where = t === "Endpoint" ? ` (${a.method} ${a.rawPath ?? a.path}${Array.isArray(a.responses) && a.responses.length ? `; status ${a.responses.join(", ")}` : ""}${Array.isArray(a.auth) && a.auth.length ? `; access check ${a.auth.join(", ")}` : ""})` : t === "Page" && a.route ? ` (route ${a.rawRoute ?? a.route})` : t === "Entity" && a.table ? ` (table ${a.table}${a.store ? ` in ${a.store}` : ""})` : t === "Integration" && a.kind ? ` (${a.kind})` : "";
+      const s = summaryOf(n).replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ").trim();
+      const first = s && !/^_.*_$/.test(s) ? (s.match(/^.+?[.!?](\s|$)/)?.[0] ?? s).trim().slice(0, 240) : "";
+      lines.push(`- ${t} "${n.fm.title}"${where}${first ? `: ${first}` : ""}`);
+    }
+  }
+  return lines.join("\n").slice(0, MAX_FACTS);
+}
+
+function codeFacts(repo: RepoFacts): string {
+  const stack = repo.stack.map((x) => `- ${x.layer}: ${x.tech}${x.version ? ` ${x.version}` : ""} (${x.file})`);
+  const parts = [stack.length ? `Detected stack:\n${stack.join("\n")}` : "", repo.lines.length ? `Repository files:\n${repo.lines.map((l) => `- ${l}`).join("\n")}` : ""];
+  return parts.filter(Boolean).join("\n\n").slice(0, MAX_FACTS / 2);
+}
+
+// ---------------------------------------------------------------------------- checks
+
+type Checked = { text: string } | { missing: string } | { problem: string };
+
+/** Deterministic checks of an answer; the text it returns is what goes on the page. */
+export function checkAnswer(raw: string, fill: FillSpec, facts: string, minSupport = 0.8): Checked {
+  const j = parseJson(raw);
+  if (!j) return { problem: "not the requested JSON" };
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const missing = str(j.missing);
+  const items = Array.isArray(j.items) ? j.items.map(str).map((s) => s.replace(/^[-*•]\s+|^\d+[.)]\s+/, "")).filter(Boolean) : [];
+  const text = fill.format === "list" ? (items.length ? items : str(j.text).split(/\n+/).map((s) => s.replace(/^[-*•]\s+|^\d+[.)]\s+/, "").trim()).filter(Boolean)) : [str(j.text) || items.join(" ")].filter(Boolean);
+  if (!text.length) return missing ? { missing: shortMissing(missing) } : { problem: "an empty answer" };
+  const all = text.join("\n");
+  if (REFUSAL.test(all)) return { problem: "a refusal or a note about the model" };
+  const guess = all.match(GUESS);
+  if (guess) return { problem: `guesses ("${guess[0]}") instead of stating what the ${fill.from === "sources" ? "sources say" : "facts show"}` };
+  if (/```|^\s*#|^\s*\|/m.test(all)) return { problem: "headings, code or a table" };
+  if (fill.format === "list" && text.length > 15) return { problem: `${text.length} items (at most 15)` };
+  if (text.some((t) => t.length > 400)) return { problem: "a line longer than 400 characters" };
+  const nwords = all.split(/\s+/).length;
+  if (fill.format === "prose" && nwords > 160) return { problem: `too long (${nwords} words)` };
+
+  // grounding: numbers, quoted names and paths only from the facts (sources: from the quotes)
+  let ground = facts;
+  let quotes: string[] = [];
+  if (fill.from === "sources") {
+    quotes = (Array.isArray(j.quotes) ? j.quotes : []).map(str).filter(Boolean);
+    const good = quotes.filter((q) => quoteSupport(q, facts) >= minSupport);
+    if (!good.length) return { problem: quotes.length ? `none of its quotes is in the sources (${quotes.length} given)` : "no quote from the sources" };
+    if (good.length < quotes.length) return { problem: `${quotes.length - good.length} of its quotes are not in the sources` };
+    ground = good.join("\n");
+    quotes = good;
+    // a real sentence is not enough: one quote must be about what the section asks
+    if (fill.cues.length) {
+      const stem = (w: string) => norm(w).replace(/[^\p{L}\p{N} ]+/gu, " ").split(" ").filter(Boolean).map((x) => x.replace(/(ies|es|s|ed|ing)$/, "")).join(" ");
+      const said = quotes.map((q) => ` ${stem(q)} `);
+      if (!fill.cues.some((c) => said.some((q) => q.includes(` ${stem(c)}`)))) return { missing: `anything that answers it (no quoted sentence mentions ${fill.cues.slice(0, 4).map((c) => `"${c}"`).join(", ")})` };
+    }
+  }
+  // whole numbers only: "2" is not in "2027"
+  const numbers = (t: string) => new Set([...t.matchAll(/\d[\d.,:%]*/g)].map((m) => m[0].replace(/[.,:%]+$/, "")));
+  const known = numbers(ground);
+  for (const num of numbers(all)) {
+    if (/^\d$/.test(num) && fill.format === "list") continue; // "Step 1", "2 screens"
+    if (!known.has(num)) return { problem: `states ${num}, which ${fill.from === "sources" ? "no quote" : "the facts do not"} contain${fill.from === "sources" ? "s" : ""}` };
+  }
+  for (const m of all.matchAll(/['"‘“`]([^'"’”`\n]{3,80})['"’”`]/g)) {
+    const q = m[1]!.trim();
+    if (/[a-z]/i.test(q) && !norm(facts).includes(norm(q))) return { problem: `names "${q}", which is not in the ${fill.from === "sources" ? "sources" : "facts"}` };
+  }
+  for (const m of all.matchAll(/(?:^|[\s(])(\/[A-Za-z0-9_\-/:{}.]+)/g)) {
+    const p = m[1]!.replace(/[.)]+$/, "");
+    if (p.length > 1 && !facts.toLowerCase().includes(p.toLowerCase())) return { problem: `names ${p}, which is not in the facts` };
+  }
+  // most of what it says must be in what it was shown
+  const said = [...words(all)];
+  const base = words(facts);
+  const found = said.filter((w) => base.has(w)).length;
+  if (said.length >= 6 && found / said.length < 0.5) return { problem: "most of its words are not in the facts (invented content?)" };
+
+  const body = fill.format === "list" ? text.map((t) => `- ${t}`).join("\n") : text[0]!;
+  const note =
+    fill.from === "sources"
+      ? `_From the sources: ${quotes.map((q) => `"${q.replace(/\s+/g, " ").slice(0, 200)}"`).join(" · ")}_`
+      : `_Written by a model from ${fill.from === "code" ? "the repository's config files and the KB" : "the KB"}. Check it before approving._`;
+  return { text: `${body}\n\n${note}` };
+}
+
+function parseJson(raw: string): Record<string, unknown> | undefined {
+  const t = raw.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/```(?:json)?/g, "");
+  const a = t.indexOf("{");
+  const b = t.lastIndexOf("}");
+  if (a < 0 || b <= a) return undefined;
+  try {
+    const j = JSON.parse(t.slice(a, b + 1));
+    return j && typeof j === "object" && !Array.isArray(j) ? (j as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[‘’“”"'`´]/g, "").replace(/\s+/g, " ");
+
+function shortMissing(s: string) {
+  const t = s.replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
+  return (t.charAt(0).toLowerCase() + t.slice(1)).slice(0, 200);
+}
+
+function hash(s: string) {
+  return createHash("sha256").update(s).digest("hex").slice(0, 16);
+}
+
+function readStamped(body: string, block: string, heading: string): { inputs: string; out: string; text: string } | "human" | undefined {
+  const raw = getAutoBlock(body, block);
+  if (raw === undefined) return new RegExp(`^## ${heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "m").test(body) ? "human" : undefined;
+  const m = raw.match(new RegExp(`^<!-- kbx:${block} inputs=([0-9a-f]+) out=([0-9a-f]+) -->\\n?`));
+  if (!m) return { inputs: "", out: "", text: raw };
+  return { inputs: m[1]!, out: m[2]!, text: raw.slice(m[0].length).trim() };
+}
