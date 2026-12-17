@@ -106,7 +106,8 @@ export function buildPages(o: { nodes: KbNode[]; docs: ComposedDoc[]; product: s
     .filter((n) => (c.work || !WORK_ITEM_TYPES.has(n.fm.type)) && (!c.types || c.types.includes(n.fm.type)))
     .sort((a, b) => a.path.localeCompare(b.path));
   const docs = c.docs === false ? [] : o.docs;
-  const folders = [...new Set(nodes.map((n) => n.path.split("/")[0]!))].sort();
+  // parts (kb/_parts: interactions, forms) are shown inside their pages, not published on their own
+  const folders = [...new Set(nodes.map((n) => n.path.split("/")[0]!))].filter((f) => !f.startsWith("_")).sort();
 
   // titles are unique per space: product-prefixed section pages; duplicate titles get their id
   const rootTitle = c.rootTitle ?? `${o.product} knowledge base`;

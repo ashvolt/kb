@@ -17,6 +17,12 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **KB format 0.1.4, reconcile 1.1.0, derive 1.3.0, studio 1.3.1: parts.** Interactions and forms are parts of a page: still nodes in the
+  graph (traceability, verify and journeys use them as before), stored under `kb/_parts/` and shown inside their
+  component or screen, not listed as pages in the studio, the tree or Confluence. A KB from before moves its
+  `ux/interactions` and `ux/forms` files there on the next `kbx discover`, keeping what people wrote. The static scan
+  no longer writes an action that names nothing, calls nothing and shows nothing (a `props.onClick` passed on, a
+  state setter): on Documenso that removed 2 of 11.
 - **journeys 1.3.1, journeys-generate 1.1.1: journey runs on a machine without Playwright's browsers.** `kbx journeys
   run` uses the browser kbx finds here (Edge, Chrome) through `KBX_BROWSER_CHANNEL`; the generated config reads it.
   The config is written whenever it is missing and there are tests, not only when a file was just written. A

@@ -1,6 +1,6 @@
 # KB Format Specification
 
-**Version:** 0.1.3 (draft) · **Status:** reference implementation in `@kbx/spec`
+**Version:** 0.1.4 (draft) · **Status:** reference implementation in `@kbx/spec`
 
 This document is the contract between every kbx module (discovery, studio, docs, planner, flow, agent) and any third-party tool. A module that reads and writes a KB according to this spec works with every other module, so each one can be used independently.
 
@@ -31,7 +31,7 @@ kb/
   functional/
     features/ flows/ rules/ roles/ personas/ acceptance/
   ux/
-    pages/ components/ forms/
+    pages/ components/
   api/
   data/
     entities/ events/
@@ -53,13 +53,21 @@ kb/
     images/                   images pasted into pages
     <producer id>/            artefacts a producer writes (e.g. discovery.runtime/screenshots/)
   _meta/                      provenance ledgers (committed, machine-written)
+  _parts/                     parts of pages: nodes shown inside their page (§1.3)
+    interactions/ forms/
 ```
 
 Rules:
 
-- Every `*.md` file outside the reserved folders (names starting with `_`) and other than `index.md` is a **node**.
+- Every `*.md` file outside the reserved folders (names starting with `_`) and other than `index.md` is a **node**, and so is every `*.md` file under `_parts/` (§1.3).
 - Implementations MUST locate nodes by `id`, not by path. The folders above are where tools SHOULD write new nodes. Humans MAY move files.
 - Paths use forward slashes. Files are UTF-8 with LF line endings.
+
+### 1.3 Parts (since 0.1.4)
+
+Some node types describe a piece of another page rather than something a reader looks up on its own: **Interaction** (one user action on an element) and **Form**. They are parts: full nodes in the graph (edges, evidence, status, traceability), stored under `_parts/<type>/`, and shown inside the page they are `part_of` (a component or a screen) instead of as pages of their own. Tools list and publish pages, not parts; a link to a part opens its parent page.
+
+A KB written before 0.1.4 keeps parts in `ux/interactions/` and `ux/forms/`; reconciliation moves them to `_parts/` on the next run, keeping their human-written content. Producers SHOULD NOT write a part that names nothing a user can find (no label, control or test id), calls nothing and shows nothing: that is a fact about the component's code.
 
 ### 1.1 Manifest: `kb.yaml`
 

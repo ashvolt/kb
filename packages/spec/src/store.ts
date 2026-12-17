@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rm, rmdir } from "node:fs/promises";
 import path from "node:path";
 import fg from "fast-glob";
 import matter from "gray-matter";
@@ -66,7 +66,10 @@ export class KbStore {
 
   async listPaths(): Promise<string[]> {
     // spec §1: reserved folders start with "_"; index.md is the generated landing page
-    return (await fg("**/*.md", { cwd: this.root, ignore: ["**/_*/**", "index.md", "README.md"] })).sort();
+    // …except _parts: the parts of pages (interactions, forms) are nodes, kept out of sight
+    const pages = await fg("**/*.md", { cwd: this.root, ignore: ["**/_*/**", "index.md", "README.md"] });
+    const parts = await fg("_parts/**/*.md", { cwd: this.root });
+    return [...pages, ...parts].sort();
   }
 
   parse(rel: string, raw: string): KbNode {
@@ -110,6 +113,8 @@ export class KbStore {
 
   async remove(rel: string) {
     await rm(this.abs(rel), { force: true });
+    // a folder left empty goes too (rmdir refuses one that is not empty)
+    await rmdir(path.dirname(this.abs(rel))).catch(() => {});
   }
 }
 

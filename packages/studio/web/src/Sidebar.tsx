@@ -43,6 +43,8 @@ export function Sidebar({ onNew }: { onNew: () => void }) {
   for (const t of meta?.types ?? []) {
     const c = counts.get(t.name) ?? 0;
     if (!c && t.name !== "Diagram") continue;
+    // parts (interactions, forms) are shown inside their page, not listed
+    if (t.part) continue;
     if (!sets.has(t.set)) sets.set(t.set, []);
     sets.get(t.set)!.push({ name: t.name, count: c });
   }

@@ -15,9 +15,9 @@ export const STEP_VERSIONS = {
   /** discover: reading code (tree-sitter, worker + watchdog), routes, call graph, checks */
   scan: "1.4.0",
   /** discover: facts -> pages (drafts), ids, links */
-  derive: "1.2.1",
+  derive: "1.3.0",
   /** discover: writing pages into the KB (reconcile) */
-  reconcile: "1.0.0",
+  reconcile: "1.1.0",
   /** features: proposing features from a code-only KB (split across model instances) */
   features: "1.2.0",
   /** discover --enrich / enrich: page summaries */
@@ -35,7 +35,7 @@ export const STEP_VERSIONS = {
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
   sections: "1.0.0",
   /** studio: the browser editor */
-  studio: "1.3.0",
+  studio: "1.3.1",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */
   record: "1.3.0",
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */

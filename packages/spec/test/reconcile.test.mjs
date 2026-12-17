@@ -155,3 +155,25 @@ test("checkKb reports prefix mismatch, dangling edges and misplaced work-item st
   assert.ok(msgs.some((m) => m.includes("API-z") && m.includes("prefix should be STORY-")));
   await done();
 });
+
+test("parts (interactions, forms) live in kb/_parts; one at its old place moves there on the next run", async () => {
+  const { mkdir } = await import("node:fs/promises");
+  const { existsSync } = await import("node:fs");
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-parts-"));
+  try {
+    const store = new KbStore(root);
+    const act = { id: "ACT-save", type: "Interaction", title: "Save", attrs: { event: "click" }, edges: { part_of: ["CMP-form"] } };
+    await reconcile(store, "discovery.static", [{ id: "CMP-form", type: "Component", title: "Form" }, act]);
+    assert.ok(existsSync(path.join(root, "_parts/interactions/ACT-save.md")));
+    // a KB written before spec 0.1.4
+    await mkdir(path.join(root, "ux/interactions"), { recursive: true });
+    await writeFile(path.join(root, "ux/interactions/ACT-old.md"), "---\nid: ACT-old\ntype: Interaction\ntitle: Old\nstatus: draft\norigin: discovery.static\n---\n\n# Old\n\n## Notes\nmine\n");
+    const { nodes } = await store.loadAll();
+    assert.deepEqual(nodes.map((n) => n.path).sort(), ["_parts/interactions/ACT-save.md", "ux/components/CMP-form.md", "ux/interactions/ACT-old.md"]);
+    await reconcile(store, "discovery.static", [{ id: "CMP-form", type: "Component", title: "Form" }, act, { id: "ACT-old", type: "Interaction", title: "Old" }]);
+    assert.ok(!existsSync(path.join(root, "ux/interactions")), "the emptied folder goes too");
+    assert.match(await readFile(path.join(root, "_parts/interactions/ACT-old.md"), "utf8"), /## Notes\nmine/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

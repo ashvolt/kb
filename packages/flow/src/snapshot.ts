@@ -12,6 +12,8 @@ export async function loadKbAt(git: Git, rev: string, kbRel: string): Promise<{ 
   const files = (await git.listFiles(rev, dir)).filter((f) => {
     if (!f.endsWith(".md") || !f.startsWith(prefix)) return false;
     const rel = f.slice(prefix.length);
+    // reserved _folders are not nodes, except _parts (interactions and forms, shown inside their page)
+    if (rel.startsWith("_parts/")) return true;
     return !rel.split("/").some((p) => p.startsWith("_")) && rel !== "index.md" && rel !== "README.md";
   });
   const contents = await git.readFiles(rev, files);

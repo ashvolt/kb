@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** KB Format Specification version implemented by this package. See docs/spec/kb-format.md */
-export const SPEC_VERSION = "0.1.3";
+export const SPEC_VERSION = "0.1.4";
 
 export type DocSet = "business" | "functional" | "ux-api" | "architecture" | "quality" | "ops" | "delivery" | "provenance";
 
@@ -9,6 +9,11 @@ interface TypeDef {
   prefix: string;
   folder: string;
   set: DocSet;
+  /**
+   * A part of another page (spec §1.3): kept in the graph, stored under kb/_parts/, shown inside the page it
+   * belongs to (its part_of target) instead of as a page of its own.
+   */
+  part?: true;
 }
 
 /** Spec §3.1. Order matters: it is the display order everywhere. */
@@ -33,8 +38,8 @@ export const NODE_TYPES = {
   // UX & API
   Page: { prefix: "PAGE", folder: "ux/pages", set: "ux-api" },
   Component: { prefix: "CMP", folder: "ux/components", set: "ux-api" },
-  Form: { prefix: "FORM", folder: "ux/forms", set: "ux-api" },
-  Interaction: { prefix: "ACT", folder: "ux/interactions", set: "ux-api" },
+  Form: { prefix: "FORM", folder: "_parts/forms", set: "ux-api", part: true },
+  Interaction: { prefix: "ACT", folder: "_parts/interactions", set: "ux-api", part: true },
   Endpoint: { prefix: "API", folder: "api", set: "ux-api" },
   Entity: { prefix: "ENT", folder: "data/entities", set: "ux-api" },
   Event: { prefix: "EVT", folder: "data/events", set: "ux-api" },
@@ -207,6 +212,11 @@ export function uniqueId(type: NodeType, name: string, taken: { has(id: string):
     if (!id.endsWith(suffix)) id = `${base.slice(0, base.length - suffix.length).replace(/-+$/, "")}${suffix}`;
     if (!taken.has(id)) return id;
   }
+}
+
+/** Stored inside kb/_parts and shown within its parent page (Interaction, Form). */
+export function isPartType(type: string): boolean {
+  return !!(NODE_TYPES as Record<string, TypeDef>)[type]?.part;
 }
 
 export function nodePath(type: NodeType, id: string): string {

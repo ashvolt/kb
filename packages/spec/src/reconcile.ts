@@ -4,6 +4,8 @@ import path from "node:path";
 import {
   EVIDENCE_KINDS,
   FLOW_STATUSES,
+  isPartType,
+  nodePath,
   type EdgeType,
   type Edges,
   type Evidence,
@@ -81,6 +83,15 @@ export async function reconcile(
   const prev: Ledger = ledgers.get(producer) ?? { producer, nodes: {} };
   const next: Ledger = { producer, nodes: {} };
   const { nodes, issues } = await store.loadAll();
+  // parts kept at their place from before spec 0.1.4 (ux/interactions, ux/forms) move to kb/_parts, whoever wrote them
+  for (const n of nodes) {
+    if (!isPartType(n.fm.type)) continue;
+    const to = nodePath(n.fm.type as NodeType, n.fm.id);
+    if (n.path === to) continue;
+    await store.write({ fm: n.fm, body: n.body, path: to });
+    await store.remove(n.path);
+    n.path = to;
+  }
   const byId = new Map(nodes.map((n) => [n.fm.id, n]));
   const report: ReconcileReport = { producer, created: [], updated: [], changed: [], stale: [], revived: [], unchanged: 0, issues };
   const draftIds = new Set<string>();
@@ -107,6 +118,9 @@ export async function reconcile(
 
     const old = prev.nodes[d.id];
     const merged = mergeInto(cur, d, old);
+    // a part kept at its old place (ux/interactions before spec 0.1.4) moves to kb/_parts
+    const moved = isPartType(cur.fm.type) && cur.path !== nodePath(cur.fm.type as NodeType, cur.fm.id);
+    if (moved) merged.path = nodePath(cur.fm.type as NodeType, cur.fm.id);
     const fpChanged = old !== undefined && old.fingerprint !== entry.fingerprint;
 
     if (cur.fm.status === "stale") {
@@ -117,12 +131,13 @@ export async function reconcile(
       report.changed.push(d.id);
     }
 
-    if (serialize(merged.fm, merged.body) === serialize(cur.fm, cur.body)) {
+    if (!moved && serialize(merged.fm, merged.body) === serialize(cur.fm, cur.body)) {
       report.unchanged++;
       continue;
     }
-    merged.fm.updated = today;
+    if (serialize(merged.fm, merged.body) !== serialize(cur.fm, cur.body)) merged.fm.updated = today;
     await store.write(merged);
+    if (moved) await store.remove(cur.path);
     report.updated.push(d.id);
   }
 
@@ -141,7 +156,9 @@ export async function reconcile(
       report.stale.push(id);
     }
     fm.updated = today;
-    await store.write({ fm, body: cur.body, path: cur.path });
+    const to = isPartType(cur.fm.type) ? nodePath(cur.fm.type as NodeType, cur.fm.id) : cur.path;
+    await store.write({ fm, body: cur.body, path: to });
+    if (to !== cur.path) await store.remove(cur.path);
   }
 
   await writeLedger(store, next);

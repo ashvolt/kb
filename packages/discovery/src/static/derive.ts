@@ -253,6 +253,12 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
   const usedIds = new Set<string>();
   for (const it of of("interaction")) {
     const comp = drafts.get(compId(it.component));
+    // a handler nobody can name, that calls nothing and shows nothing (a prop passed on, a local toggle) is a
+    // fact about the component's code, not something a user does: no page for it
+    const reactionsAll = [...(it.reactions ?? []), ...(it.reach?.reactions ?? [])];
+    const el = it.element as { label?: string; control?: string; testId?: string };
+    const passOn = !it.handler || /^(this\.)?props\.|^set[A-Z]\w*$|^on[A-Z]\w*$|^emit$/.test(it.handler);
+    if (passOn && !el.label && !el.control && !el.testId && !(it.reach?.calls ?? []).length && !it.validations?.length && !reactionsAll.length) continue;
     const what = it.element.label ?? it.element.control ?? it.handler ?? it.element.tag;
     const id = uniqueId("Interaction", `${it.component.replace(/Component$/, "")}-${it.event}-${what}`, usedIds);
     usedIds.add(id);

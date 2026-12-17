@@ -4,6 +4,8 @@ export interface TypeInfo {
   folder: string;
   set: string;
   workItem: boolean;
+  /** Shown inside its page (Interaction, Form), not listed. */
+  part?: boolean;
 }
 
 export interface Meta {
