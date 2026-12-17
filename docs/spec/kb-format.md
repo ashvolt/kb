@@ -190,7 +190,7 @@ Grouped by the documentation set that uses them. "Granularity" says what one nod
 | Type | Prefix | Folder | One node is… | Key attrs |
 |---|---|---|---|---|
 | Feature | FEAT | functional/features | a user-visible function that can be switched on or off as a whole | |
-| UserFlow | FLOW | functional/flows | one end-to-end path a user takes to reach a goal | `steps` (`n`, `kind` open/click/fill/check/select/see/call, `text`, `page`, `interaction`, `endpoint`, `inferred`, `unmatched`), `source`, `file`, `role` |
+| UserFlow | FLOW | functional/flows | one end-to-end path a user takes to reach a goal | `steps` (`n`, `kind` open/click/fill/check/select/submit/see/call, `text`, `page`, `interaction`, `endpoint`, `inferred`, `unmatched`; recorded sessions add `t` ms from start, `ms`, `status`, `failed`, `causedBy`, `shot`, `screen`, `mark`), `source` (playwright/cypress/har/trace/recording), `file`, `role`; recorded sessions add `recordedAt`, `durationMs`, `mode` (manual/auto/test), `background`, `unreached`, `module` |
 | BusinessRule | RULE | functional/rules | one rule that can be true or false ("orders need ≥1 item") | `enforcedAt` |
 | Role | ROLE | functional/roles | one permission role in the system | |
 | Persona | PER | functional/personas | an archetypal user | |

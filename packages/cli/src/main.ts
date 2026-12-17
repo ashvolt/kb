@@ -15,6 +15,7 @@ import { registerFlowCommands } from "./flow-cmds.js";
 import { registerAgentCommands } from "./agent-cmds.js";
 import { registerExportCommands } from "./export-cmds.js";
 import { registerKiroCommands } from "./kiro-cmds.js";
+import { registerRecordCommands, withRecordings } from "./record-cmds.js";
 import { printReviewHint, registerReviewCommands } from "./review-cmds.js";
 import { reviewHint } from "./review.js";
 import { suggestNext } from "./next.js";
@@ -157,14 +158,14 @@ function startDebugLog(workAbs: string, command: string, args: string[]) {
   });
 }
 
-async function runPlugins(cfg: ResolvedConfig, store: KbStore, specs: string[]) {
+async function runPlugins(cfg: ResolvedConfig, store: KbStore, specs: string[], options: Record<string, unknown> = withRecordings(cfg)) {
   const plugins = await Promise.all(specs.map((p) => loadPlugin(p, cfg.root)));
   const runs = await runDiscovery({
     plugins,
     repo: cfg.repoAbs,
     kb: store,
     workDir: cfg.workAbs,
-    options: cfg.discovery.options,
+    options: options as Record<string, Record<string, unknown>>,
     llm: llmRouter(cfg),
     log: (m) => (clearLine(), console.log(pc.dim(`    ${m}`))),
     progress: tty((m) => m),
@@ -592,6 +593,7 @@ registerAgentCommands(program);
 registerExportCommands(program);
 registerReviewCommands(program);
 registerKiroCommands(program);
+registerRecordCommands(program, (cfg, store, plugins, options) => runPlugins(cfg, store, plugins, options));
 
 // ---------------------------------------------------------------- helpers
 

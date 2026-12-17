@@ -1,7 +1,7 @@
 export * from "./plugin.js";
 export * from "./run.js";
 export { staticPlugin } from "./static/plugin.js";
-export { runtimePlugin, runtimeCrawlerAvailable, runtimeBrowser, RUNTIME_PLUGIN_ID, type RuntimeOptions } from "./runtime/plugin.js";
+export { runtimePlugin, runtimeCrawlerAvailable, runtimeBrowser, RUNTIME_PLUGIN_ID, startApp, stopApp, waitForUrl, type RuntimeOptions, type RoleLogin } from "./runtime/plugin.js";
 export * from "./runtime/routes.js";
 export { journeysPlugin, JOURNEYS_PLUGIN_ID, toDrafts as journeyDrafts, type JourneysOptions, type FlowStep } from "./journeys/plugin.js";
 export { parseE2e } from "./journeys/tests.js";
@@ -23,3 +23,7 @@ export { figmaPlugin, FIGMA_PLUGIN_ID, figmaKey, figmaNodeUrl, type FigmaOptions
 export { docsPlugin, DOCS_PLUGIN_ID, DOCS_PROMPT_VERSION, checkAnswer, writtenSections, type DocsOptions, type WrittenSection } from "./docs/plugin.js";
 export { readRepoFacts, stackTable, type RepoFacts, type StackItem } from "./docs/repo.js";
 export { debugLog, debugOn } from "@kbx/llm";
+export { recordSession, sessionSummary, showTrace, type RecordOptions, type RecorderControl, type RecordResult } from "./record/recorder.js";
+export { buildSession, canonicalJson, listSessions, readSession, writeSession, newSessionDir, slugOf, SESSION_SUFFIX, type RecordedSession, type SessionStep, type CallInfo, type RawEvent, type RawCall, type SessionListing } from "./record/session.js";
+export { injectScript } from "./record/inject.js";
+export { parseSession } from "./journeys/recordings.js";

@@ -330,7 +330,8 @@ async function explore(context: BrowserContext, url: URL, obs: Observation, o: R
   }
 }
 
-async function login(context: BrowserContext, base: URL, l: NonNullable<NonNullable<RuntimeOptions["auth"]>["login"]>) {
+/** Log in through the app's form; `${ENV}` placeholders are filled from the environment, never stored. */
+export async function login(context: BrowserContext, base: URL, l: NonNullable<RoleLogin["login"]>) {
   const page: Page = await context.newPage();
   await page.goto(new URL(l.path, base).href, { waitUntil: "domcontentloaded" });
   for (const [sel, raw] of Object.entries(l.fill)) {
@@ -544,18 +545,18 @@ function uniqBy<T>(xs: T[], key: (x: T) => string): T[] {
 
 // ---------------------------------------------------------------- browser & app process
 
-type Playwright = typeof import("playwright-core");
+export type Playwright = typeof import("playwright-core");
 
 const BROWSERS = ["chromium", "msedge", "chrome"];
 
-const NEEDS_PLAYWRIGHT = `${RUNTIME_PLUGIN_ID}: playwright-core could not be loaded; it ships with kbx, so reinstall kbx (or npm i playwright-core in the app)`;
+export const NEEDS_PLAYWRIGHT = `${RUNTIME_PLUGIN_ID}: playwright-core could not be loaded; it ships with kbx, so reinstall kbx (or npm i playwright-core in the app)`;
 
 /**
  * Playwright is optional, so it may be installed next to kbx, in the app being crawled, or in the
  * folder kbx runs from (a global kbx cannot see the app's node_modules otherwise). "playwright" works
  * as well as "playwright-core".
  */
-async function loadPlaywright(dirs: string[] = []): Promise<Playwright | undefined> {
+export async function loadPlaywright(dirs: string[] = []): Promise<Playwright | undefined> {
   for (const name of ["playwright-core", "playwright"]) {
     try {
       return (await import(name)) as Playwright;
@@ -576,7 +577,7 @@ async function loadPlaywright(dirs: string[] = []): Promise<Playwright | undefin
   return undefined;
 }
 
-async function launch(o: RuntimeOptions, log: (m: string) => void, repo: string): Promise<Browser> {
+export async function launch(o: Pick<RuntimeOptions, "browser" | "headless">, log: (m: string) => void, repo: string): Promise<Browser> {
   const pw = await loadPlaywright([repo]);
   if (!pw) throw new Error(NEEDS_PLAYWRIGHT);
   const order = o.browser ? [o.browser] : BROWSERS;
@@ -593,7 +594,7 @@ async function launch(o: RuntimeOptions, log: (m: string) => void, repo: string)
   throw new Error(`${RUNTIME_PLUGIN_ID}: no browser could be started (${errors.join("; ")}). Install Edge/Chrome or run: npx playwright install chromium`);
 }
 
-async function waitForUrl(url: URL, timeoutMs: number) {
+export async function waitForUrl(url: URL, timeoutMs: number) {
   const until = Date.now() + timeoutMs;
   let last: unknown;
   while (Date.now() < until) {
@@ -609,7 +610,7 @@ async function waitForUrl(url: URL, timeoutMs: number) {
   throw last instanceof Error ? last : new Error(`timeout waiting for ${url.href}`);
 }
 
-async function startApp(cmd: string, cwd: string, base: URL, timeoutMs: number, log: (m: string) => void): Promise<ChildProcess> {
+export async function startApp(cmd: string, cwd: string, base: URL, timeoutMs: number, log: (m: string) => void): Promise<ChildProcess> {
   log(`starting app: ${cmd}`);
   const child = spawn(cmd, { cwd, shell: true, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
   let output = "";
@@ -627,7 +628,7 @@ async function startApp(cmd: string, cwd: string, base: URL, timeoutMs: number, 
   return child;
 }
 
-function stopApp(child: ChildProcess) {
+export function stopApp(child: ChildProcess) {
   if (child.exitCode !== null || !child.pid) return;
   if (process.platform === "win32") spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
   else {

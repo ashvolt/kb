@@ -7,10 +7,14 @@
  */
 import { inflateRawSync } from "node:zlib";
 import path from "node:path";
+import { existsSync, readdirSync } from "node:fs";
 import { parseSelector, scrubPath, type RawJourney, type RawStep } from "./steps.js";
+import { parseSessionJson } from "../record/session.js";
 
 interface HarEntry {
   startedDateTime?: string;
+  /** Total time of the request, ms. */
+  time?: number;
   _monotonicTime?: number;
   _resourceType?: string;
   request?: { method?: string; url?: string };
@@ -38,7 +42,8 @@ function requestStep(e: HarEntry, origin: string | undefined): RawStep | undefin
   const status = typeof e.response?.status === "number" && e.response.status > 0 ? e.response.status : undefined;
   if (type === "document" || (!type && method === "GET" && /text\/html/.test(mime))) return { kind: "open", path: scrubPath(u.pathname) };
   if (type && !/^(xhr|fetch|other)$/.test(type)) return undefined;
-  return { kind: "call", method, path: scrubPath(u.pathname), status };
+  const durationMs = typeof e.time === "number" && e.time >= 0 ? Math.round(e.time) : undefined;
+  return { kind: "call", method, path: scrubPath(u.pathname), status, ...(durationMs !== undefined ? { durationMs } : {}) };
 }
 
 function safeOrigin(url: string): string | undefined {
@@ -187,4 +192,58 @@ export function parseTrace(files: Map<string, string>, file: string): RawJourney
   const net = reqs.map((r) => ({ time: r.time, step: requestStep(r.e, origin) })).filter((r): r is { time: number; step: RawStep } => !!r.step && r.step.kind === "call");
   const all = [...acts.map((a, i) => ({ ...a, order: 0, i })), ...net.map((n, i) => ({ ...n, order: 1, i }))].sort((a, b) => a.time - b.time || a.order - b.order || a.i - b.i);
   return { title: titleOf(/^trace(\.zip)?$/i.test(path.basename(file)) ? path.dirname(file) : file), file, source: "trace", test: false, steps: squash(all.map((x) => x.step)) };
+}
+
+/**
+ * A kbx recorded session (`*.kbx-session.json`): observed actions with the calls each caused, in
+ * order, with timings and screenshots. It is already scrubbed; paths are scrubbed again anyway.
+ */
+export function parseSession(json: string, file: string, absFile: string): RawJourney {
+  const s = parseSessionJson(json);
+  const dir = path.dirname(absFile);
+  const steps: RawStep[] = [];
+  const markAt = new Map(s.marks.map((m) => [m.atStep, m.label]));
+  for (const x of s.steps) {
+    const timed = { t: x.t, ...(x.shot ? { shot: x.shot } : {}), ...(markAt.has(x.n) ? { mark: markAt.get(x.n) } : {}) };
+    const screen = x.heading ?? x.title;
+    if (x.kind === "open") steps.push({ kind: "open", path: scrubPath(x.path ?? "/"), ...timed, ...(screen ? { screen } : {}) });
+    else if (x.kind === "see") steps.push({ kind: "see", path: scrubPath(x.path ?? "/"), ...timed, ...(screen ? { screen } : {}) });
+    else {
+      const tg = x.target ?? {};
+      const target = { label: tg.label, role: tg.role, testId: tg.testId, selector: tg.control ?? tg.selector };
+      for (const k of Object.keys(target) as (keyof typeof target)[]) if (!target[k]) delete target[k];
+      steps.push({ kind: x.kind, target, ...timed });
+    }
+    for (const c of x.calls ?? [])
+      steps.push({
+        kind: "call",
+        method: c.method,
+        path: scrubPath(c.path),
+        t: c.startT,
+        caused: true,
+        ...(c.status !== undefined ? { status: c.status } : {}),
+        ...(c.durationMs !== undefined ? { durationMs: c.durationMs } : {}),
+        ...(c.failed ? { failed: c.failed } : {}),
+      });
+  }
+  const raw = path.join(dir, "raw");
+  return {
+    title: s.title,
+    file,
+    role: s.role,
+    source: "recording",
+    test: false,
+    steps,
+    session: {
+      dir,
+      mode: s.mode,
+      recordedAt: s.startedAt,
+      durationMs: s.durationMs,
+      ...(s.baseUrl ? { baseUrl: s.baseUrl } : {}),
+      background: s.background,
+      ...(s.unreached?.length ? { unreached: s.unreached } : {}),
+      ...(s.module ? { module: s.module } : {}),
+      raw: { trace: existsSync(path.join(raw, "trace.zip")), har: existsSync(path.join(raw, "session.har")), video: existsSync(raw) && readdirSync(raw).some((n) => n.endsWith(".webm")) },
+    },
+  };
 }

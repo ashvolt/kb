@@ -17,6 +17,20 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **record 1.0.0, journeys 1.1.0: `kbx record`, a workflow recorder.** `kbx record "Create project" [--role admin]`
+  opens the running app in a visible browser with a small kbx panel (Start · Pause · Mark step · Stop; Ctrl+Alt+R,
+  Ctrl+Alt+M) in a closed Shadow DOM, so the app's styles are untouched. Nothing is captured before Start. kbx
+  records each click, submit, select, check and field the person used (its label, role, test id or form control:
+  never the value), every screen change with its title, each API call with status and duration, attached to the
+  step that caused it (polling and prefetch go to "background"), and a screenshot after each step (password fields
+  masked). Login runs first in a context of its own, so no typed credential reaches the trace. The session is
+  written scrubbed and byte-stable to `.kbx/recordings/<date>-<name>/`, with the raw trace, HAR and video next to
+  it in `raw/` (local only, `--no-raw` to skip). It is imported at once: the UserFlow page gets a step table (when,
+  step, screen, action, API, status, ms, screenshot), a sequence diagram, a screen-flow diagram, the background
+  calls, and links to the pages, actions and endpoints found in the code. Screenshots go to
+  `kb/_assets/discovery.journeys/flows/<flow>/`. Recording the same workflow again replaces its steps. Also
+  `kbx record --list`, `--import [session…]` and `--open <session>` (the Playwright trace viewer). An app not on
+  this machine needs `--yes` or `testEnvironment: true`. HAR imports now keep each call's duration.
 - **docs 1.4.0: documents link to the per-node documents.** A new `docs` table column links each node to the
   documents made for it (its capability BRD, a CR's page), labelled from the template's title. The product BRD
   (section 4), the SDLC Capability catalogue and Capability maps, and the Governance change-request table use it.

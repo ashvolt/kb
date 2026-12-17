@@ -1,0 +1,236 @@
+// kbx record: scrubbed sessions (correlation, background calls, determinism), their import as UserFlow
+// pages (step table, diagrams, screenshots), and a real browser session (skipped without a browser).
+// Run: pnpm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { existsSync } from "node:fs";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { KbStore, getAutoBlock, reconcile } from "@kbx/spec";
+import { buildSession, canonicalJson, journeysPlugin, listSessions, recordSession, runDiscovery, writeSession } from "../dist/index.js";
+
+const T0 = 1_800_000_000_000;
+const base = "http://localhost:4200";
+
+function sample() {
+  return buildSession({
+    title: "Create project",
+    role: "admin",
+    baseUrl: base,
+    apiOrigins: ["http://localhost:3000"],
+    startedAt: T0,
+    stoppedAt: T0 + 40_000,
+    events: [
+      { kind: "route", t: T0, path: "/projects/new", title: "New project" },
+      { kind: "route", t: T0 + 20, path: "/projects/new", title: "New project", heading: "Create a project" },
+      { kind: "fill", t: T0 + 2000, target: { label: "Project name", control: "name", tag: "input", value: "SECRET-VALUE" } },
+      { kind: "fill", t: T0 + 2500, target: { label: "Project name", control: "name", tag: "input" } },
+      { kind: "fill", t: T0 + 3000, target: { label: "Password", tag: "input", sensitive: true } },
+      { kind: "click", t: T0 + 5000, target: { label: "Next", role: "button", tag: "button" } },
+      { kind: "route", t: T0 + 5300, path: "/projects/new/details", title: "Details" },
+      { kind: "click", t: T0 + 30_000, target: { label: "Create project", role: "button", tag: "button" } },
+      { kind: "submit", t: T0 + 30_050, target: { label: "Create project", role: "button", tag: "button" } },
+      { kind: "route", t: T0 + 31_000, path: "/projects/4f1c2a9e-8b7d-4c3a-9e1f-2a3b4c5d6e7f", title: "Project" },
+    ],
+    calls: [
+      { method: "GET", url: `${base}/main.js`, resourceType: "script", t: T0 + 10 },
+      { method: "GET", url: "http://localhost:3000/api/projects/check-name?name=SECRET-VALUE", resourceType: "fetch", t: T0 + 5080, durationMs: 84, status: 200 },
+      { method: "POST", url: "http://localhost:3000/api/projects", resourceType: "xhr", t: T0 + 30_090, durationMs: 412.6, status: 201 },
+      { method: "GET", url: "http://localhost:3000/api/projects/4f1c2a9e-8b7d-4c3a-9e1f-2a3b4c5d6e7f", resourceType: "fetch", t: T0 + 31_050, durationMs: 40, status: 200 },
+      { method: "GET", url: "http://localhost:3000/api/notifications", resourceType: "fetch", t: T0 + 12_000, durationMs: 50, status: 200 },
+      { method: "GET", url: "http://localhost:3000/api/notifications", resourceType: "fetch", t: T0 + 22_000, durationMs: 61, status: 200 },
+      { method: "GET", url: "https://tracker.example.com/collect", resourceType: "fetch", t: T0 + 5100, status: 204 },
+    ],
+    marks: [{ t: T0 + 4900, label: "Step 2: details" }],
+    shots: new Map([[0, "shots/001.jpg"], [5, "shots/002.jpg"], [8, "shots/003.jpg"]]),
+  });
+}
+
+test("buildSession: steps, calls on the step that caused them, background calls, nothing typed or foreign", () => {
+  const s = sample();
+  assert.deepEqual(
+    s.steps.map((x) => `${x.n} ${x.kind} ${x.path ?? x.target?.label}`),
+    ["1 open /projects/new", "2 fill Project name", "3 fill Password", "4 click Next", "5 see /projects/new/details", "6 submit Create project", "7 see /projects/:param"],
+  );
+  assert.equal(s.steps[0].heading, "Create a project", "a second report of the same screen fills in its heading");
+  assert.equal(s.steps[0].shot, "shots/001.jpg");
+  assert.deepEqual(s.steps[3].calls, [{ method: "GET", path: "/api/projects/check-name", status: 200, startT: 5080, durationMs: 84 }]);
+  assert.deepEqual(s.steps[5].calls, [{ method: "POST", path: "/api/projects", status: 201, startT: 30090, durationMs: 413 }]);
+  assert.equal(s.steps[6].calls[0].path, "/api/projects/:param");
+  assert.deepEqual(s.background, [{ method: "GET", path: "/api/notifications", status: 200, count: 2, p95Ms: 61 }]);
+  assert.deepEqual(s.marks, [{ atStep: 4, label: "Step 2: details" }]);
+  assert.equal(s.steps[2].target.sensitive, true);
+  const json = JSON.stringify(s);
+  assert.doesNotMatch(json, /SECRET-VALUE|tracker\.example|main\.js|4f1c2a9e|\?name=/);
+  assert.equal(s.baseUrl, "http://localhost:4200");
+  assert.equal(buildSession({ title: "x", baseUrl: "https://app.example.com", startedAt: T0, stoppedAt: T0 + 1, events: [], calls: [] }).baseUrl, undefined, "a non-local origin is not kept");
+  assert.equal(canonicalJson(sample()), canonicalJson(sample()), "the same capture gives the same bytes");
+});
+
+// ---------------------------------------------------------------- import
+
+async function project() {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-record-"));
+  const store = new KbStore(path.join(root, "kb"));
+  await reconcile(store, "discovery.static", [
+    { id: "PAGE-new-project", type: "Page", title: "New project", attrs: { route: "/projects/new" } },
+    { id: "PAGE-project-details", type: "Page", title: "Project details", attrs: { route: "/projects/new/details" } },
+    { id: "PAGE-project", type: "Page", title: "Project", attrs: { route: "/projects/:id" } },
+    { id: "API-get-check-name", type: "Endpoint", title: "GET /api/projects/check-name", attrs: { method: "GET", path: "/api/projects/check-name" } },
+    { id: "API-post-projects", type: "Endpoint", title: "POST /api/projects", attrs: { method: "POST", path: "/api/projects" } },
+    { id: "ACT-next", type: "Interaction", title: "Next", attrs: { event: "click", element: { label: "Next" } }, edges: { part_of: ["PAGE-new-project"], calls: ["API-get-check-name"] } },
+    { id: "ACT-create", type: "Interaction", title: "Create project", attrs: { event: "ngSubmit", element: { label: "Create project" } }, edges: { part_of: ["PAGE-project-details"], calls: ["API-post-projects"] } },
+  ]);
+  return { root, store, done: () => rm(root, { recursive: true, force: true }) };
+}
+
+test("import: a session becomes a UserFlow with a step table, sequence and screen flow, screenshots as assets", async () => {
+  const { root, store, done } = await project();
+  try {
+    const rec = path.join(root, ".kbx", "recordings");
+    const dir = path.join(rec, "2027-01-15-create-project");
+    await mkdir(path.join(dir, "shots"), { recursive: true });
+    await mkdir(path.join(dir, "raw"), { recursive: true });
+    for (const f of ["001", "002", "003"]) await writeFile(path.join(dir, "shots", `${f}.jpg`), Buffer.from(`jpeg-${f}`));
+    await writeFile(path.join(dir, "raw", "trace.zip"), "x");
+    await writeSession(dir, sample());
+    // an older recording of the same workflow: the newest one is the flow
+    const old = path.join(rec, "2027-01-01-create-project");
+    await writeSession(old, { ...sample(), startedAt: "2020-01-01T00:00:00.000Z", steps: sample().steps.slice(0, 2) });
+
+    const run = () => runDiscovery({ plugins: [journeysPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx") });
+    const [r] = await run();
+    assert.equal(r.result.stats.sessions, 2);
+    const flows = (await store.loadAll()).nodes.filter((n) => n.fm.type === "UserFlow");
+    assert.equal(flows.length, 1);
+    const flow = flows[0];
+    assert.equal(flow.fm.id, "FLOW-create-project");
+    assert.deepEqual(flow.fm.edges.navigates_to.sort(), ["PAGE-new-project", "PAGE-project", "PAGE-project-details"]);
+    assert.deepEqual(flow.fm.edges.performs.sort(), ["ACT-create", "ACT-next"]);
+    assert.deepEqual(flow.fm.edges.calls.sort(), ["API-get-check-name", "API-post-projects"]);
+    assert.equal(flow.fm.attrs.mode, "manual");
+    assert.equal(flow.fm.attrs.durationMs, 40000);
+    assert.equal(flow.fm.confidence, 0.7);
+    assert.match(flow.fm.evidence.runtime[0], /recorded in \.kbx\/recordings\/2027-01-15-create-project\/create-project\.kbx-session\.json/);
+
+    const body = getAutoBlock(flow.body, "journey");
+    assert.match(body, /\| # \| When \| Step \| Screen \| Action \| API \| Status \| ms \| Shot \|/);
+    assert.match(body, /\| 4 \| 0:05 \| \*\*Step 2: details\*\*<br>click “Next” \|.*\[Next\].*GET \/api\/projects\/check-name → \[GET \/api\/projects\/check-name\].*\| 200 \| 84 \| !\[step 4\]/);
+    assert.match(body, /\| 6 \| 0:30 \| submit “Create project” .*\| 201 \| 413 \|/);
+    assert.match(body, /```mermaid\nsequenceDiagram/);
+    assert.match(body, /P1->>API: POST \/api\/projects|P\d->>API: POST \/api\/projects/);
+    assert.match(body, /API-->>P\d: 201, 413 ms/);
+    assert.match(body, /Note over U: Step 2: details/);
+    assert.match(body, /```mermaid\nflowchart LR/);
+    assert.match(body, /S1 -->\|“Next”\| S2|S1 -->\|Next\| S2|S1 -->\|.*Next.*\| S2/);
+    assert.match(body, /Background calls \(2\)/);
+    assert.match(body, /kbx record --open 2027-01-15-create-project/);
+    assert.doesNotMatch(flow.body, /SECRET-VALUE/);
+    const assetDir = store.abs("_assets/discovery.journeys/flows/FLOW-create-project");
+    assert.deepEqual((await readdir(assetDir)).sort(), ["001.jpg", "004.jpg", "006.jpg"]);
+    assert.match(body, /\]\(\.\.\/\.\.\/_assets\/discovery\.journeys\/flows\/FLOW-create-project\/004\.jpg\)/);
+
+    // importing again changes nothing
+    const before = await readFile(flow.path ? store.abs(flow.path) : "", "utf8");
+    const [r2] = await run();
+    assert.equal(r2.report.updated.length + r2.report.created.length, 0, `nothing changes: ${JSON.stringify(r2.report)}`);
+    assert.equal(await readFile(store.abs(flow.path), "utf8"), before);
+    assert.equal((await listSessions(rec)).length, 2);
+  } finally {
+    await done();
+  }
+});
+
+// ---------------------------------------------------------------- a real browser
+
+async function app() {
+  const page = `<!doctype html><html><head><title>Projects</title><style>button{color:rgb(1,2,3)}</style></head><body>
+<h1>Projects</h1>
+<form id="f"><label>Project name <input name="name" id="name"></label>
+<button type="button" data-testid="check">Check name</button>
+<button type="submit">Create project</button></form>
+<a href="#" id="go">Details</a>
+<script>
+document.querySelector("[data-testid=check]").addEventListener("click", () => fetch("/api/projects/check-name?name=" + document.getElementById("name").value));
+document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); fetch("/api/projects", { method: "POST", body: "{}" }).then(() => { history.pushState({}, "", "/projects/42"); document.querySelector("h1").textContent = "Project 42"; }); });
+setInterval(() => fetch("/api/ping"), 700);
+</script></body></html>`;
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith("/api/")) {
+      const wait = req.url.startsWith("/api/projects") && req.method === "POST" ? 120 : 5;
+      return setTimeout(() => res.writeHead(req.method === "POST" ? 201 : 200, { "content-type": "application/json" }).end("{}"), wait);
+    }
+    res.writeHead(200, { "content-type": "text/html" }).end(page);
+  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, base: `http://127.0.0.1:${server.address().port}` })));
+}
+
+async function browserAvailable() {
+  try {
+    const { chromium } = await import("playwright-core");
+    for (const channel of [undefined, "msedge", "chrome"]) {
+      try {
+        const b = await chromium.launch({ channel });
+        await b.close();
+        return channel ?? "chromium";
+      } catch {}
+    }
+  } catch {}
+  return undefined;
+}
+
+test("recordSession: a driven session in a real browser; values never captured, panel clicks ignored, app styles untouched", { timeout: 120_000 }, async (t) => {
+  const browser = await browserAvailable();
+  if (!browser) return t.skip("no browser for playwright-core");
+  const { server, base: url } = await app();
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-rec-live-"));
+  try {
+    const r = await recordSession({
+      title: "Create project",
+      baseUrl: url,
+      path: "/projects/new",
+      repo: root,
+      dir: path.join(root, "recordings"),
+      browser,
+      headless: true,
+      video: false,
+      settleMs: 800,
+      async drive(c) {
+        const color = await c.page.evaluate(() => getComputedStyle(document.querySelector("button")).color);
+        assert.equal(color, "rgb(1, 2, 3)", "the panel does not restyle the app");
+        // a click inside the panel (its title line) is not a step
+        const box = await c.page.locator("kbx-recorder").evaluate(() => null).then(() => c.page.evaluate(() => ({ w: innerWidth, h: innerHeight })));
+        await c.page.waitForTimeout(1600); // the app polls before Start too
+        await c.start();
+        await c.page.mouse.click(box.w - 140, box.h - 110);
+        await c.page.fill("#name", "SECRET-VALUE");
+        c.mark("Step 2: create");
+        await c.page.click("[data-testid=check]");
+        await c.settle();
+        await c.page.click("text=Create project");
+        await c.page.waitForURL("**/projects/42");
+        await c.page.waitForTimeout(600);
+        await c.settle();
+      },
+    });
+    const s = r.session;
+    const kinds = s.steps.map((x) => `${x.kind}:${x.path ?? x.target?.testId ?? x.target?.label ?? ""}`);
+    assert.deepEqual(kinds, ["open:/projects/new", "fill:Project name", "click:check", "submit:Create project", "see:/projects/:param"], JSON.stringify(s.steps, null, 1));
+    assert.equal(s.steps[1].target.control, "name");
+    assert.deepEqual(s.steps[2].calls.map((c) => `${c.method} ${c.path} ${c.status}`), ["GET /api/projects/check-name 200"]);
+    const post = s.steps[3].calls.find((c) => c.method === "POST");
+    assert.equal(post.status, 201);
+    assert.ok(post.durationMs >= 100, `timed: ${post.durationMs}`);
+    assert.ok(s.background.some((b) => b.path === "/api/ping" && b.count >= 1), "polling is background");
+    assert.deepEqual(s.marks, [{ atStep: 3, label: "Step 2: create" }]);
+    assert.ok(s.steps[0].shot && existsSync(path.join(r.dir, s.steps[0].shot)), "screenshots are taken");
+    assert.ok(r.raw.trace && existsSync(r.raw.trace), "raw trace kept");
+    assert.doesNotMatch(await readFile(r.file, "utf8"), /SECRET-VALUE|127\.0\.0\.1:\d+\/api|\?name/);
+    assert.equal(s.baseUrl, url);
+  } finally {
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

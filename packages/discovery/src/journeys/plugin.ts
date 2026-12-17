@@ -2,11 +2,12 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import fg from "fast-glob";
 import { makeId, nodePath, uniqueId, type Edges, type KbNode, type NodeDraft } from "@kbx/spec";
-import { definePlugin } from "../plugin.js";
+import { definePlugin, pluginAssetPath } from "../plugin.js";
 import { matchRoute, type Routable } from "../runtime/routes.js";
 import { describeTarget, normLabel, type RawJourney, type RawStep, type Target } from "./steps.js";
 import { parseE2e } from "./tests.js";
-import { parseHar, parseTrace, unzip } from "./recordings.js";
+import { parseHar, parseSession, parseTrace, unzip } from "./recordings.js";
+import { SESSION_SUFFIX } from "../record/session.js";
 
 export const JOURNEYS_PLUGIN_ID = "discovery.journeys";
 
@@ -20,6 +21,13 @@ export interface JourneysOptions {
   recordings?: (string | { path: string; role?: string; title?: string })[];
   /** Globs never read. */
   ignore?: string[];
+  /**
+   * Folders with `kbx record` sessions (`*.kbx-session.json`), absolute or repo-relative.
+   * Default: the work dir's `recordings` folder (.kbx/recordings).
+   */
+  sessions?: string[];
+  /** Put session screenshots into the KB (_assets/discovery.journeys/flows/…). Default true. */
+  screenshotsInKb?: boolean;
 }
 
 /** One step of a UserFlow as stored in `attrs.steps`. */
@@ -35,6 +43,22 @@ export interface FlowStep {
   inferred?: true;
   /** Nothing in the KB matched it. */
   unmatched?: true;
+  /** Recorded sessions: ms from the start. */
+  t?: number;
+  /** call: how long it took, ms. */
+  ms?: number;
+  /** call: HTTP status. */
+  status?: number;
+  /** call: why it failed (net::ERR_…). */
+  failed?: string;
+  /** call: the step (n) that caused it. */
+  causedBy?: number;
+  /** KB-relative screenshot after the step. */
+  shot?: string;
+  /** open / see: the screen's title or heading. */
+  screen?: string;
+  /** "Mark step" label starting here. */
+  mark?: string;
 }
 
 const DEFAULT_TESTS = ["**/*.{spec,test,e2e}.{ts,js,mjs,cjs,tsx,jsx}", "**/*.cy.{ts,js,tsx,jsx}"];
@@ -93,15 +117,54 @@ export const journeysPlugin = definePlugin({
       }
     }
 
+    // ---- kbx record sessions
+    let sessionCount = 0;
+    const sessionDirs = (o.sessions ?? [path.resolve(ctx.workDir, "..", "recordings")]).map((d) => path.resolve(ctx.repo, d));
+    for (const dir of [...new Set(sessionDirs)]) {
+      const files = (await fg(`**/*${SESSION_SUFFIX}`, { cwd: dir, absolute: true, ignore: ["**/raw/**"], suppressErrors: true }).catch(() => [])).sort();
+      for (const abs of files) {
+        const shown = path.relative(ctx.repo, abs).split(path.sep).join("/");
+        try {
+          journeys.push(parseSession(await readFile(abs, "utf8"), shown, abs));
+          sessionCount++;
+        } catch (e) {
+          warnings.push(`${shown}: could not read the session (${(e as Error).message})`);
+        }
+      }
+    }
+
+    // the same workflow recorded again (same title and role): the newest session is the flow
+    const newest = new Map<string, RawJourney>();
+    for (const j of journeys) {
+      if (!j.session) continue;
+      const k = `${j.title.toLowerCase()}|${j.role ?? ""}`;
+      const cur = newest.get(k);
+      if (!cur || cur.session!.recordedAt < j.session.recordedAt) newest.set(k, j);
+    }
+    for (let i = journeys.length - 1; i >= 0; i--) {
+      const j = journeys[i]!;
+      if (j.session && newest.get(`${j.title.toLowerCase()}|${j.role ?? ""}`) !== j) journeys.splice(i, 1);
+    }
+
     const { nodes } = await ctx.kb.loadAll();
-    const drafts = toDrafts(journeys, nodes, warnings);
-    ctx.log(`${journeys.length} journeys from ${testFileCount} test files and ${recordingCount} recordings`);
+    const shots: { path: string; from: string }[] = [];
+    const drafts = toDrafts(journeys, nodes, warnings, { shots, screenshotsInKb: o.screenshotsInKb !== false });
+    const assets: { path: string; data: Uint8Array }[] = [];
+    for (const s of shots) {
+      try {
+        assets.push({ path: s.path, data: await readFile(s.from) });
+      } catch {
+        warnings.push(`screenshot missing: ${s.from}`);
+      }
+    }
+    ctx.log(`${journeys.length} journeys from ${testFileCount} test files, ${recordingCount} recordings and ${sessionCount} recorded sessions`);
     const flows = drafts.filter((d) => d.type === "UserFlow");
     const steps = flows.flatMap((f) => (f.attrs?.steps ?? []) as FlowStep[]);
     return {
       drafts,
       warnings,
-      stats: { testFiles: testFileCount, recordings: recordingCount, flows: flows.length, steps: steps.length, matched: steps.filter((s) => !s.unmatched).length },
+      assets,
+      stats: { testFiles: testFileCount, recordings: recordingCount, sessions: sessionCount, flows: flows.length, steps: steps.length, matched: steps.filter((s) => !s.unmatched).length },
     };
   },
 });
@@ -182,20 +245,29 @@ function findAct(kb: Kb, t: Target, kind: RawStep["kind"], page: string | undefi
 function linkSteps(j: RawJourney, kb: Kb): FlowStep[] {
   const out: Omit<FlowStep, "n">[] = [];
   let page: string | undefined;
+  let lastAction = 0;
   const pageFor = (p: string) => matchRoute(p, kb.pages)?.id;
+  const timing = (s: RawStep) => ({
+    ...(s.t !== undefined ? { t: s.t } : {}),
+    ...(s.shot ? { shot: s.shot } : {}),
+    ...(s.screen ? { screen: s.screen } : {}),
+    ...(s.mark ? { mark: s.mark } : {}),
+  });
   for (const s of j.steps) {
     switch (s.kind) {
       case "open": {
         page = pageFor(s.path);
-        out.push({ kind: "open", text: `open ${s.path}`, ...(page ? { page } : { unmatched: true }) });
+        out.push({ kind: "open", text: `open ${s.path}`, ...(page ? { page } : { unmatched: true }), ...timing(s) });
+        lastAction = out.length;
         break;
       }
       case "see": {
         if (s.path) {
           const p = pageFor(s.path);
           if (p) page = p;
-          out.push({ kind: "see", text: `arrive at ${s.path}`, ...(p ? { page: p } : { unmatched: true }) });
-        } else out.push({ kind: "see", text: `see “${s.text ?? ""}”` });
+          out.push({ kind: "see", text: `arrive at ${s.path}`, ...(p ? { page: p } : { unmatched: true }), ...timing(s) });
+          lastAction = out.length;
+        } else out.push({ kind: "see", text: `see “${s.text ?? ""}”`, ...timing(s) });
         break;
       }
       case "call": {
@@ -204,31 +276,48 @@ function linkSteps(j: RawJourney, kb: Kb): FlowStep[] {
         // a recording only has the request: name the action on this page that sends it, if exactly one does
         const prev = out[out.length - 1];
         const prevCalls = prev?.interaction ? kb.acts.find((a) => a.id === prev.interaction)?.calls ?? [] : [];
-        if (ep && !j.test && s.method && s.method !== "GET" && !prevCalls.includes(ep.id) && page) {
+        if (ep && !j.test && !j.session && s.method && s.method !== "GET" && !prevCalls.includes(ep.id) && page) {
           const here = kb.onPage(page);
           const senders = kb.acts.filter((a) => a.calls.includes(ep.id) && a.parents.some((p) => here.has(p)));
           const one = senders.length === 1 ? kb.byId.get(senders[0]!.id) : undefined;
           const label = (one?.fm.attrs.element as { label?: string } | undefined)?.label;
           if (one) out.push({ kind: "click", text: label ? `click “${label}”` : "click", interaction: one.fm.id, inferred: true });
         }
-        out.push({ kind: "call", text, ...(ep ? { endpoint: ep.id } : { unmatched: true }) });
+        out.push({
+          kind: "call",
+          text,
+          ...(ep ? { endpoint: ep.id } : { unmatched: true }),
+          ...(s.status !== undefined ? { status: s.status } : {}),
+          ...(s.durationMs !== undefined ? { ms: s.durationMs } : {}),
+          ...(s.failed ? { failed: s.failed } : {}),
+          ...(s.caused ? { causedBy: lastAction } : {}),
+          ...(s.t !== undefined ? { t: s.t } : {}),
+        });
         break;
       }
       default: {
-        const act = findAct(kb, s.target, s.kind, page);
-        out.push({ kind: s.kind, text: `${s.kind} ${describeTarget(s.target)}`, ...(act ? { interaction: act.id } : s.kind === "click" ? { unmatched: true } : {}) });
+        const act = findAct(kb, s.target, s.kind === "submit" ? "click" : s.kind, page);
+        out.push({ kind: s.kind, text: `${s.kind} ${describeTarget(s.target)}`, ...(act ? { interaction: act.id } : s.kind === "click" || s.kind === "submit" ? { unmatched: true } : {}), ...timing(s) });
+        lastAction = out.length;
         if (act?.navigates.length === 1) page = act.navigates[0];
       }
     }
   }
+  // causedBy points at the action's index in `out` (1-based): the same as its n
   return out.map((s, i) => ({ n: i + 1, ...s }));
 }
 
 const NODE_PREFIX_TC = makeId("TestCase", "x").slice(0, -1);
 
-const SOURCE_NAME: Record<RawJourney["source"], string> = { playwright: "Playwright test", cypress: "Cypress test", har: "HAR recording", trace: "Playwright trace" };
+const SOURCE_NAME: Record<RawJourney["source"], string> = { playwright: "Playwright test", cypress: "Cypress test", har: "HAR recording", trace: "Playwright trace", recording: "Recorded session" };
 
-export function toDrafts(journeys: RawJourney[], nodes: KbNode[], warnings: string[]): NodeDraft[] {
+export function toDrafts(
+  journeys: RawJourney[],
+  nodes: KbNode[],
+  warnings: string[],
+  /** shots: screenshots to copy into the KB (asset path, source file). */
+  out: { shots?: { path: string; from: string }[]; screenshotsInKb?: boolean } = {},
+): NodeDraft[] {
   const kb = indexKb(nodes);
   const drafts: NodeDraft[] = [];
   const used = new Set<string>();
@@ -242,6 +331,21 @@ export function toDrafts(journeys: RawJourney[], nodes: KbNode[], warnings: stri
     const id = uniqueId("UserFlow", j.title, used);
     used.add(id);
     const steps = linkSteps(j, kb);
+    // screenshots of a recorded session become KB assets (or stay local)
+    if (j.session) {
+      let shown = 0;
+      for (const s of steps) {
+        if (s.kind !== "call") shown++;
+        if (!s.shot) continue;
+        if (out.screenshotsInKb === false || !out.shots) {
+          delete s.shot;
+          continue;
+        }
+        const rel = `flows/${id}/${String(shown).padStart(3, "0")}${path.extname(s.shot) || ".jpg"}`;
+        out.shots.push({ path: rel, from: path.join(j.session.dir, s.shot) });
+        s.shot = pluginAssetPath(JOURNEYS_PLUGIN_ID, rel);
+      }
+    }
     const where = j.line ? `${j.file}#L${j.line}` : j.file;
     const edges: Edges = {};
     const add = (k: keyof Edges, v?: string) => {
@@ -257,6 +361,14 @@ export function toDrafts(journeys: RawJourney[], nodes: KbNode[], warnings: stri
     const unmatched = steps.filter((s) => s.unmatched).length;
     if (unmatched === steps.length) warnings.push(`${where}: “${j.title}” matches nothing in the KB (run static discovery first?)`);
     const attrs: Record<string, unknown> = { source: j.source, file: j.file, steps };
+    if (j.session) {
+      attrs.recordedAt = j.session.recordedAt;
+      attrs.durationMs = j.session.durationMs;
+      attrs.mode = j.session.mode;
+      if (j.session.module) attrs.module = j.session.module;
+      if (j.session.background.length) attrs.background = j.session.background;
+      if (j.session.unreached?.length) attrs.unreached = j.session.unreached;
+    }
     if (j.line) attrs.line = j.line;
     if (j.role) attrs.role = j.role;
     const evidence = j.test ? { code: [where] } : { runtime: [`recorded in ${j.file}`] };
@@ -267,9 +379,9 @@ export function toDrafts(journeys: RawJourney[], nodes: KbNode[], warnings: stri
       attrs,
       edges,
       evidence,
-      tags: ["journey", j.source],
-      confidence: j.test ? 0.75 : 0.6,
-      blocks: { journey: { heading: "Steps", content: renderSteps(id, j, steps, kb) } },
+      tags: ["journey", j.source, ...(j.session?.mode === "auto" ? ["autopilot"] : [])],
+      confidence: j.test ? 0.75 : j.session ? 0.7 : 0.6,
+      blocks: { journey: { heading: "Steps", content: steps.some((s) => s.t !== undefined) ? renderTimed(id, j, steps, kb) : renderSteps(id, j, steps, kb) } },
     });
     if (j.test) {
       const verifies = [id, ...(edges.performs ?? []), ...(edges.calls ?? [])];
@@ -317,6 +429,134 @@ function renderSteps(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
     if (s.inferred) parts.push("_(inferred from the request it sent)_");
     if (s.unmatched) parts.push("_(not found in the KB)_");
     lines.push(`${s.n}. ${parts.join(" ")}`);
+  }
+  return lines.join("\n");
+}
+
+// ---------------------------------------------------------------- recorded sessions: table and diagrams
+
+const clock = (ms?: number) => {
+  if (ms === undefined) return "";
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+/** Mermaid label text: no characters that end a label or a statement. */
+const mm = (s: string) => s.replace(/["`;#<>{}[\]|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+
+function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): string {
+  const from = path.posix.dirname(nodePath("UserFlow", id));
+  const title = (target?: string) => (target ? kb.byId.get(target)?.fm.title ?? target : "");
+  const link = (target?: string) => {
+    const n = target ? kb.byId.get(target) : undefined;
+    return n ? `[${escapeMd(n.fm.title)}](${path.posix.relative(from, n.path)})` : target ? `\`${target}\`` : "";
+  };
+  const actions = steps.filter((s) => s.kind !== "call");
+  const calls = steps.filter((s) => s.kind === "call");
+  const byCause = new Map<number, FlowStep[]>();
+  for (const c of calls) if (c.causedBy) byCause.set(c.causedBy, [...(byCause.get(c.causedBy) ?? []), c]);
+  const slow = [...calls].sort((a, b) => (b.ms ?? 0) - (a.ms ?? 0))[0];
+  const ses = j.session;
+  const lines: string[] = [];
+
+  // ---- header
+  const head = [
+    `${ses?.mode === "auto" ? "Autopilot walk" : ses?.mode === "test" ? "Journey test run" : SOURCE_NAME[j.source]} \`${j.file}\``,
+    j.role ? `as **${escapeMd(j.role)}**` : "",
+    ses?.recordedAt ? `on ${ses.recordedAt.slice(0, 10)}` : "",
+  ].filter(Boolean);
+  const facts = [
+    ses ? clock(ses.durationMs) : "",
+    `${actions.length} steps`,
+    `${calls.length} calls`,
+    slow?.ms !== undefined ? `slowest ${escapeMd(slow.text.replace(/ \(\d+\)$/, ""))} ${slow.ms} ms` : "",
+  ].filter(Boolean);
+  lines.push(`${head.join(", ")}. ${facts.join(" · ")}.`, "");
+
+  // ---- step table
+  lines.push("| # | When | Step | Screen | Action | API | Status | ms | Shot |", "|---|---|---|---|---|---|---|---|---|");
+  let screen: string | undefined;
+  let shownN = 0;
+  for (const s of actions) {
+    shownN++;
+    if (s.page) screen = s.page;
+    const cs = byCause.get(s.n) ?? [];
+    const api = cs.map((c) => `${escapeMd(c.text.replace(/ \(\d+\)$/, ""))}${c.endpoint ? ` → ${link(c.endpoint)}` : " _(not in the KB)_"}`).join("<br>");
+    const status = cs.map((c) => (c.failed ? `⚠️ ${escapeMd(c.failed)}` : c.status !== undefined ? (c.status >= 400 ? `⚠️ ${c.status}` : String(c.status)) : "")).join("<br>");
+    const ms = cs.map((c) => (c.ms !== undefined ? String(c.ms) : "")).join("<br>");
+    const shot = s.shot ? `![step ${shownN}](${path.posix.relative(from, s.shot)})` : "";
+    const step = `${s.mark ? `**${escapeMd(s.mark)}**<br>` : ""}${escapeMd(s.text)}${s.unmatched && s.kind !== "open" && s.kind !== "see" ? " _(not in the KB)_" : ""}`;
+    const scr = s.kind === "open" || s.kind === "see" ? (s.page ? link(s.page) : `${escapeMd(s.screen ?? "")} _(no page in the KB)_`) : screen ? link(screen) : "";
+    lines.push(`| ${shownN} | ${clock(s.t)} | ${step} | ${scr} | ${s.interaction ? link(s.interaction) : ""} | ${api} | ${status} | ${ms} | ${shot} |`);
+  }
+
+  // ---- sequence diagram
+  const parts = new Map<string, string>();
+  const part = (pageId: string | undefined) => {
+    const k = pageId ?? "?";
+    if (!parts.has(k)) parts.set(k, `P${parts.size + 1}`);
+    return parts.get(k)!;
+  };
+  const seq: string[] = [];
+  let cur: string | undefined;
+  for (const s of actions) {
+    if (s.mark) seq.push(`  Note over U: ${mm(s.mark)}`);
+    if (s.kind === "open" || s.kind === "see") {
+      const p = part(s.page ?? `?${s.text}`);
+      seq.push(cur ? `  ${cur}->>${p}: ${mm(s.text.replace(/^arrive at /, "go to "))}` : `  U->>${p}: ${mm(s.text)}`);
+      cur = p;
+    } else {
+      const p = cur ?? part(undefined);
+      cur = p;
+      seq.push(`  U->>${p}: ${mm(s.text)}`);
+    }
+    for (const c of byCause.get(s.n) ?? []) {
+      seq.push(`  ${cur}->>API: ${mm(c.text.replace(/ \(\d+\)$/, ""))}`);
+      seq.push(`  API-->>${cur}: ${[c.failed ? "failed" : c.status, c.ms !== undefined ? `${c.ms} ms` : ""].filter((x) => x !== undefined && x !== "").join(", ") || "done"}`);
+    }
+  }
+  if (seq.length) {
+    const declared = [...parts].map(([k, alias]) => `  participant ${alias} as ${mm(k.startsWith("?") ? k.slice(1).replace(/^(open|arrive at) /, "") : title(k))}`);
+    lines.push("", "### Sequence", "", "```mermaid", "sequenceDiagram", "  actor U as User", ...declared, "  participant API", ...seq, "```");
+  }
+
+  // ---- screen flow
+  const visits: { key: string; label: string; via?: string }[] = [];
+  let lastAct: string | undefined;
+  for (const s of actions) {
+    if (s.kind === "open" || s.kind === "see") {
+      const key = s.page ?? `?${s.text}`;
+      if (visits[visits.length - 1]?.key !== key) visits.push({ key, label: s.page ? title(s.page) : (s.screen ?? s.text.replace(/^(open|arrive at) /, "")), via: lastAct });
+      lastAct = undefined;
+    } else if (s.kind === "click" || s.kind === "submit" || s.kind === "select") lastAct = s.text.replace(/^(click|submit|select) /, "");
+  }
+  if (visits.length > 1) {
+    const nodeOf = new Map<string, string>();
+    const fl: string[] = [];
+    for (const v of visits) if (!nodeOf.has(v.key)) nodeOf.set(v.key, `S${nodeOf.size + 1}`), fl.push(`  ${nodeOf.get(v.key)}["${mm(v.label)}"]`);
+    for (let i = 1; i < visits.length; i++) {
+      const a = nodeOf.get(visits[i - 1]!.key)!;
+      const b = nodeOf.get(visits[i]!.key)!;
+      fl.push(visits[i]!.via ? `  ${a} -->|${mm(visits[i]!.via!)}| ${b}` : `  ${a} --> ${b}`);
+    }
+    lines.push("", "### Screen flow", "", "```mermaid", "flowchart LR", ...fl, "```");
+  }
+
+  // ---- background calls, pages not reached, raw files
+  if (ses?.background.length) {
+    lines.push("", `<details><summary>Background calls (${ses.background.reduce((n, b) => n + b.count, 0)}): not caused by a step (polling, prefetch)</summary>`, "", "| Call | Times | Status | p95 ms |", "|---|---|---|---|");
+    for (const b of ses.background) {
+      const ep = matchRoute(b.path, kb.endpoints, b.method);
+      lines.push(`| ${escapeMd(`${b.method} ${b.path}`)}${ep ? ` → ${link(ep.id)}` : ""} | ${b.count} | ${b.status ?? ""} | ${b.p95Ms ?? ""} |`);
+    }
+    lines.push("", "</details>");
+  }
+  if (ses?.unreached?.length) {
+    lines.push("", "**Not reached:**", "");
+    for (const u of ses.unreached) lines.push(`- \`${u.path}\`: ${escapeMd(u.why)}`);
+  }
+  if (ses && (ses.raw.trace || ses.raw.har || ses.raw.video)) {
+    const what = [ses.raw.trace ? "trace" : "", ses.raw.har ? "HAR" : "", ses.raw.video ? "video" : ""].filter(Boolean).join(", ");
+    lines.push("", `_Raw ${what} kept on the machine that recorded it (not in the KB): \`kbx record --open ${path.basename(ses.dir)}\` replays it in the Playwright trace viewer._`);
   }
   return lines.join("\n");
 }

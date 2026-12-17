@@ -474,6 +474,16 @@ The steps below are the order that works on a real repository, for example an An
 
 7. Optional: crawl the running app (`kbx discover --plugin runtime`). This needs the app running and a login. Changes are only allowed in an environment you mark as a test environment.
 
+8. Optional: record a workflow by hand.
+
+   ```bash
+   kbx record "Create project" --role admin    # a browser opens with the kbx panel: Start, do the workflow, Stop
+   kbx record --list                           # the sessions, and which are in the KB
+   kbx record --open 2027-01-15-create-project # replay the raw trace in the Playwright trace viewer
+   ```
+
+   The flow page (`kb/functional/flows/FLOW-create-project.md`) gets each step with its time, the API calls it caused with status and duration, a screenshot, and sequence and screen-flow diagrams. kbx keeps which element you used, never what you typed. Set `discovery.options.record` (`baseUrl`, `start`, `roles`, `apiOrigins` for an API on another port) or let it use the runtime settings. Log in with a test account: screenshots show the screen.
+
 Then adjust `kbx.config.json`:
 
 - `discovery.plugins`: add `"runtime"` and set `discovery.options.runtime` (`baseUrl`, optionally `start` and a login) to crawl the running app ([Runtime discovery](../README.md#runtime-discovery-crawler)).

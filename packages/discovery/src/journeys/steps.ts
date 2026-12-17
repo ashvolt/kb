@@ -15,11 +15,25 @@ export interface Target {
   selector?: string;
 }
 
-export type RawStep =
-  | { kind: "open"; path: string }
-  | { kind: "click" | "fill" | "check" | "select"; target: Target }
-  | { kind: "see"; text?: string; path?: string }
-  | { kind: "call"; method: string; path: string; status?: number };
+/** Timing a recorded session or trace adds to a step (all optional: tests and HAR files have less). */
+export interface Timed {
+  /** ms from the start of the recording. */
+  t?: number;
+  /** Screenshot after the step, relative to the recording's folder. */
+  shot?: string;
+  /** open / see: the screen's title or heading. */
+  screen?: string;
+  /** The step was named with "Mark step" just before it. */
+  mark?: string;
+}
+
+export type RawStep = Timed &
+  (
+    | { kind: "open"; path: string }
+    | { kind: "click" | "fill" | "check" | "select" | "submit"; target: Target }
+    | { kind: "see"; text?: string; path?: string }
+    | { kind: "call"; method: string; path: string; status?: number; durationMs?: number; failed?: string; /** caused by the step before it (recorded sessions) */ caused?: true }
+  );
 
 export interface RawJourney {
   title: string;
@@ -27,10 +41,23 @@ export interface RawJourney {
   file: string;
   line?: number;
   role?: string;
-  source: "playwright" | "cypress" | "har" | "trace";
+  source: "playwright" | "cypress" | "har" | "trace" | "recording";
   /** True for e2e tests (they also become TestCase nodes); false for recordings. */
   test: boolean;
   steps: RawStep[];
+  /** A kbx recorded session: actions were observed, not inferred from requests. */
+  session?: {
+    /** Absolute folder of the session (screenshots are relative to it). */
+    dir: string;
+    mode: "manual" | "auto" | "test";
+    recordedAt: string;
+    durationMs: number;
+    baseUrl?: string;
+    background: { method: string; path: string; status?: number; count: number; p95Ms?: number }[];
+    unreached?: { path: string; why: string }[];
+    module?: string;
+    raw: { trace: boolean; har: boolean; video: boolean };
+  };
 }
 
 const EMAIL = /^[^@\s]+@[^@\s]+$/;
