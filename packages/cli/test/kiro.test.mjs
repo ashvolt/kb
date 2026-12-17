@@ -17,6 +17,15 @@ const BIN = path.resolve(HERE, "../dist/bin.js");
 const FAKE = `import { appendFileSync } from "node:fs";
 const args = process.argv.slice(2);
 if (args.includes("--version")) { console.log("kiro-cli 9.9.9 (fake)"); process.exit(0); }
+if (args.includes("--list-models")) {
+  // JSON only when the test asks for it; otherwise --format fails, as on a kiro-cli without it
+  if (args.includes("--format")) {
+    if (process.env.FAKE_KIRO_JSON) { console.log(JSON.stringify({ models: [{ model_id: "auto", model_name: "Auto" }, { model_id: "claude-sonnet-4.6", model_name: "Claude Sonnet 4.6", is_default: true }] })); process.exit(0); }
+    console.error("error: unexpected argument '--format'"); process.exit(2);
+  }
+  console.log("Available models:\\n\\n  auto                 Auto           1.0x\\n* claude-sonnet-4.6    Claude Sonnet 4.6   1.3x  (default)\\n  claude-opus-4.6      Claude Opus 4.6     2.2x\\n");
+  process.exit(0);
+}
 let input = "";
 process.stdin.on("data", (c) => (input += c));
 process.stdin.on("end", () => {
@@ -111,6 +120,66 @@ test("kiro: init adds profiles and agents; --llm kiro routes each task to its ag
     r = t.kbx(["--llm", "gpu", "doctor"]);
     assert.notEqual(r.code, 0);
     assert.match(r.out, /profile "gpu" is not defined; known profiles: local, kiro/);
+  } finally {
+    await t.done();
+  }
+});
+
+test("kiro models: list from kiro-cli, pick writer and critic, one-run override", async () => {
+  const t = await setup();
+  try {
+    assert.equal(t.kbx(["kiro", "init"]).code, 0);
+    const cfgFile = path.join(t.root, "kbx.config.json");
+    const cfg = JSON.parse(await readFile(cfgFile, "utf8"));
+    for (const p of Object.values(cfg.llm.profiles.kiro.providers)) p.command = t.shim;
+    await writeFile(cfgFile, JSON.stringify(cfg, null, 2));
+    const saved = async () => (JSON.parse(await readFile(cfgFile, "utf8"))).llm.profiles.kiro.providers;
+
+    // plain text list (this kiro-cli has no --format)
+    let r = t.kbx(["kiro", "models"]);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /Kiro models \(3\)/);
+    assert.match(r.out, / 2\. claude-sonnet-4\.6\s+Claude Sonnet 4\.6.*\(Kiro's default\)/);
+    assert.match(r.out, /kbx writer: Kiro's default \(no model set\)/);
+    // JSON list when kiro-cli has --format json
+    r = t.kbx(["kiro", "models", "--json"], { FAKE_KIRO_JSON: "1" });
+    assert.deepEqual(JSON.parse(r.out.slice(r.out.indexOf("{"))).models.map((m) => m.id), ["auto", "claude-sonnet-4.6"]);
+
+    // by number and by id; unknown ids refused
+    r = t.kbx(["kiro", "models", "--writer", "2", "--critic", "claude-opus-4.6"]);
+    assert.equal(r.code, 0, r.out);
+    assert.equal((await saved())["kiro-writer"].model, "claude-sonnet-4.6");
+    assert.equal((await saved())["kiro-critic"].model, "claude-opus-4.6");
+    r = t.kbx(["kiro", "models", "--writer", "gpt-nope"]);
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /"gpt-nope" is not in Kiro's list/);
+    r = t.kbx(["kiro", "models", "--writer", "9"]);
+    assert.match(r.out, /no model number 9/);
+
+    // --set asks; answers piped: writer 1 (auto), critic kept (Enter)
+    r = spawnSync(process.execPath, [BIN, "kiro", "models", "--set"], { cwd: t.root, encoding: "utf8", input: "1\n\n", env: { ...process.env, NO_COLOR: "1", KBX_LLM: "" } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal((await saved())["kiro-writer"].model, "auto");
+    assert.equal((await saved())["kiro-critic"].model, "claude-opus-4.6");
+
+    r = t.kbx(["--llm", "kiro", "doctor"]);
+    assert.match(r.out, /summarize\s+kiro-writer \(cloud\) reachable model auto/);
+    assert.match(r.out, /critique\s+kiro-critic \(cloud\) reachable model claude-opus-4\.6/);
+
+    // each call passes the chosen model; --kiro-model overrides it for one run, --kiro-critic-model the critic
+    r = t.kbx(["--llm", "kiro", "--kiro-model", "claude-sonnet-4.6", "discover", "--enrich"]);
+    assert.equal(r.code, 0, r.out);
+    const writes = await t.calls();
+    assert.ok(writes.length > 0 && writes.every((c) => c.args.join(" ").includes("--model claude-sonnet-4.6")), JSON.stringify(writes[0]?.args));
+    r = t.kbx(["--llm", "kiro", "--kiro-critic-model", "auto", "verify", "--critique"]);
+    assert.equal(r.code, 0, r.out);
+    const crit = (await t.calls()).slice(writes.length);
+    assert.ok(crit.length > 0 && crit.every((c) => c.args.includes("kbx-critic") && c.args.join(" ").includes("--model auto")));
+    assert.equal((await saved())["kiro-writer"].model, "auto", "a one-run override is not saved");
+
+    // "default" clears the choice
+    r = t.kbx(["kiro", "models", "--critic", "default"]);
+    assert.equal((await saved())["kiro-critic"].model, undefined);
   } finally {
     await t.done();
   }

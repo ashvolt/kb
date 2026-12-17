@@ -74,6 +74,7 @@ kbx sync · kbx cr accept                   # merged → done; verified nodes �
 kbx export sync jira CR-…                  # mirror the CR's epic/stories/tasks in a tracker; state syncs both ways
 kbx discover -p docs                       # BRD/TDD sections the templates declare, from sources + KB + config; TBD where unstated
 kbx check --docs                           # document sections still TBD or not written, per page
+kbx kiro models --set                      # pick the Kiro models for the writer and critic from kiro-cli's list
 kbx docs --list                            # composed document templates and layouts
 kbx docs --layout sdlc                     # + the 00–15 documentation tree in kb/_sdlc
 kbx check                                  # validate against the spec

@@ -126,11 +126,19 @@ export async function loadConfig(start = process.cwd()): Promise<ResolvedConfig>
   const workAbs = path.resolve(root, cfg.workDir);
   // --llm <profile> (copied to KBX_LLM before any command runs) or KBX_LLM picks the profile
   const llm = resolveLlmConfig(cfg.llm, process.env.KBX_LLM?.trim() || undefined);
+  // --kiro-model / --kiro-critic-model (copied to KBX_KIRO_MODEL / KBX_KIRO_CRITIC_MODEL): the Kiro model for this run
+  const kiroModel = process.env.KBX_KIRO_MODEL?.trim() || undefined;
+  const criticModel = process.env.KBX_KIRO_CRITIC_MODEL?.trim() || undefined;
+  const critic = llm.routes.critique;
   // command-line models run in their own folder, away from the code
   const providers = Object.fromEntries(
-    Object.entries(llm.providers).map(([name, p]) =>
-      p.kind === "kiro" || p.kind === "command" ? [name, { ...p, cwd: p.cwd ? path.resolve(root, p.cwd) : path.join(workAbs, p.kind === "kiro" ? "kiro" : "command") }] : [name, p],
-    ),
+    Object.entries(llm.providers).map(([name, p]) => {
+      if (p.kind !== "kiro" && p.kind !== "command") return [name, p];
+      const cwd = p.cwd ? path.resolve(root, p.cwd) : path.join(workAbs, p.kind === "kiro" ? "kiro" : "command");
+      if (p.kind === "command") return [name, { ...p, cwd }];
+      const model = (name === critic && criticModel) || kiroModel || p.model;
+      return [name, { ...p, cwd, ...(model ? { model } : {}) }];
+    }),
   );
   return { ...cfg, llm: { ...llm, providers }, root, repoAbs: path.resolve(root, cfg.repo), kbAbs: path.resolve(root, cfg.kbDir), workAbs };
 }

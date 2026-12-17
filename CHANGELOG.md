@@ -17,6 +17,13 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **llm 1.2.0: pick the Kiro models from kiro-cli's list.** `kbx kiro models` shows the models kiro-cli
+  offers your account (`kiro-cli chat --list-models`, JSON when supported, plain text otherwise), numbered,
+  with the ones kbx's writer and critic use. `kbx kiro models --set` asks for both (a number or an id; answers
+  may be piped in); `--writer <n|id>` and `--critic <n|id>` set them without questions, `default` clears one.
+  Ids not in Kiro's list are refused unless `--force`. The choice goes into `kbx.config.json` and every call
+  passes `--model <id>`. For one run, `kbx --kiro-model <id> …` (all Kiro steps) and `--kiro-critic-model <id>`
+  (verify --critique); also `KBX_KIRO_MODEL`, `KBX_KIRO_CRITIC_MODEL`. `kbx doctor` shows each step's model.
 - **sections 1.0.0, docs 1.3.0, intake 1.4.0, spec 0.1.3: BRD and TDD from your templates.** New built-in
   documents: `brd-capability` (one BRD per capability, `_docs/capabilities/<id>/brd.md`), `tdd` (the system
   technical design) and `cr` (one per change request, `_docs/crs/<id>.md`). Add them to `docs:` in `kb.yaml`

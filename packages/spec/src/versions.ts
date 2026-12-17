@@ -37,7 +37,7 @@ export const STEP_VERSIONS = {
   /** studio: the browser editor */
   studio: "1.2.0",
   /** llm: providers, routing, concurrency, retries */
-  llm: "1.1.0",
+  llm: "1.2.0",
 } as const;
 
 export type StepName = keyof typeof STEP_VERSIONS;

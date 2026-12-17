@@ -8,3 +8,4 @@ export * from "./command.js";
 export * from "./debug.js";
 export * from "./pool.js";
 export * from "./instrument.js";
+export * from "./kiro.js";

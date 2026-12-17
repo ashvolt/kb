@@ -184,7 +184,7 @@ Options:
 
 | Command | When |
 |---|---|
-| `kbx kiro init --model <id>` | to pick the Kiro model for both agents (list them with `kiro-cli chat --list-models`) |
+| `kbx kiro init --model <id>` | to write a model into both agent files (easier: `kbx kiro models --set` in Step 9b) |
 | `kbx kiro init --model <id> --critic-model <id2>` | a different model for the critic, which catches more mistakes |
 | `kbx kiro init --global` | to put the agents in `$HOME\.kiro\agents` instead, if Step 9 says the agent is not found |
 
@@ -206,6 +206,36 @@ kbx kiro init --global
 ```
 
 Then run the two tests again from any folder.
+
+### Step 9b. Pick the Kiro models
+
+kbx asks kiro-cli which models your account may use and lets you pick one for each job:
+
+```powershell
+kbx kiro models          # the numbered list, and which model kbx's writer and critic use now
+kbx kiro models --set    # asks: writer model, then critic model (a number, an id, Enter to keep)
+```
+
+- **Writer**: summaries, feature proposals, document intake, use cases, BRD and TDD sections.
+- **Critic**: `kbx verify --critique`. A different model than the writer catches more of its mistakes.
+- Without a pick, Kiro uses the agent's model or its own default (`chat.defaultModel`).
+- The choice is saved in `kbx.config.json` (the `kiro` profile) and passed to every call as `kiro-cli chat --model <id>`.
+
+Without questions, for scripts:
+
+```powershell
+kbx kiro models --writer 2 --critic claude-opus-4.6   # a number from the list, or an id
+kbx kiro models --critic default                       # back to Kiro's default
+```
+
+For one run only, without saving:
+
+```powershell
+kbx --kiro-model auto discover -p features --enrich
+kbx --kiro-critic-model claude-opus-4.6 verify --critique
+```
+
+Model answers are cached per model, so after a change the model steps run again for the new model.
 
 ---
 

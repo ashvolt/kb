@@ -28,9 +28,13 @@ program
   .option("--llm <profile>", "LLM profile for this run (llm.profiles in kbx.config.json), e.g. local or kiro; same as KBX_LLM")
   .option("--debug", "write every step, its timing and each model call to .kbx/logs/ (to find a step that is slow or stuck)")
   .option("-j, --jobs <n>", "model calls one step runs at once (features, enrich, intake, critique); overrides llm.concurrency")
+  .option("--kiro-model <id>", "Kiro model for this run's Kiro steps (see kbx kiro models); same as KBX_KIRO_MODEL")
+  .option("--kiro-critic-model <id>", "Kiro model for this run's critique step only; same as KBX_KIRO_CRITIC_MODEL")
   .hook("preAction", async (_root, action) => {
-    const g = program.opts<{ llm?: string; debug?: boolean; jobs?: string }>();
+    const g = program.opts<{ llm?: string; debug?: boolean; jobs?: string; kiroModel?: string; kiroCriticModel?: string }>();
     if (g.llm) process.env.KBX_LLM = g.llm;
+    if (g.kiroModel) process.env.KBX_KIRO_MODEL = g.kiroModel;
+    if (g.kiroCriticModel) process.env.KBX_KIRO_CRITIC_MODEL = g.kiroCriticModel;
     if (g.jobs !== undefined) {
       const n = Number(g.jobs);
       if (!Number.isInteger(n) || n < 1 || n > 16) throw new Error(`--jobs must be a whole number from 1 to 16 (got "${g.jobs}")`);
@@ -544,7 +548,9 @@ program
         }
         const up = await p.ping();
         if (!up) down.add(p.name);
-        console.log(`  ${task.padEnd(10)} ${p.name} ${p.isLocal ? pc.dim("(local)") : pc.yellow("(cloud)")} ${up ? pc.green("reachable") : pc.red("unreachable")}`);
+        const pc0 = cfg.llm.providers[p.name];
+        const model = pc0?.kind === "kiro" ? pc.dim(` model ${pc0.model ?? "Kiro's default (pick one: kbx kiro models --set)"}`) : "";
+        console.log(`  ${task.padEnd(10)} ${p.name} ${p.isLocal ? pc.dim("(local)") : pc.yellow("(cloud)")} ${up ? pc.green("reachable") : pc.red("unreachable")}${model}`);
       } catch (e) {
         console.log(`  ${task.padEnd(10)} ${pc.red((e as Error).message)}`);
       }
