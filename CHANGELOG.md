@@ -17,6 +17,13 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **verify 1.3.0: recordings checked against the code.** `kbx verify` reads the recorded flows (kbx record, the
+  autopilot, HAR files, traces) and reports: recorded actions and calls the code scan did not find (warn), calls
+  that answered 4xx/5xx or failed during the recording (warn; calls the autopilot blocked on purpose are not), calls
+  slower than the NFR linked to their endpoint (warn on the endpoint) or than `record.slowMs`, default 1000 ms
+  (note), and actions that called a different API than the code says (warn) or an API the scan found no call for
+  (note). Pages, endpoints and actions a recording confirmed get a pass. Warnings send the page to review.
+  `kbx check` warns when git tracks raw recording files (trace, HAR, video).
 - **record 1.1.0: `kbx record --auto`, the autopilot.** Walks every module of the KB (or the ones named, e.g.
   `kbx record --auto MOD-projects`) in a visible browser by itself. You only log in: a saved login
   (`.kbx/auth/<role>.json`) is reused while it works; otherwise kbx notices the login wall (sent to a login route,

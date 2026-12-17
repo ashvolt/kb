@@ -279,3 +279,50 @@ test("thread: a field the form checks and the server does not check at all sends
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("recordings: missed actions and calls, errors, slow calls against NFR targets, a different API than the code says", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-verify-rec-"));
+  try {
+    const store = new KbStore(path.join(root, "kb"));
+    await reconcile(store, "discovery.static", [
+      { id: "PAGE-new", type: "Page", title: "New project", attrs: { route: "/projects/new" } },
+      { id: "API-check", type: "Endpoint", title: "GET /api/check", attrs: { method: "GET", path: "/api/check" } },
+      { id: "API-create", type: "Endpoint", title: "POST /api/projects", attrs: { method: "POST", path: "/api/projects" } },
+      { id: "API-other", type: "Endpoint", title: "POST /api/drafts", attrs: { method: "POST", path: "/api/drafts" } },
+      { id: "ACT-next", type: "Interaction", title: "Next", attrs: { event: "click" }, edges: { part_of: ["PAGE-new"], calls: ["API-check"] } },
+      { id: "ACT-create", type: "Interaction", title: "Create", attrs: { event: "click" }, edges: { part_of: ["PAGE-new"], calls: ["API-other"] } },
+    ]);
+    await reconcile(store, "discovery.intake", [{ id: "NFR-fast-create", type: "NFR", title: "Create is fast", attrs: { metric: "response time", target: "p95 < 300 ms" }, edges: { depends_on: ["API-create"] } }]);
+    const steps = [
+      { n: 1, kind: "open", text: "open /projects/new", page: "PAGE-new", t: 0 },
+      { n: 2, kind: "click", text: "click “Next”", interaction: "ACT-next", t: 1000 },
+      { n: 3, kind: "call", text: "GET /api/check (200)", endpoint: "API-check", status: 200, ms: 1500, causedBy: 2 },
+      { n: 4, kind: "click", text: "click “Create”", interaction: "ACT-create", t: 3000 },
+      { n: 5, kind: "call", text: "POST /api/projects (500)", endpoint: "API-create", status: 500, ms: 420, causedBy: 4 },
+      { n: 6, kind: "click", text: "click “Help”", unmatched: true, t: 4000 },
+      { n: 7, kind: "call", text: "GET /api/help (200)", unmatched: true, status: 200, ms: 10, causedBy: 6 },
+      { n: 8, kind: "call", text: "POST /api/track", unmatched: true, failed: "net::ERR_BLOCKED_BY_CLIENT", causedBy: 6 },
+    ];
+    await reconcile(store, "discovery.journeys", [
+      { id: "FLOW-create-project", type: "UserFlow", title: "Create project", attrs: { source: "recording", file: "x.kbx-session.json", steps }, evidence: { runtime: ["recorded in x"] } },
+    ]);
+    const r = await verifyKb({ kb: store, repo: root, workDir: path.join(root, ".kbx"), dryRun: true, slowMs: 1000 });
+    const of = (id) => r.results.find((x) => x.id === id).checks.filter((c) => c.check === "recording");
+    const flow = of("FLOW-create-project");
+    assert.ok(flow.some((c) => c.outcome === "warn" && /1 recorded action\(s\) match no action.*click “Help”/.test(c.message)));
+    assert.ok(flow.some((c) => c.outcome === "warn" && /2 recorded call\(s\) match no endpoint.*GET \/api\/help, POST \/api\/track/.test(c.message)));
+    assert.ok(flow.some((c) => c.outcome === "warn" && c.message === "POST /api/projects answered 500 during the recording"));
+    assert.ok(!flow.some((c) => /track failed/.test(c.message)), "calls the autopilot blocked are not failures");
+    assert.ok(flow.some((c) => c.outcome === "info" && /GET \/api\/check took 1500 ms in a recording \(target 1000 ms, record\.slowMs\)/.test(c.message)));
+    assert.ok(flow.some((c) => /POST \/api\/projects took 420 ms in a recording \(target 300 ms from NFR-fast-create\)/.test(c.message)));
+    assert.ok(of("API-create").some((c) => c.outcome === "warn" && /420 ms in FLOW-create-project \(target 300 ms from NFR-fast-create\)/.test(c.message)));
+    assert.ok(of("ACT-create").some((c) => c.outcome === "warn" && c.message === "the code says it calls POST /api/drafts, but in FLOW-create-project it called POST /api/projects"));
+    assert.ok(of("ACT-next").some((c) => c.outcome === "pass"));
+    assert.ok(of("PAGE-new").some((c) => c.outcome === "pass" && /reached in the recorded flow/.test(c.message)));
+    assert.equal(r.results.find((x) => x.id === "FLOW-create-project").status.after, "needs-review");
+    const off = await verifyKb({ kb: store, repo: root, workDir: path.join(root, ".kbx"), dryRun: true, recordings: false });
+    assert.equal(off.results.flatMap((x) => x.checks).filter((c) => c.check === "recording").length, 0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

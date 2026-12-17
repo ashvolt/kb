@@ -5,6 +5,7 @@
  *   kbx record --list | --import [session…] | --open <session>
  */
 import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import type { Command } from "commander";
 import pc from "picocolors";
@@ -77,6 +78,14 @@ export function withRecordings(cfg: ResolvedConfig): Record<string, unknown> {
   const j = (opts.journeys ?? {}) as Record<string, unknown>;
   opts.journeys = { ...j, sessions: (j.sessions as string[] | undefined) ?? [rc.dirAbs], ...(rc.screenshotsInKb === false ? { screenshotsInKb: false } : {}) };
   return opts;
+}
+
+/** Raw recording files (anything under a session's raw/) that git tracks. */
+export function trackedRawRecordings(cfg: ResolvedConfig): string[] {
+  const dir = recordConfig(cfg).dirAbs;
+  const r = spawnSync("git", ["ls-files", "--", dir], { cwd: cfg.root, encoding: "utf8" });
+  if (r.status !== 0) return [];
+  return r.stdout.split("\n").map((l) => l.trim()).filter((l) => /(^|\/)raw\//.test(l));
 }
 
 const isLocal = (u: URL) => /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)$/i.test(u.hostname);

@@ -19,11 +19,12 @@ import {
 } from "@kbx/spec";
 import { cacheId, concurrencyOf, mapPool, type LlmProvider, type LlmRouter } from "@kbx/llm";
 import { threadChecks } from "./thread.js";
+import { recordingChecks } from "./recording.js";
 
 export type Outcome = "pass" | "info" | "warn" | "fail";
 
 export interface Check {
-  check: "structure" | "code" | "corroboration" | "thread" | "probe" | "critique" | "section";
+  check: "structure" | "code" | "corroboration" | "thread" | "probe" | "critique" | "section" | "recording";
   outcome: Outcome;
   message: string;
 }
@@ -79,6 +80,10 @@ export interface VerifyOptions {
    * the section asks; a failure sends the page to review.
    */
   sections?: DocSection[];
+  /** Check recorded workflows against the code-derived KB (default on). */
+  recordings?: boolean;
+  /** A recorded call slower than this is noted, unless an NFR linked to its endpoint says otherwise (default 1000). */
+  slowMs?: number;
   /** Check each traceability link (action → API → server checks → data → table). Default true; deterministic. */
   thread?: boolean;
   /** Compute only; do not write the KB. */
@@ -111,6 +116,7 @@ export async function verifyKb(o: VerifyOptions): Promise<VerifyReport> {
     if (p.id) structural.set(p.id, [...(structural.get(p.id) ?? []), { check: "structure", outcome: p.severity === "error" ? "fail" : "warn", message: p.message }]);
 
   const thread = o.thread === false ? new Map<string, Check[]>() : threadChecks(nodes);
+  const recorded = o.recordings === false ? new Map<string, Check[]>() : recordingChecks(nodes, { slowMs: o.slowMs });
 
   let critic: LlmProvider | undefined;
   if (o.critique) {
@@ -189,6 +195,8 @@ export async function verifyKb(o: VerifyOptions): Promise<VerifyReport> {
 
     // 3. thread: each link from the screen to the table holds
     checks.push(...(thread.get(n.fm.id) ?? []));
+    // 3b. recordings: what recorded workflows showed that the code scan did not
+    checks.push(...(recorded.get(n.fm.id) ?? []));
 
     // 4. probe: does a parameter-free GET endpoint answer?
     if (o.probe && n.fm.type === "Endpoint" && String(n.fm.attrs.method).toUpperCase() === "GET") {

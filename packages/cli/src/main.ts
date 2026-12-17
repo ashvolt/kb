@@ -15,7 +15,7 @@ import { registerFlowCommands } from "./flow-cmds.js";
 import { registerAgentCommands } from "./agent-cmds.js";
 import { registerExportCommands } from "./export-cmds.js";
 import { registerKiroCommands } from "./kiro-cmds.js";
-import { registerRecordCommands, withRecordings } from "./record-cmds.js";
+import { recordConfig, registerRecordCommands, trackedRawRecordings, withRecordings } from "./record-cmds.js";
 import { printReviewHint, registerReviewCommands } from "./review-cmds.js";
 import { reviewHint } from "./review.js";
 import { suggestNext } from "./next.js";
@@ -213,6 +213,7 @@ program
       workDir: cfg.workAbs,
       probe: baseUrl ? { baseUrl } : undefined,
       critique,
+      slowMs: recordConfig(cfg).slowMs,
       critiqueGate: o.strictCritique ? "partly" : "unsupported",
       llm: llmRouter(cfg),
       thread: o.thread,
@@ -434,6 +435,9 @@ program
     if (compat) warn(compat);
     const { nodes, issues } = await new KbStore(cfg.kbAbs).loadAll();
     if (o.docs) await printDocGaps(cfg, manifest, nodes);
+    // raw recordings (trace, HAR, video) hold headers, URLs and the screen: they must never be committed
+    const tracked = trackedRawRecordings(cfg);
+    if (tracked.length) warn(`git tracks ${tracked.length} raw recording file(s) (${tracked.slice(0, 3).join(", ")}${tracked.length > 3 ? ", …" : ""}): remove them (git rm --cached) and ignore ${path.relative(cfg.root, recordConfig(cfg).dirAbs).split(path.sep).join("/")}/`);
     const problems = checkKb(nodes, issues);
     for (const p of problems) console.log(`${p.severity === "error" ? pc.red("✗") : pc.yellow("⚠")} ${p.id ?? p.path}: ${p.message}`);
     const errors = problems.filter((p) => p.severity === "error").length;
