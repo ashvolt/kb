@@ -158,7 +158,9 @@ export const capabilitiesPlugin = definePlugin({
     }
 
     // the same rejection is said once
-    const rejected = [...new Map(rejectedAll.map((r) => [`${r.title}|${r.why}`, r])).values()];
+    // ... and not at all when a later round got the same capability accepted
+    const acceptedNames = new Set([...accepted.values()].map((a) => slugify(a.target?.fm.title ?? a.c.title)));
+    const rejected = [...new Map(rejectedAll.map((r) => [`${r.title}|${r.why}`, r])).values()].filter((r) => r.title.includes(": ") || !acceptedNames.has(slugify(r.title.replace(/ \(second try\)$/, ""))));
     // duplicates: the model's pairs and features with nearly the same title, reported only where the code overlaps
     const dupes = judgeDuplicates([...first.duplicates, ...similarTitles(features)], prints);
 

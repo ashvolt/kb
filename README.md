@@ -207,6 +207,8 @@ A scanned codebase has pages, components and endpoints, but nothing says which *
 
 Accepted features are `proposed`, with an `implements` link from each part, and wait in the studio's review queue. When the code implements a feature the KB already has (from intake or a person), the parts are linked to it instead of creating a duplicate. Suggestions that fail a check are listed with the reason on the module page. A rejected proposal (deprecated) is not suggested again; approved features keep their links on later runs. Answers are cached, so rerunning on unchanged code changes nothing. Add `"features"` to `discovery.plugins` to run it with every `kbx discover`.
 
+**Tidying.** Each feature then gets a kind from its code (access, workflow, change, system, read; navigation, display and technical are not features and stay part of their page or service), following imported helpers into the app's own packages. The model proposes merges of pieces of one goal ("Request password reset" + "Reset password" → "Reset a forgotten password"); a merge is kept only when the code ties the pieces, it does not mix a person's action with a system's, the recorded sessions do not argue against it, and the critic accepts it. New sessions (`kbx record`, `kbx journeys run`) recheck features and capabilities from the cached answers, with no new model call.
+
 ## Capabilities from features
 
 Features say what users can do; **capabilities** group them by business purpose ("Document signing", "Billing"), and the capability BRDs hang off them. An existing app has none in its code. `kbx discover -p capabilities` asks the `generate` model to group the features, and judges each grouping with two independent sets of evidence, like a discriminator judges a generator:

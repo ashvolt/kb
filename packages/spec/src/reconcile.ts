@@ -117,14 +117,14 @@ export async function reconcile(
     }
 
     const old = prev.nodes[d.id];
-    const merged = mergeInto(cur, d, old);
+    const merged = mergeInto(cur, d, old, producer);
     // a part kept at its old place (ux/interactions before spec 0.1.4) moves to kb/_parts
     const moved = isPartType(cur.fm.type) && cur.path !== nodePath(cur.fm.type as NodeType, cur.fm.id);
     if (moved) merged.path = nodePath(cur.fm.type as NodeType, cur.fm.id);
     const fpChanged = old !== undefined && old.fingerprint !== entry.fingerprint;
 
     if (cur.fm.status === "stale") {
-      merged.fm.status = "draft";
+      merged.fm.status = d.status ?? "draft"; // a withdrawn proposal made again goes back to the review queue
       report.revived.push(d.id);
     } else if (cur.fm.status === "verified" && fpChanged) {
       merged.fm.status = "changed";
@@ -151,7 +151,10 @@ export async function reconcile(
     for (const k of old.attrs) delete attrs[k];
     fm.attrs = attrs;
     const claimedElsewhere = [...ledgers.values()].some((l) => l.producer !== producer && l.nodes[id]);
-    if (!claimedElsewhere && fm.origin !== "human" && !FLOW_STATUSES.has(fm.status) && fm.status !== "stale") {
+    // a tool's own guess nobody has reviewed yet (proposed, tagged inferred) is withdrawn when the tool stops making it
+    const withdrawn = fm.status === "proposed" && fm.origin === producer && (fm.tags ?? []).includes("inferred");
+    // links other producers added to a withdrawn guess do not keep it alive
+    if ((withdrawn || (!claimedElsewhere && !FLOW_STATUSES.has(fm.status))) && fm.origin !== "human" && fm.status !== "stale") {
       fm.status = "stale";
       report.stale.push(id);
     }
@@ -159,6 +162,14 @@ export async function reconcile(
     const to = isPartType(cur.fm.type) ? nodePath(cur.fm.type as NodeType, cur.fm.id) : cur.path;
     await store.write({ fm, body: cur.body, path: to });
     if (to !== cur.path) await store.remove(cur.path);
+  }
+
+  // guesses of this producer left behind by an older version that did not withdraw them
+  for (const cur of byId.values()) {
+    const fm = cur.fm;
+    if (draftIds.has(fm.id) || prev.nodes[fm.id] || fm.origin !== producer || fm.status !== "proposed" || !(fm.tags ?? []).includes("inferred")) continue;
+    await store.write({ fm: { ...fm, status: "stale", updated: today }, body: cur.body, path: cur.path });
+    report.stale.push(fm.id);
   }
 
   await writeLedger(store, next);
@@ -208,7 +219,7 @@ function newBody(d: ReturnType<typeof normalizeDraft>): string {
   return parts.join("\n");
 }
 
-function mergeInto(cur: KbNode, d: ReturnType<typeof normalizeDraft>, old: LedgerEntry | undefined): KbNode {
+function mergeInto(cur: KbNode, d: ReturnType<typeof normalizeDraft>, old: LedgerEntry | undefined, producer: string): KbNode {
   const prevAttrs = new Set(old?.attrs ?? []);
   const attrs: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(cur.fm.attrs)) if (!prevAttrs.has(k)) attrs[k] = v; // human/other-producer keys
@@ -234,6 +245,8 @@ function mergeInto(cur: KbNode, d: ReturnType<typeof normalizeDraft>, old: Ledge
     evidence,
     tags: [...new Set([...cur.fm.tags, ...d.tags])],
   };
+  // a tool's guess follows the evidence: its confidence moves while nobody has reviewed it
+  if (d.confidence !== undefined && cur.fm.origin === producer && cur.fm.status === "proposed" && cur.fm.tags.includes("inferred")) fm.confidence = d.confidence;
   return { fm, body, path: cur.path };
 }
 

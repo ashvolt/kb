@@ -17,6 +17,18 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **features 1.3.0: features tidied.** Each feature gets a `kind` from its code (access, workflow, change,
+  system, read; navigation, display and technical are not features and are listed on the module page instead),
+  following imported helpers through workspace packages and barrel files. The model proposes merges of pieces of
+  one goal; a merge is kept when the code ties the pieces, it does not mix a person's action with a system's, the
+  recorded sessions do not argue against it and the critic accepts it. Documenso: 28 features became 21.
+- **record 1.4.0: sessions recheck the KB.** After `kbx record` and `kbx journeys run` import sessions,
+  features and capabilities are judged again from the cached model answers (`--no-recheck` to skip).
+- **capabilities 1.0.1:** a grouping rejected in the first round but accepted in the second is no longer
+  listed as rejected.
+- **reconcile 1.2.0: a tool's unreviewed guess follows its tool.** A `proposed` node tagged `inferred` is
+  withdrawn (`stale`) when its producer stops making it, even if others link to it, and returns to review when
+  made again; its confidence follows the producer until someone reviews it.
 - **capabilities 1.0.0: capabilities proposed from features.** `kbx discover -p capabilities` has the `generate` model
   group features by business purpose and judges each grouping twice: the code (shared data, APIs, screens, module,
   graph distance) and the recorded journeys (features used together; the autopilot's walks do not count), then a

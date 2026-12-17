@@ -6,6 +6,7 @@ import { cacheId, concurrencyOf, mapPool, type LlmProvider } from "@kbx/llm";
 import { definePlugin } from "../plugin.js";
 import { findByTitle } from "../titles.js";
 import { jsonList } from "../intake/extract.js";
+import { askMergeCritic, askMerges, describeShape, endpointPatterns, judgeMerge, KIND_LABEL, NOT_A_FEATURE, shapeOf, SourceCache, type Shape } from "./refine.js";
 
 export const FEATURES_PLUGIN_ID = "discovery.features";
 
@@ -26,6 +27,10 @@ export interface FeaturesOptions {
   maxFacts?: number;
   /** Ask once more about the pages and endpoints no feature claimed. Default true. */
   coverage?: boolean;
+  /** Label each feature's kind from its code, fold navigation/display into pages, and merge pieces of one goal. Default true. */
+  refine?: boolean;
+  /** Ask the critique model to judge each merge (default true when a critique route is set). */
+  critic?: boolean;
 }
 
 export interface FeatureCandidate {
@@ -210,6 +215,98 @@ export const featuresPlugin = definePlugin({
       accepted.set(f.fm.id, { c: { title: f.fm.title, description: "", members: [], evidence: [] }, members: [], support: 1, module: "" });
     }
 
+    // refine: kinds from the code, merges proposed by a model and judged by the code and the recorded sessions
+    const shapes = new Map<string, Shape>();
+    const mergedInfo = new Map<string, { block: string; confidence: number }>();
+    const notFeatures: { id: string; title: string; module: string; why: string }[] = [];
+    const reviewed = (id: string) => ["approved", "verified"].includes(all.get(id)?.fm.status ?? "");
+    if (o.refine !== false) {
+      const src = new SourceCache(ctx.repo);
+      const patterns = endpointPatterns(live);
+      const shape = (id: string, title: string, description: string, module: string, members: string[]) => shapeOf({ id, title, description, module: module || undefined, members }, live, byId, src, patterns);
+      for (const [id, a] of [...accepted].sort(([x], [y]) => x.localeCompare(y))) if (!reviewed(id)) shapes.set(id, await shape(id, a.c.title, a.c.description, a.module, a.members));
+      if (shapes.size >= 2) {
+        const critic = o.critic === false ? undefined : ctx.llm?.for("critique");
+        const dir = path.join(ctx.workDir, "proposals");
+        calls++;
+        ctx.progress?.("features: looking for pieces of one goal");
+        const merges = await askMerges(llm, [...shapes.values()].map((s) => describeShape(s, byId)), dir).catch((e: Error) => (warnings.push(`merges skipped (${e.message})`), []));
+        const used = new Set<string>();
+        for (const m of merges) {
+          // small models list every feature as its own "merge": nothing to judge
+          if (new Set(m.features).size < 2) continue;
+          const id = makeId("Feature", m.title);
+          const mod = (why: string) => {
+            const first = m.features.map((f) => shapes.get(f)).find(Boolean);
+            rejectedByModule.set(first?.module ?? "", [...(rejectedByModule.get(first?.module ?? "") ?? []), { title: `merge "${m.title}"`, why }]);
+          };
+          if (all.get(id)?.fm.status === "deprecated") {
+            mod("rejected before (deprecated in the KB)");
+            continue;
+          }
+          const free = { ...m, features: m.features.filter((f) => !used.has(f) && shapes.has(f)) };
+          let v = judgeMerge(free, shapes, adjacency, near, byId);
+          if ("why" in v) {
+            // a person approved this merge earlier: kept, but the new evidence is reported
+            if (!reviewed(id) || free.features.length < 2) {
+              mod(v.why);
+              continue;
+            }
+            warnings.push(`approved feature "${all.get(id)!.fm.title}": the evidence now argues against it (${v.why}); review it`);
+            v = { features: free.features.sort(), dropped: [], ties: [], sessions: { any: 0, together: 0 } };
+          }
+          let criticWhy: string | undefined;
+          if (critic && !reviewed(id)) {
+            calls++;
+            ctx.progress?.(`features: critic on merge "${m.title}"`);
+            const c = await askMergeCritic(critic, m, v, shapes, byId, dir).catch((e: Error) => (warnings.push(`critic skipped for merge "${m.title}" (${e.message})`), undefined));
+            if (c?.verdict === "reject") {
+              mod(`critic: ${c.why || "rejected"}`);
+              continue;
+            }
+            criticWhy = c?.why;
+          }
+          const parts = v.features.map((f) => ({ f, a: accepted.get(f)!, s: shapes.get(f)! }));
+          for (const { f } of parts) {
+            used.add(f);
+            accepted.delete(f);
+            shapes.delete(f);
+          }
+          const members = [...new Set(parts.flatMap((p) => p.a.members))].sort();
+          // the module of the part that does the work
+          const lead = [...parts].sort((x, y) => Number(NOT_A_FEATURE.has(x.s.kind)) - Number(NOT_A_FEATURE.has(y.s.kind)) || y.s.endpoints.size - x.s.endpoints.size)[0]!;
+          const pairs = (v.features.length * (v.features.length - 1)) / 2;
+          const confidence = Math.round((0.3 + 0.3 * Math.min(1, v.ties.length / pairs) + 0.2 * (v.sessions.any ? v.sessions.together / v.sessions.any : 0) + (criticWhy !== undefined ? 0.1 : 0)) * 100) / 100;
+          const block = [
+            `One goal found in pieces: ${parts.map((p) => `"${p.a.c.title}"`).join(", ")}.`,
+            "",
+            `- **Code**: ${[...new Set(v.ties)].join("; ") || "approved by a person"}`,
+            `- **Recorded sessions**: ${v.sessions.any ? `${v.sessions.together} of ${v.sessions.any} session(s) that used one part used another` : "none use these parts yet (record one with kbx record)"}`,
+            ...(criticWhy !== undefined ? [`- **Critic model**: accepted${criticWhy ? ` (${criticWhy})` : ""}`] : []),
+          ].join("\n");
+          if (all.get(id) && (reviewed(id) || all.get(id)!.fm.origin !== FEATURES_PLUGIN_ID)) {
+            // onto a feature a person reviewed or wrote: only linked
+            for (const x of members) link(x, id);
+            acceptedByModule.set(lead.a.module, [...(acceptedByModule.get(lead.a.module) ?? []), id]);
+            if (!accepted.has(id) && reviewed(id)) accepted.set(id, { c: { title: all.get(id)!.fm.title, description: "", members: [], evidence: [] }, members: [], support: 1, module: "" });
+            continue;
+          }
+          accepted.set(id, { c: { title: m.title, description: m.description, members, evidence: [...new Set(parts.flatMap((p) => p.a.c.evidence))] }, members, support: Math.max(...parts.map((p) => p.a.support)), module: lead.a.module });
+          acceptedByModule.set(lead.a.module, [...(acceptedByModule.get(lead.a.module) ?? []), id]);
+          shapes.set(id, await shape(id, m.title, m.description, lead.a.module, members));
+          mergedInfo.set(id, { block, confidence });
+        }
+      }
+      // navigation, display and technical parts are not features: they stay part of their page or service
+      for (const [id, s] of [...shapes]) {
+        if (!NOT_A_FEATURE.has(s.kind)) continue;
+        notFeatures.push({ id, title: s.title, module: accepted.get(id)!.module, why: `${KIND_LABEL[s.kind]}: ${s.because}` });
+        accepted.delete(id);
+        shapes.delete(id);
+      }
+      for (const [mod, ids] of acceptedByModule) acceptedByModule.set(mod, ids.filter((x) => accepted.has(x) || (!!all.get(x) && (all.get(x)!.fm.origin !== FEATURES_PLUGIN_ID || reviewed(x)))));
+    }
+
     const drafts: NodeDraft[] = [];
     for (const [id, a] of [...accepted].sort(([x], [y]) => x.localeCompare(y))) {
       const keep = all.get(id);
@@ -220,19 +317,24 @@ export const featuresPlugin = definePlugin({
       }
       for (const m of a.members) link(m, id);
       const mod = byId.get(a.module);
+      const s = shapes.get(id);
+      const merged = mergedInfo.get(id);
+      const kindLine = s ? `\n\nKind: **${s.kind}**, ${KIND_LABEL[s.kind]} (${s.because}).${s.navTitle ? " Its title only says it opens or shows something: rename it to what it does, or merge it into the feature it serves." : ""}` : "";
       drafts.push({
         id,
         type: "Feature",
         title: a.c.title,
         status: "proposed",
-        confidence: Math.round((0.3 + 0.3 * a.support) * 100) / 100,
+        confidence: merged?.confidence ?? Math.round((0.3 + 0.3 * a.support) * 100) / 100,
         tags: ["inferred"],
+        ...(s ? { attrs: { kind: s.kind } } : {}),
         edges: mod ? { part_of: [mod.fm.id] } : {},
         blocks: {
           summary: { heading: "Summary", content: a.c.description || "_The model gave no description._" },
-          inferred: { heading: "Why kbx proposes this", content: inferredBlock(id, a.members, a.c.evidence, byId) },
+          inferred: { heading: "Why kbx proposes this", content: inferredBlock(id, a.members, a.c.evidence, byId) + kindLine },
+          ...(merged ? { merged: { heading: "Merged from", content: merged.block } } : {}),
         },
-        fingerprint: stableHash({ t: a.c.title, d: a.c.description, m: a.members }),
+        fingerprint: stableHash({ t: a.c.title, d: a.c.description, m: a.members, k: s?.kind, g: merged?.block }),
       });
     }
 
@@ -244,7 +346,9 @@ export const featuresPlugin = definePlugin({
     }
 
     // what was proposed or rejected, on each module page
-    for (const mod of [...new Set([...acceptedByModule.keys(), ...rejectedByModule.keys()])].sort()) {
+    const notByModule = new Map<string, typeof notFeatures>();
+    for (const x of notFeatures) notByModule.set(x.module, [...(notByModule.get(x.module) ?? []), x]);
+    for (const mod of [...new Set([...acceptedByModule.keys(), ...rejectedByModule.keys(), ...notByModule.keys()])].sort()) {
       const n = byId.get(mod);
       if (!n) continue;
       const ok = [...new Set(acceptedByModule.get(mod) ?? [])].sort();
@@ -253,13 +357,15 @@ export const featuresPlugin = definePlugin({
       const lines = ok.length
         ? [`Features found in this module's code:`, "", ...ok.map((id) => `- [${(all.get(id)?.fm.title ?? accepted.get(id)?.c.title ?? id).replace(/([[\]])/g, "\\$1")}](${path.posix.relative(from, all.get(id)?.path ?? nodePath("Feature", id))})`)]
         : ["_No user-facing features found in this module's code._"];
+      const nots = notByModule.get(mod) ?? [];
+      if (nots.length) lines.push("", "**Not features** (part of their page or of the service):", "", ...nots.map((r) => `- ${r.title}: ${r.why}`));
       if (rej.length) lines.push("", "**Not proposed** (the model suggested it, the checks did not support it):", "", ...rej.map((r) => `- ${r.title}: ${r.why}`));
       drafts.push({ id: mod, type: "Module", title: n.fm.title, blocks: { "feature-proposals": { heading: "Proposed features", content: lines.join("\n") } }, fingerprint: "features.report" });
       if (rej.length) warnings.push(`${mod}: ${rej.length} suggested feature(s) not proposed (listed on the module page)`);
     }
 
     const newOnes = drafts.filter((d) => d.status === "proposed").length;
-    return { drafts, warnings, stats: { calls, candidates, proposed: newOnes, links: links.size, rejected: [...rejectedByModule.values()].flat().length } };
+    return { drafts, warnings, stats: { calls, candidates, proposed: newOnes, merged: mergedInfo.size, "not-features": notFeatures.length, links: links.size, rejected: [...rejectedByModule.values()].flat().length } };
   },
 });
 

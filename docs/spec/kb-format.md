@@ -428,8 +428,8 @@ On reconcile, for each node:
 
 - If the producer's content differs from the last run and the status was `verified`, the status becomes **`changed`**.
 - If no producer produces the node any more and its `origin` is not `human`, the status becomes **`stale`**. The node is **never deleted** automatically.
-- A `stale` node that is produced again returns to `draft`.
-- `proposed`, `approved` and `deprecated` are never changed automatically: they belong to the spec-first flow.
+- A `stale` node that is produced again returns to the status the producer gives it (default `draft`).
+- `proposed`, `approved` and `deprecated` are never changed automatically: they belong to the spec-first flow. One exception: a tool's own guess, `proposed` with the tag `inferred` and the producer as `origin`, that nobody has reviewed yet is **withdrawn** (`stale`) when that producer stops making it, even if other producers link to it; while unreviewed, its `confidence` follows the producer.
 
 ### 5.4 Determinism
 

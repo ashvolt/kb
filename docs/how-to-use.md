@@ -130,6 +130,29 @@ Once the first code exists, the project is an existing application. Add `"static
 - **Reruns:** answers are cached, so unchanged code costs nothing. A feature you rejected is not proposed again.
 - Add `"features"` to `discovery.plugins` to run it on every discover.
 
+**Tidying (on by default):** small models split one goal into pieces and call screens that only lead somewhere features. kbx then tidies the list:
+
+- **Kind, from the code** (`kind` on each feature; helpers the screen imports are followed into your own packages):
+
+  | Kind | Code signal | Feature? |
+  |---|---|---|
+  | access | writes through sign-up, log-in, password APIs | yes |
+  | workflow | an action API (`/send`, `/sign`, `/approve`) or a status changes | yes |
+  | change | a form, or a POST/PUT/PATCH/DELETE | yes |
+  | system | only webhooks or jobs, no screen | yes |
+  | read | lists, details, downloads | yes |
+  | navigation, display | links only, or one widget | no: part of its page |
+  | technical | health, errors, test endpoints | no: part of the service |
+
+- **Merges:** the model proposes features that are one goal of one actor (add + delete recipients → "Manage recipients"; request link → new password → "Reset a forgotten password"; the same thing twice). A merge is kept when:
+  - the code ties the pieces (same screen, API, data or linked parts);
+  - it does not mix a person's action with a system's;
+  - the recorded sessions do not argue against it (both pieces used in sessions, never in the same one);
+  - the `critique` model accepts it.
+- **Result:** the merged feature says what it was made from and its evidence. Pieces and not-features are withdrawn from the review queue and listed on the module page.
+- **Rechecked by sessions:** after `kbx record` and `kbx journeys run` import new sessions, features and capabilities are judged again. The model answers come from the cache (sessions are never in a prompt), so no new model call is made unless the code changed. Proposals follow the evidence; approved features are only flagged. Use `--no-recheck` to skip.
+- **Options** (`discovery.options.features`): `refine: false` (no tidying), `critic: false`.
+
 ### 5.2a Group features into capabilities
 
 `kbx discover -p capabilities` groups features by business purpose ("Document signing", "Billing"). Capability BRDs hang off these groups. Run it after `-p features`, and ideally after recording a few real workflows.

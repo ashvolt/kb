@@ -177,3 +177,37 @@ test("parts (interactions, forms) live in kb/_parts; one at its old place moves 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a tool's unreviewed guess (proposed, inferred) is withdrawn when the tool stops making it, and comes back to review if made again", async () => {
+  const { store, done } = await kb();
+  try {
+    const guess = { id: "FEAT-x", type: "Feature", title: "X", status: "proposed", tags: ["inferred"] };
+    const spec = { id: "FEAT-y", type: "Feature", title: "Y", status: "proposed" };
+    await reconcile(store, P, [guess, spec], D);
+    const r = await reconcile(store, P, [], D);
+    assert.deepEqual(r.stale, ["FEAT-x"], "a spec-first proposal (not inferred) is left alone");
+    const status = async (id) => (await store.loadAll()).nodes.find((n) => n.fm.id === id).fm.status;
+    assert.equal(await status("FEAT-y"), "proposed");
+    await reconcile(store, P, [guess], D);
+    assert.equal(await status("FEAT-x"), "proposed");
+  } finally {
+    await done();
+  }
+});
+
+test("an unreviewed guess's confidence follows the producer; a reviewed node's does not", async () => {
+  const { store, done } = await kb();
+  try {
+    const g = (confidence, status = "proposed") => ({ id: "FEAT-g", type: "Feature", title: "G", status, confidence, tags: ["inferred"] });
+    await reconcile(store, P, [g(0.4)], D);
+    await reconcile(store, P, [g(0.7)], D);
+    const node = async () => (await store.loadAll()).nodes.find((n) => n.fm.id === "FEAT-g");
+    assert.equal((await node()).fm.confidence, 0.7);
+    const n = await node();
+    await store.write({ ...n, fm: { ...n.fm, status: "approved" } });
+    await reconcile(store, P, [g(0.2)], D);
+    assert.equal((await node()).fm.confidence, 0.7);
+  } finally {
+    await done();
+  }
+});

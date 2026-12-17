@@ -109,6 +109,7 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
     .option("--role <name>", "log in as this role (discovery.options.record.roles or runtime.roles)")
     .option("--start <cmd>", "start the app with this command first, stop it afterwards")
     .option("--no-import", "write the session only; import it later with kbx record --import")
+    .option("--no-recheck", "do not judge features and capabilities again against the new session")
     .option("--no-raw", "keep no trace, HAR or video")
     .option("--list", "list the recorded sessions")
     .option("--import", "import the recorded sessions (all, or the ones named) into the KB, without a browser")
@@ -275,6 +276,7 @@ function registerJourneyCommands(program: Command, importJourneys: Importer) {
     .option("--headed", "show the browser")
     .option("--grep <text>", "only tests whose title matches")
     .option("--no-import", "run only; import later with kbx discover -p journeys")
+    .option("--no-recheck", "do not judge features and capabilities again against the new runs")
     .action(async (o: { out: string; role?: string; url?: string; headed?: boolean; grep?: string; import: boolean }) => {
       const cfg = await loadConfig();
       const rc = recordConfig(cfg);
@@ -301,6 +303,7 @@ function registerJourneyCommands(program: Command, importJourneys: Importer) {
       }
       if (o.import) {
         await importJourneys(cfg, store(cfg), ["journeys"], withRecordings(cfg));
+        await recheck(cfg, store(cfg), importJourneys);
         console.log(pc.dim(`open a run in the trace viewer: npx playwright show-trace ${rel(path.join(resultsDir, "<test>", "trace.zip"))}`));
       }
     });
@@ -312,7 +315,21 @@ async function importSessions(cfg: ResolvedConfig, store: KbStore, run: Importer
   const options = withRecordings(cfg);
   if (only) options.journeys = { ...(options.journeys as object), sessions: only };
   await run(cfg, store, ["journeys"], options);
+  await recheck(cfg, store, run);
   console.log(pc.dim("next: kbx verify (code ↔ recording), kbx studio (the flow page with its diagrams)"));
+}
+
+/**
+ * New sessions are new evidence: features (merges) and capabilities found earlier are judged again. The model
+ * answers come from the cache (sessions are never in a prompt), so this costs no model call unless the code
+ * changed. Proposals follow the evidence; approved ones are only flagged. Skipped with --no-recheck.
+ */
+export async function recheck(cfg: ResolvedConfig, store: KbStore, run: Importer) {
+  if (process.argv.includes("--no-recheck")) return;
+  const ran = ["features", "capabilities"].filter((p) => existsSync(path.join(cfg.kbAbs, "_meta", "ledger", `discovery.${p}.json`)));
+  if (!ran.length) return;
+  console.log(pc.dim(`rechecking ${ran.join(" and ")} against the sessions (cached model answers; --no-recheck to skip)`));
+  await run(cfg, store, ran, cfg.discovery.options);
 }
 
 async function printSessions(dir: string, store: KbStore) {

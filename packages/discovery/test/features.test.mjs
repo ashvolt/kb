@@ -91,7 +91,7 @@ test("features plugin: grounded proposals, links to existing features, rejects w
     const run = () => runDiscovery({ plugins: [featuresPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), llm: router });
 
     const [r] = await run();
-    assert.deepEqual(r.result.stats, { calls: 4, candidates: 8, proposed: 1, links: 4, rejected: 5 });
+    assert.deepEqual(r.result.stats, { calls: 4, candidates: 8, proposed: 1, merged: 0, "not-features": 0, links: 4, rejected: 5 });
     // coverage round: only unclaimed parts are asked about, with the features found so far
     const again = prompts.find((p) => p.startsWith("Module: Orders") && p.includes("not in any feature yet"));
     assert.match(again, /- Export orders to CSV/);

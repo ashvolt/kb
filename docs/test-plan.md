@@ -126,6 +126,8 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | FT-04 | Same-file endpoints count as connected; the HTTP method grounds the title verb | accepted | features.test: judge | ✅ |
 | FT-05 | Rejected (deprecated) features are not proposed again; approved ones keep their links | as described | features.test | ✅ |
 | CAP-01 | Capabilities: a grouping the code and recorded journeys support is proposed with `realizes` links and its evidence; one whose title says nothing its features say is rejected and asked about again; a feature tied to nothing in its group is left out; the critic can reject; duplicates only where code overlaps; everything listed on the product page | as described | capabilities.test (fake models) | ✅ |
+| FT-07 | Tidying: kinds from the code (helpers followed through workspace barrels); navigation and technical features withdrawn and listed; pieces of one goal merged when the code ties them and the critic accepts; sessions that never use the pieces together undo a proposed merge from the cache, with no model call | as described | refine.test | ✅ |
+| FT-08 | A person's action and a system's are never merged | rejected | refine.test: judgeMerge | ✅ |
 | FT-06 | Real model on the sample app and the Express RealWorld app | recall and precision against the answer keys | bench: features | 🟡 |
 
 ### 3.6 Summaries and the critic
@@ -154,7 +156,8 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 |---|---|---|---|---|
 | K-01 | Rerun on unchanged input is byte-identical | no file changes | reconcile.test; pipeline.test | ✅ |
 | K-02 | Human content and edges survive regeneration | as described | reconcile.test | ✅ |
-| K-03 | Vanished things become stale, never deleted; flow statuses never changed by discovery | as described | reconcile.test | ✅ |
+| K-03 | Vanished things become stale, never deleted; flow statuses never changed by discovery (except a tool's unreviewed guess, K-04) | as described | reconcile.test | ✅ |
+| K-04 | A tool's unreviewed guess (proposed, inferred) is withdrawn when no longer made, even if others link to it; made again, it returns to review; its confidence follows the producer until reviewed | as described | reconcile.test | ✅ |
 | RV-01 | Review queue: approve, reject, verify, flag, deprecate with globs; CR pages left to the CR | as described | review.test | ✅ |
 | D-01 | Generated documents: tables, trees, traceability matrices, warnings instead of crashes | as described | render.test | ✅ |
 | D-02 | Traceability thread: one row per action × API (screen via renders, feature via implements, requirement via satisfies, tests via verifies); requirements no action reaches still listed; gaps per row; `traceability.csv` with ids, BOM, formula-safe cells | as described | render.test: thread; Angular sample (10 rows) | ✅ |
