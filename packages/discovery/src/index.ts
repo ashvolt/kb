@@ -1,7 +1,7 @@
 export * from "./plugin.js";
 export * from "./run.js";
 export { staticPlugin } from "./static/plugin.js";
-export { runtimePlugin, runtimeCrawlerAvailable, runtimeBrowser, RUNTIME_PLUGIN_ID, startApp, stopApp, waitForUrl, type RuntimeOptions, type RoleLogin } from "./runtime/plugin.js";
+export { runtimePlugin, runtimeCrawlerAvailable, runtimeBrowser, RUNTIME_PLUGIN_ID, startApp, stopApp, pickBrowser, waitForUrl, type RuntimeOptions, type RoleLogin } from "./runtime/plugin.js";
 export * from "./runtime/routes.js";
 export { journeysPlugin, JOURNEYS_PLUGIN_ID, toDrafts as journeyDrafts, type JourneysOptions, type FlowStep } from "./journeys/plugin.js";
 export { parseE2e } from "./journeys/tests.js";

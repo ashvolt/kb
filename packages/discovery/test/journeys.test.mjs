@@ -172,6 +172,13 @@ const NETWORK = [
   .map((x) => JSON.stringify(x))
   .join("\n");
 
+test("Playwright Test trace: titled after its test", () => {
+  const head = JSON.stringify({ type: "context-options", origin: "library", title: "orders.spec.ts:10 › Orders › creates an order" });
+  const j = parseTrace(new Map([["1-trace.trace", `${head}\n${TRACE}`]]), "test-results/orders-Orders-1a2b3-creates-an-order-msedge/trace.zip");
+  assert.equal(j.title, "Orders › creates an order");
+  assert.equal(j.testRun, true);
+});
+
 test("Playwright trace (zip): actions and requests interleaved by time; filled values never read", () => {
   const files = unzip(zip({ "trace.trace": TRACE, "trace.network": NETWORK, "resources/abc.png": "x" }));
   assert.deepEqual([...files.keys()].sort(), ["resources/abc.png", "trace.network", "trace.trace"]);

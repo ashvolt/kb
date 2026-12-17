@@ -28,6 +28,8 @@ export interface JourneyFacts {
   labels: Set<string>;
   controls: Set<string>;
   testIds: Set<string>;
+  /** Labels of fields (typed into, never clicked as a button or link). */
+  fields: Set<string>;
   /** Texts a test may expect to see: messages, labels, page titles and headings. */
   texts: Set<string>;
   pages: Routable[];
@@ -97,7 +99,7 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
     while (stack.length) for (const c of byId.get(stack.pop()!)?.fm.edges.renders ?? []) if (!set.has(c)) set.add(c), stack.push(c);
     return set;
   };
-  const f: JourneyFacts = { feature, text: "", labels: new Set(), controls: new Set(), testIds: new Set(), texts: new Set(), pages: [], endpoints: [], covers: new Set(),
+  const f: JourneyFacts = { feature, text: "", labels: new Set(), controls: new Set(), testIds: new Set(), texts: new Set(), fields: new Set(), pages: [], endpoints: [], covers: new Set(),
     routes: nodes.filter((n) => live(n) && n.fm.type === "Page" && typeof n.fm.attrs.route === "string").map((n) => ({ id: n.fm.id, template: n.fm.attrs.route as string })),
   };
   const addText = (s?: string) => s && f.texts.add(normLabel(s));
@@ -141,7 +143,7 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
       lines.push(`- form "${fm.fm.title}": ${fields.map((x) => `${x.label ?? x.name} (name ${x.name}, ${x.type ?? "text"}${x.required ? ", required" : ""})`).join("; ")}${fm.fm.attrs.submit ? `; submit button "${fm.fm.attrs.submit}"` : ""}`);
       for (const x of fields) {
         f.controls.add(x.name);
-        if (x.label) f.labels.add(normLabel(x.label)), addText(x.label);
+        if (x.label) f.labels.add(normLabel(x.label)), f.fields.add(normLabel(x.label)), addText(x.label);
       }
       if (typeof fm.fm.attrs.submit === "string") f.labels.add(normLabel(fm.fm.attrs.submit)), addText(fm.fm.attrs.submit);
     }
@@ -156,7 +158,7 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
       const ctrl = st.text.match(/^fill `(.+)`/);
       if (ctrl) f.controls.add(ctrl[1]!.replace(/\\_/g, "_"));
       const lab = st.text.match(/^fill “(.+)”/);
-      if (lab) f.labels.add(normLabel(lab[1]!)), addText(lab[1]);
+      if (lab) f.labels.add(normLabel(lab[1]!)), f.fields.add(normLabel(lab[1]!)), addText(lab[1]);
       if (st.shows) addText(st.shows);
       if (st.endpoint) {
         const e = byId.get(st.endpoint);
@@ -251,6 +253,8 @@ export function checkTest(t: PlanTest, f: JourneyFacts): string[] {
     if (typeof x.role === "string") {
       if (!ROLES.has(x.role)) out.push(`${where}: role "${x.role}" is not one kbx uses`);
       if (typeof x.name !== "string" || !f.labels.has(normLabel(x.name))) out.push(`${where}: no element named "${String(x.name)}" in the KB`);
+      else if (/^(button|link|tab|menuitem)$/.test(x.role) && f.fields.has(normLabel(x.name)))
+        out.push(`${where}: "${x.name}" is a field, not a ${x.role}: use {"label":"${x.name}"} to type into it`);
       return;
     }
     if (typeof x.label === "string") return void (f.labels.has(normLabel(x.label)) || out.push(`${where}: no element labelled "${x.label}" in the KB`));
@@ -508,7 +512,7 @@ export async function generateJourneyTests(o: GenerateOptions): Promise<Generate
   });
   // the Playwright config for these tests: written once, then it is yours
   const config = path.join(outAbs, "playwright.config.ts");
-  if (report.written.length && !existsSync(config)) {
+  if ((report.written.length || report.current.length || report.kept.length) && !existsSync(config)) {
     await writeFile(config, playwrightConfig(o.baseUrl), "utf8");
     report.config = path.relative(o.repo, config).split(path.sep).join("/");
   }
@@ -531,6 +535,8 @@ export default defineConfig({
   use: {
     baseURL: process.env.KBX_BASE_URL ?? ${js(baseUrl ?? "http://localhost:4200")},
     storageState: process.env.KBX_STORAGE_STATE || undefined,
+    // the browser kbx found on this machine (msedge, chrome), or Playwright's own Chromium
+    channel: process.env.KBX_BROWSER_CHANNEL || undefined,
     trace: "on",
   },
 });

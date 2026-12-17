@@ -80,6 +80,7 @@ test("facts and checks: a plan may only use what the KB has seen", async () => {
     assert.deepEqual(checkTest(GOOD, f), []);
     assert.deepEqual(checkTest(EMPTY, f), []);
     assert.deepEqual(checkTest(INVENTED, f), ['"archives" step 2: no element named "Archive" in the KB', '"archives" step 3: DELETE /api/projects/:id is not an API these screens call']);
+    assert.match(checkTest({ name: "x", steps: [{ goto: "/projects/new" }, { click: { role: "link", name: "Project name" } }, { expectText: "Name is required" }] }, f).join(" "), /"Project name" is a field, not a link/);
     assert.match(checkTest({ name: "x", steps: [{ goto: "/projects/:id" }, { click: { label: "Project name" } }, { expectText: "Done!" }] }, f).join(" "), /step 1: no page at \/projects\/:id.*no message or label "Done!"/);
   } finally {
     await rm(root, { recursive: true, force: true });

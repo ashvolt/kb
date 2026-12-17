@@ -47,6 +47,8 @@ export interface RawJourney {
   /** True for e2e tests (they also become TestCase nodes); false for recordings. */
   test: boolean;
   steps: RawStep[];
+  /** A trace of a Playwright Test run (its title is the test's). */
+  testRun?: boolean;
   /** Extra nodes the test verifies (a generated test's feature, the criteria it covers). */
   verifies?: string[];
   /** A kbx recorded session: actions were observed, not inferred from requests. */

@@ -18,6 +18,8 @@ export interface RunJourneysOptions {
   headed?: boolean;
   /** Only tests whose title matches. */
   grep?: string;
+  /** Browser channel (msedge, chrome); Playwright's Chromium when unset or "chromium". */
+  browser?: string;
 }
 
 /** The command line (for printing and for tests). */
@@ -28,6 +30,7 @@ export function journeyRunCommand(o: RunJourneysOptions): { cmd: string; args: s
   if (o.grep) args.push("--grep", o.grep);
   const env: Record<string, string> = { KBX_BASE_URL: o.baseUrl, KBX_OUTPUT_DIR: o.resultsDir };
   if (o.storageState) env.KBX_STORAGE_STATE = o.storageState;
+  if (o.browser && o.browser !== "chromium") env.KBX_BROWSER_CHANNEL = o.browser;
   return { cmd: "npx", args, env };
 }
 

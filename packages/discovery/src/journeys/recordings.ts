@@ -173,9 +173,12 @@ export function parseTrace(files: Map<string, string>, file: string): RawJourney
   const acts: { time: number; step: RawStep }[] = [];
   const reqs: { time: number; e: HarEntry }[] = [];
   let gotoOrigin: string | undefined;
+  // a Playwright Test run names its test: "file.spec.ts:10 › Group › Test"
+  let testTitle: string | undefined;
   for (const [name, text] of files) {
     if (/\.trace$/.test(name))
       for (const ev of lines(text)) {
+        if (ev.type === "context-options" && typeof ev.title === "string" && !testTitle) testTitle = ev.title.split(" › ").slice(1).join(" › ") || undefined;
         const a = actionOf(ev);
         const step = a && actionStep(a);
         if (a && step?.kind === "open" && !gotoOrigin && typeof a.params.url === "string") gotoOrigin = safeOrigin(a.params.url);
@@ -191,7 +194,7 @@ export function parseTrace(files: Map<string, string>, file: string): RawJourney
   const origin = gotoOrigin ?? originOf(reqs.map((r) => r.e));
   const net = reqs.map((r) => ({ time: r.time, step: requestStep(r.e, origin) })).filter((r): r is { time: number; step: RawStep } => !!r.step && r.step.kind === "call");
   const all = [...acts.map((a, i) => ({ ...a, order: 0, i })), ...net.map((n, i) => ({ ...n, order: 1, i }))].sort((a, b) => a.time - b.time || a.order - b.order || a.i - b.i);
-  return { title: titleOf(/^trace(\.zip)?$/i.test(path.basename(file)) ? path.dirname(file) : file), file, source: "trace", test: false, steps: squash(all.map((x) => x.step)) };
+  return { title: testTitle ?? titleOf(/^trace(\.zip)?$/i.test(path.basename(file)) ? path.dirname(file) : file), file, source: "trace", test: false, ...(testTitle ? { testRun: true } : {}), steps: squash(all.map((x) => x.step)) };
 }
 
 /**

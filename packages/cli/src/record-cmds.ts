@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import type { Command } from "commander";
 import pc from "picocolors";
-import { autopilot, generateJourneyTests, journeyRunCommand, listSessions, recordSession, runJourneyTests, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
+import { autopilot, pickBrowser, generateJourneyTests, journeyRunCommand, listSessions, recordSession, runJourneyTests, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
 import { KbStore } from "@kbx/spec";
 import { loadConfig, type ResolvedConfig } from "./config.js";
 import { KBX_VERSION } from "./runinfo.js";
@@ -290,7 +290,8 @@ function registerJourneyCommands(program: Command, importJourneys: Importer) {
         if (!storageState) throw new Error(`no login for ${o.role}: give the role a storageState, or log in once with kbx record --auto --role ${o.role}`);
       }
       const resultsDir = path.join(cfg.workAbs, "test-results");
-      const run = { repo: cfg.repoAbs, outDir: o.out, baseUrl, storageState, resultsDir, headed: o.headed, grep: o.grep };
+      const browser = await pickBrowser({ browser: rc.browser }, cfg.repoAbs).catch(() => undefined);
+      const run = { repo: cfg.repoAbs, outDir: o.out, baseUrl, storageState, resultsDir, headed: o.headed, grep: o.grep, browser };
       const c = journeyRunCommand(run);
       console.log(pc.dim(`${c.cmd} ${c.args.join(" ")}`));
       const code = await runJourneyTests(run);

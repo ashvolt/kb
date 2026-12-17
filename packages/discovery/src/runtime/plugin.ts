@@ -594,6 +594,14 @@ export async function launch(o: Pick<RuntimeOptions, "browser" | "headless">, lo
   throw new Error(`${RUNTIME_PLUGIN_ID}: no browser could be started (${errors.join("; ")}). Install Edge/Chrome or run: npx playwright install chromium`);
 }
 
+/** The first browser that starts here (the configured one, else Edge, Chrome, Playwright's Chromium). */
+export async function pickBrowser(o: Pick<RuntimeOptions, "browser">, repo: string): Promise<string> {
+  let name = "chromium";
+  const b = await launch({ browser: o.browser, headless: true }, (m) => (name = m.replace(/^browser: /, "")), repo);
+  await b.close();
+  return name;
+}
+
 export async function waitForUrl(url: URL, timeoutMs: number) {
   const until = Date.now() + timeoutMs;
   let last: unknown;

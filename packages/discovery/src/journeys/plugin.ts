@@ -134,7 +134,7 @@ export const journeysPlugin = definePlugin({
           const j = await readRecording(abs, shown);
           if (!j) continue;
           recordingCount++;
-          journeys.push({ ...j, title: `Test run: ${path.basename(path.dirname(abs)).replace(/-(chromium|firefox|webkit|msedge|chrome)(-retry\d+)?$/, "").replace(/[-_]+/g, " ")}` });
+          journeys.push({ ...j, title: j.testRun ? `Test run: ${j.title}` : `Test run: ${path.basename(path.dirname(abs)).replace(/-(chromium|firefox|webkit|msedge|chrome)(-retry\d+)?$/, "").replace(/-[0-9a-f]{5}-/, "-").replace(/[-_]+/g, " ")}` });
         } catch (e) {
           warnings.push(`${shown}: could not read the trace (${(e as Error).message})`);
         }

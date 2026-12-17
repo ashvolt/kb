@@ -17,6 +17,11 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **journeys 1.3.1, journeys-generate 1.1.1: journey runs on a machine without Playwright's browsers.** `kbx journeys
+  run` uses the browser kbx finds here (Edge, Chrome) through `KBX_BROWSER_CHANNEL`; the generated config reads it.
+  The config is written whenever it is missing and there are tests, not only when a file was just written. A
+  field's label clicked as a link or button is refused. Test-run flows take the test's own title from the trace
+  instead of Playwright's shortened folder name.
 - **record 1.3.0, journeys 1.3.0, journeys-generate 1.1.0: messages, and tests from what was recorded.** The recorder
   keeps the messages the app shows after a step (toasts and alerts: `role=alert|status`, `aria-live`; route
   announcers left out; emails and long numbers scrubbed); flow pages show them in the step table and the sequence
