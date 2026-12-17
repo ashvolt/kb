@@ -17,6 +17,21 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **modules 1.0.0: modules from areas.** `kbx discover -p modules` groups the areas the static scan cuts by URL
+  into modules. Modules the code declares (NestJS/Angular modules, Django apps, `modules/` folders) are used
+  as they are; otherwise the code groups areas by weighted ties with average linkage, a model only names each
+  group, and a critic may reject it. Technical areas go to a Platform module. Approved modules keep their
+  areas, and new areas tied to them join them. Documenso: 15 areas -> 4 modules plus 2 areas on their own.
+- **features 1.4.0:** the code read for a feature follows the components a screen renders (`<Settings />`,
+  default and `dynamic()` imports) two levels deep, and finds the data it touches through ORM calls
+  (`prisma.passwordResetToken.create`, `User.objects.filter`) when the static scan did not link it.
+  Merges: the code suggests merges too (a part or write API only a few features share, or nearly the same
+  title), since small models rarely propose them; every merge needs that strong evidence (shared data, a
+  shared screen, a shared read API or one session are capability evidence, not one goal); at most 4 pieces;
+  a title the pieces do not support falls back to the biggest piece's title.
+- **reconcile 1.3.0:** a block a producer wrote before and no longer writes is removed, with its heading
+  (a merge undone, a duplicate note resolved). `removeAutoBlock` in `@kbx/spec`.
+- **record 1.4.1:** the recheck after new sessions includes modules.
 - **features 1.3.0: features tidied.** Each feature gets a `kind` from its code (access, workflow, change,
   system, read; navigation, display and technical are not features and are listed on the module page instead),
   following imported helpers through workspace packages and barrel files. The model proposes merges of pieces of

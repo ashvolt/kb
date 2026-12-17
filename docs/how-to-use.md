@@ -144,14 +144,48 @@ Once the first code exists, the project is an existing application. Add `"static
   | navigation, display | links only, or one widget | no: part of its page |
   | technical | health, errors, test endpoints | no: part of the service |
 
-- **Merges:** the model proposes features that are one goal of one actor (add + delete recipients → "Manage recipients"; request link → new password → "Reset a forgotten password"; the same thing twice). A merge is kept when:
-  - the code ties the pieces (same screen, API, data or linked parts);
+- **Merges:** the code suggests merges (a part or write API only a few features share, or nearly the same title), and the model proposes features that are one goal of one actor (add + delete recipients → "Manage recipients"; request link → new password → "Reset a forgotten password"; the same thing twice). A merge is kept when:
+  - the code ties the pieces strongly: a part or write API only a few features share, or nearly the same title (shared data, a shared screen or one recorded session is capability evidence, not one goal);
+  - it has at most 4 pieces;
   - it does not mix a person's action with a system's;
   - the recorded sessions do not argue against it (both pieces used in sessions, never in the same one);
   - the `critique` model accepts it.
 - **Result:** the merged feature says what it was made from and its evidence. Pieces and not-features are withdrawn from the review queue and listed on the module page.
 - **Rechecked by sessions:** after `kbx record` and `kbx journeys run` import new sessions, features and capabilities are judged again. The model answers come from the cache (sessions are never in a prompt), so no new model call is made unless the code changed. Proposals follow the evidence; approved features are only flagged. Use `--no-recheck` to skip.
 - **Options** (`discovery.options.features`): `refine: false` (no tidying), `critic: false`.
+
+### 5.2b Group the code's areas into modules
+
+The static scan cuts the code into **areas** by URL (`login`, `signup`, `sessions`, `password-reset-tokens`). That's too many, too small pieces to group documents by. `kbx discover -p modules` groups them into **modules**, the parts of the product that own their data and screens ("Authentication"). Run it after `-p features`.
+
+- **The repo first:** modules the code declares are used as they are, with no model, when they hold most of the code:
+  - NestJS or Angular `*.module.ts`;
+  - Django apps;
+  - folders under `modules/`, `features/` or `domains/`.
+- **Otherwise the code groups the areas** by weighted ties:
+
+  | Tie | Weight |
+  |---|---|
+  | a feature spans both areas, or one calls the other's API | 3 |
+  | they share a screen, or one owns data the other uses | 2 |
+  | their screens link to each other | 1 |
+  | both names are about access (login, password, session…) | 1 |
+
+  - Data most areas use (a `User` table) counts little.
+  - Average linkage: groups join only when their areas are tied on average, so one link does not chain everything together.
+  - Areas with only data (no screens or APIs) join the group they're most tied to.
+- **The model only names each group.** A name its areas don't support falls back to the biggest area's name. The `critique` model may reject a group.
+- **Technical areas** (error pages, health checks, test endpoints) go to one **Platform** module. They belong in the service's technical design, not in a business document.
+- **Result:**
+  - each area gets a `part_of` link to its module;
+  - a module named like one of its areas ("Documents") is that area's page;
+  - the module page shows its areas and the evidence;
+  - the product page lists every module and the areas left on their own.
+- **People's decisions stick:** an approved module keeps its areas and name, and new areas tied to it join it without a model call.
+- **Rechecked after new sessions**, like features and capabilities.
+- **Options** (`discovery.options.modules`):
+  - `mode`: `auto` (default), `declared` or `grouped`;
+  - `critic: false`.
 
 ### 5.2a Group features into capabilities
 

@@ -6,7 +6,7 @@ import { cacheId, concurrencyOf, mapPool, type LlmProvider } from "@kbx/llm";
 import { definePlugin } from "../plugin.js";
 import { findByTitle } from "../titles.js";
 import { jsonList } from "../intake/extract.js";
-import { askMergeCritic, askMerges, describeShape, endpointPatterns, judgeMerge, KIND_LABEL, NOT_A_FEATURE, shapeOf, SourceCache, type Shape } from "./refine.js";
+import { askMergeCritic, askMerges, suggestMerges, type MergeCandidate, describeShape, endpointPatterns, judgeMerge, KIND_LABEL, NOT_A_FEATURE, shapeOf, SourceCache, type Shape } from "./refine.js";
 
 export const FEATURES_PLUGIN_ID = "discovery.features";
 
@@ -230,12 +230,22 @@ export const featuresPlugin = definePlugin({
         const dir = path.join(ctx.workDir, "proposals");
         calls++;
         ctx.progress?.("features: looking for pieces of one goal");
-        const merges = await askMerges(llm, [...shapes.values()].map((s) => describeShape(s, byId)), dir).catch((e: Error) => (warnings.push(`merges skipped (${e.message})`), []));
+        const suggested = suggestMerges(shapes, adjacency, near, byId);
+        const answered = await askMerges(llm, [...shapes.values()].map((s) => describeShape(s, byId)), dir, suggested).catch((e: Error) => (warnings.push(`merges skipped (${e.message})`), [] as MergeCandidate[]));
+        // the model's merges first; a code suggestion it left out is judged too, named after its feature with the
+        // most parts (the model's wording for that feature when it gave one)
+        const merges = answered.filter((m) => new Set(m.features).size >= 2);
+        for (const g of suggested) {
+          if (merges.some((m) => g.every((f) => m.features.includes(f)))) continue;
+          const biggest = [...g].sort((x, y) => shapes.get(y)!.members.size - shapes.get(x)!.members.size || x.localeCompare(y))[0]!;
+          const single = answered.find((m) => m.features.length === 1 && m.features[0] === biggest);
+          merges.push({ title: single?.title ?? shapes.get(biggest)!.title, description: single?.description ?? accepted.get(biggest)?.c.description ?? "", features: g });
+        }
         const used = new Set<string>();
-        for (const m of merges) {
+        for (let m of merges) {
           // small models list every feature as its own "merge": nothing to judge
           if (new Set(m.features).size < 2) continue;
-          const id = makeId("Feature", m.title);
+          let id = makeId("Feature", m.title);
           const mod = (why: string) => {
             const first = m.features.map((f) => shapes.get(f)).find(Boolean);
             rejectedByModule.set(first?.module ?? "", [...(rejectedByModule.get(first?.module ?? "") ?? []), { title: `merge "${m.title}"`, why }]);
@@ -254,6 +264,11 @@ export const featuresPlugin = definePlugin({
             }
             warnings.push(`approved feature "${all.get(id)!.fm.title}": the evidence now argues against it (${v.why}); review it`);
             v = { features: free.features.sort(), dropped: [], ties: [], sessions: { any: 0, together: 0 } };
+          }
+          if ("title" in v && v.title && !reviewed(id)) {
+            warnings.push(`merge title "${m.title}" does not fit its pieces; named "${v.title}"`);
+            m = { ...m, title: v.title };
+            id = makeId("Feature", m.title);
           }
           let criticWhy: string | undefined;
           if (critic && !reviewed(id)) {
@@ -280,7 +295,7 @@ export const featuresPlugin = definePlugin({
           const block = [
             `One goal found in pieces: ${parts.map((p) => `"${p.a.c.title}"`).join(", ")}.`,
             "",
-            `- **Code**: ${[...new Set(v.ties)].join("; ") || "approved by a person"}`,
+            `- **Code**: ${[...new Set(v.ties.flatMap((t) => t.split("; ")))].join("; ") || "approved by a person"}`,
             `- **Recorded sessions**: ${v.sessions.any ? `${v.sessions.together} of ${v.sessions.any} session(s) that used one part used another` : "none use these parts yet (record one with kbx record)"}`,
             ...(criticWhy !== undefined ? [`- **Critic model**: accepted${criticWhy ? ` (${criticWhy})` : ""}`] : []),
           ].join("\n");

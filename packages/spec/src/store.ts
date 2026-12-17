@@ -47,6 +47,15 @@ export function appendAutoBlock(body: string, name: string, heading: string, con
   return body.replace(/\s*$/, "\n\n") + section;
 }
 
+/** Take an auto block out, with the heading right above it. Unchanged if the human removed the markers. */
+export function removeAutoBlock(body: string, name: string): string {
+  if (!hasAutoBlock(body, name)) return body;
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const withHeading = new RegExp(`(^|\\n)## [^\\n]*\\r?\\n<!-- kbx:auto:${esc} -->[\\s\\S]*?<!-- /kbx:auto:${esc} -->\\r?\\n?(\\r?\\n)?`);
+  if (withHeading.test(body)) return body.replace(withHeading, (_m, lead: string) => lead);
+  return body.replace(AUTO_RE(name), "");
+}
+
 /** Names of all auto blocks in a body, in order. */
 export function autoBlockNames(body: string): string[] {
   return [...body.matchAll(/<!-- kbx:auto:([\w.-]+) -->/g)].map((m) => m[1]!);

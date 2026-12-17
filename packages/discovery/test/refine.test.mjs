@@ -148,3 +148,17 @@ test("judgeMerge: a person's action and a system's are never one feature", () =>
   const v = judgeMerge({ title: "Do x", description: "", features: ["FEAT-a", "FEAT-b"] }, shapes, new Map(), () => false, new Map());
   assert.match(v.why, /system action with a person's/);
 });
+
+test("strongTie: a part only two features use ties them; a widget many features use does not", async () => {
+  const { strongTie } = await import("../dist/index.js");
+  const shape = (id, title, members) => ({ id, title, summary: "", members: new Set(members), pages: new Set(), endpoints: new Set(), writes: new Set(), reads: new Set(["ENT-doc"]), journeys: new Set(), signals: {}, kind: "change", because: "", navTitle: false });
+  const byId = new Map(["CMP-viewer", "CMP-fields"].map((id) => [id, { fm: { id, type: "Component", title: id, attrs: {}, edges: {} } }]));
+  const shapes = new Map([
+    ["F1", shape("F1", "Place fields", ["CMP-viewer", "CMP-fields"])],
+    ["F2", shape("F2", "Delete a field", ["CMP-viewer", "CMP-fields"])],
+    ["F3", shape("F3", "Sign a document", ["CMP-viewer"])],
+    ["F4", shape("F4", "Send a document", ["CMP-viewer"])],
+  ]);
+  assert.match(strongTie(shapes.get("F1"), shapes.get("F2"), shapes, new Map(), () => false, byId), /same part CMP-fields/);
+  assert.equal(strongTie(shapes.get("F1"), shapes.get("F3"), shapes, new Map(), () => false, byId), undefined);
+});

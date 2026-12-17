@@ -211,3 +211,18 @@ test("an unreviewed guess's confidence follows the producer; a reviewed node's d
     await done();
   }
 });
+
+test("a block the producer stopped writing is removed with its heading; a block a human took over stays", async () => {
+  const { store, done } = await kb();
+  try {
+    const d = (blocks) => ({ id: "FEAT-b", type: "Feature", title: "B", blocks });
+    await reconcile(store, P, [d({ summary: { heading: "Summary", content: "s" }, merged: { heading: "Merged from", content: "m" } })], D);
+    await reconcile(store, P, [d({ summary: { heading: "Summary", content: "s" } })], D);
+    const body = (await store.loadAll()).nodes.find((n) => n.fm.id === "FEAT-b").body;
+    assert.equal(getAutoBlock(body, "merged"), undefined);
+    assert.doesNotMatch(body, /## Merged from/);
+    assert.equal(getAutoBlock(body, "summary"), "s");
+  } finally {
+    await done();
+  }
+});

@@ -209,6 +209,10 @@ Accepted features are `proposed`, with an `implements` link from each part, and 
 
 **Tidying.** Each feature then gets a kind from its code (access, workflow, change, system, read; navigation, display and technical are not features and stay part of their page or service), following imported helpers into the app's own packages. The model proposes merges of pieces of one goal ("Request password reset" + "Reset password" → "Reset a forgotten password"); a merge is kept only when the code ties the pieces, it does not mix a person's action with a system's, the recorded sessions do not argue against it, and the critic accepts it. New sessions (`kbx record`, `kbx journeys run`) recheck features and capabilities from the cached answers, with no new model call.
 
+## Modules from areas
+
+The static scan cuts the code into areas by URL (`login`, `signup`, `sessions`…): too small to group documents by. `kbx discover -p modules` groups them into modules ("Authentication"). Modules the code declares (NestJS/Angular modules, Django apps, `modules/` folders) are used as they are. Otherwise the code groups the areas by weighted ties (features spanning them, calls into each other's APIs, data one owns and the other uses, linked screens), and a model only names each group; a critic may reject it. Technical areas (errors, health, test endpoints) go to a Platform module. On Documenso the 15 areas became Authentication, Documents, Account Settings and Platform; Stripe and Accounts stay modules on their own.
+
 ## Capabilities from features
 
 Features say what users can do; **capabilities** group them by business purpose ("Document signing", "Billing"), and the capability BRDs hang off them. An existing app has none in its code. `kbx discover -p capabilities` asks the `generate` model to group the features, and judges each grouping with two independent sets of evidence, like a discriminator judges a generator:

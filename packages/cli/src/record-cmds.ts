@@ -326,9 +326,9 @@ async function importSessions(cfg: ResolvedConfig, store: KbStore, run: Importer
  */
 export async function recheck(cfg: ResolvedConfig, store: KbStore, run: Importer) {
   if (process.argv.includes("--no-recheck")) return;
-  const ran = ["features", "capabilities"].filter((p) => existsSync(path.join(cfg.kbAbs, "_meta", "ledger", `discovery.${p}.json`)));
+  const ran = ["features", "modules", "capabilities"].filter((p) => existsSync(path.join(cfg.kbAbs, "_meta", "ledger", `discovery.${p}.json`)));
   if (!ran.length) return;
-  console.log(pc.dim(`rechecking ${ran.join(" and ")} against the sessions (cached model answers; --no-recheck to skip)`));
+  console.log(pc.dim(`rechecking ${ran.join(", ")} against the sessions (cached model answers; --no-recheck to skip)`));
   await run(cfg, store, ran, cfg.discovery.options);
 }
 

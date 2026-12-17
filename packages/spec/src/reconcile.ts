@@ -14,7 +14,7 @@ import {
   type NodeStatus,
   type NodeType,
 } from "./schema.js";
-import { appendAutoBlock, autoBlock, hasAutoBlock, serialize, setAutoBlock, type KbStore, type ParseIssue } from "./store.js";
+import { appendAutoBlock, autoBlock, hasAutoBlock, removeAutoBlock, serialize, setAutoBlock, type KbStore, type ParseIssue } from "./store.js";
 
 /** What a producer emits (spec §5.1). */
 export interface NodeDraft {
@@ -237,6 +237,8 @@ function mergeInto(cur: KbNode, d: ReturnType<typeof normalizeDraft>, old: Ledge
     else if (!prevBlocks.has(name)) body = appendAutoBlock(body, name, b.heading, b.content);
     // else: the producer wrote it before and a human removed the markers -> human owns it now
   }
+  // a block the producer wrote before and no longer writes goes (a merge undone, a duplicate note resolved)
+  for (const name of prevBlocks) if (!(name in d.blocks)) body = removeAutoBlock(body, name);
 
   const fm: Frontmatter = {
     ...cur.fm,

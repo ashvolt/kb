@@ -128,6 +128,11 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | CAP-01 | Capabilities: a grouping the code and recorded journeys support is proposed with `realizes` links and its evidence; one whose title says nothing its features say is rejected and asked about again; a feature tied to nothing in its group is left out; the critic can reject; duplicates only where code overlaps; everything listed on the product page | as described | capabilities.test (fake models) | ✅ |
 | FT-07 | Tidying: kinds from the code (helpers followed through workspace barrels); navigation and technical features withdrawn and listed; pieces of one goal merged when the code ties them and the critic accepts; sessions that never use the pieces together undo a proposed merge from the cache, with no model call | as described | refine.test | ✅ |
 | FT-08 | A person's action and a system's are never merged | rejected | refine.test: judgeMerge | ✅ |
+| FT-09 | Code-suggested merges; a widget many features use, a shared screen or a read API is not a strong tie; a stale block is removed when its producer stops writing it | as described | refine.test: strongTie; reconcile.test | ✅ |
+| MD-01 | Modules: areas grouped by weighted code ties (helpers and rendered components followed), average linkage, data-only areas attached; a model only names groups (a group's own name preferred over an area's); technical areas to Platform; a module named like an area is that area | as described | modules.test | ✅ |
+| MD-02 | An approved module keeps its name and areas; a new area tied to it joins with no model call | as described | modules.test | ✅ |
+| MD-03 | Declared modules (modules/ folders, NestJS, Django) used as they are, with no model | as described | modules.test | ✅ |
+| MD-04 | Real model on Documenso: 15 areas -> Authentication, Documents, Account Settings, Platform; Stripe and Accounts alone | as described | manual run 2026-12-17 | ✅ |
 | FT-06 | Real model on the sample app and the Express RealWorld app | recall and precision against the answer keys | bench: features | 🟡 |
 
 ### 3.6 Summaries and the critic

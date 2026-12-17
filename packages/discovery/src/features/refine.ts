@@ -100,21 +100,32 @@ export class SourceCache {
     return ref ? this.read(path.resolve(this.repo, ref)) : Promise.resolve("");
   }
 
-  /** The member's code plus the bodies of the app's own helpers it imports and calls. */
+  /**
+   * The member's code plus the app's own code it uses: the bodies of helpers it calls, and the components it
+   * renders (<Settings />), two levels deep. A page that only wraps a component then says what the component does.
+   */
   async traced(n: KbNode | undefined): Promise<string> {
     const ref = n?.fm.evidence.code[0]?.replace(/#.*$/, "");
     if (!ref) return "";
-    const file = path.resolve(this.repo, ref);
+    return this.traceFile(path.resolve(this.repo, ref), 2, new Set());
+  }
+
+  private async traceFile(file: string, depth: number, seen: Set<string>): Promise<string> {
+    seen.add(file);
     const code = await this.read(file);
     const out = [code];
-    for (const { names, spec } of importsOf(code)) {
-      const used = names.filter((x) => new RegExp(`\\b${x}\\s*\\(`).test(code));
-      if (!used.length) continue;
+    if (depth <= 0) return code;
+    for (const { names, spec, defaultName } of importsOf(code)) {
+      const called = names.filter((x) => new RegExp(`\\b${x}\\s*\\(`).test(code));
+      const rendered = names.filter((x) => /^[A-Z]/.test(x) && new RegExp(`<${x}[\\s/>]`).test(code));
+      if (!called.length && !rendered.length) continue;
       const target = await this.resolve(spec, file);
       if (!target) continue;
-      for (const name of used.slice(0, 12)) out.push(await this.body(target, name, 3));
+      // a default import is the file's main thing: follow the whole file
+      if (defaultName && (called.includes(defaultName) || rendered.includes(defaultName)) && !seen.has(target)) out.push(await this.traceFile(target, depth - 1, seen));
+      for (const name of [...new Set([...called, ...rendered])].filter((x) => x !== defaultName).slice(0, 12)) out.push(await this.body(target, name, 3));
     }
-    return out.join("\n");
+    return out.join("\n").slice(0, 400_000);
   }
 
   private async body(file: string, name: string, depth: number): Promise<string> {
@@ -159,12 +170,14 @@ export class SourceCache {
   }
 }
 
-function importsOf(code: string): { names: string[]; spec: string }[] {
-  const out: { names: string[]; spec: string }[] = [];
+function importsOf(code: string): { names: string[]; spec: string; defaultName?: string }[] {
+  const out: { names: string[]; spec: string; defaultName?: string }[] = [];
   for (const m of code.matchAll(/import\s+(?:type\s+)?(?:(\w+)\s*,?\s*)?(?:\{([^}]*)\})?\s*from\s*["']([^"']+)["']/g)) {
     const names = [...(m[1] ? [m[1]] : []), ...(m[2] ?? "").split(",").map((x) => x.trim().split(/\s+as\s+/).pop()!.replace(/^type\s+/, "")).filter((x) => /^\w+$/.test(x))];
-    if (names.length) out.push({ names, spec: m[3]! });
+    if (names.length) out.push({ names, spec: m[3]!, defaultName: m[1] || undefined });
   }
+  // next/dynamic and lazy: const X = dynamic(() => import("./x"))
+  for (const m of code.matchAll(/(?:const|let)\s+(\w+)\s*=\s*(?:dynamic|lazy|React\.lazy)\s*\(\s*(?:async\s*)?\(\)\s*=>\s*import\(\s*["']([^"']+)["']/g)) out.push({ names: [m[1]!], spec: m[2]!, defaultName: m[1]! });
   return out;
 }
 
@@ -181,6 +194,27 @@ async function workspacePackages(repo: string): Promise<Map<string, { dir: strin
     for (const e of entries) if (e.isDirectory() && !e.name.startsWith(".") && !["node_modules", "dist", "build", "out", "coverage"].includes(e.name)) await walk(path.join(dir, e.name), depth - 1);
   };
   await walk(repo, 3);
+  return out;
+}
+
+const entityCache = new WeakMap<KbNode[], { id: string; write: RegExp; read: RegExp }[]>();
+/** ORM access to an entity in code: prisma.passwordResetToken.create(…), User.objects.filter(…), Document.findAll(…). */
+export function entityPatterns(nodes: KbNode[]): { id: string; write: RegExp; read: RegExp }[] {
+  let out = entityCache.get(nodes);
+  if (out) return out;
+  out = [];
+  for (const n of nodes) {
+    if (n.fm.type !== "Entity") continue;
+    const words = n.fm.title.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean);
+    if (!words.length) continue;
+    const pascal = words.map((w) => w[0]!.toUpperCase() + w.slice(1).toLowerCase()).join("");
+    const camel = pascal[0]!.toLowerCase() + pascal.slice(1);
+    const W = "create|createMany|update|updateMany|upsert|delete|deleteMany|save|insert|destroy|bulkCreate|remove";
+    const R = "find\\w*|count|aggregate|groupBy|get|filter|all|findAll|findOne|findByPk";
+    const access = `(?:\\.${camel}|\\b${pascal}(?:\\.objects)?)`;
+    out.push({ id: n.fm.id, write: new RegExp(`${access}\\.(?:${W})\\s*\\(`), read: new RegExp(`${access}\\.(?:${R})\\s*\\(`) });
+  }
+  entityCache.set(nodes, out);
   return out;
 }
 
@@ -223,13 +257,18 @@ export async function shapeOf(f: ShapeInput, nodes: KbNode[], byId: Map<string, 
     if (n.fm.type === "Endpoint") s.endpoints.add(m);
     for (const e of n.fm.edges.calls ?? []) if (byId.get(e)?.fm.type === "Endpoint") s.endpoints.add(e);
     if ((n.fm.edges.navigates_to ?? []).length) navigates = true;
-    const code = n.fm.type === "Endpoint" ? "" : await src.traced(n);
-    if (code) {
+    const code = await src.traced(n);
+    if (code && n.fm.type !== "Endpoint") {
       if (CODE_WRITE.test(code)) s.signals.write = true;
       if (CODE_FORM.test(code)) s.signals.form = true;
       if (CODE_READ.test(code)) s.signals.read = true;
       if (CODE_NAV.test(code)) s.signals.navigate = true;
       for (const p of patterns) if (p.re.test(code)) s.endpoints.add(p.id);
+    }
+    // data the code reaches when the static scan did not link it (ORM calls inside helpers)
+    if (code) for (const e of entityPatterns(nodes)) {
+      if (e.write.test(code)) s.writes.add(e.id);
+      else if (e.read.test(code)) s.reads.add(e.id);
     }
   }
   for (const n of nodes) {
@@ -335,6 +374,8 @@ export interface MergeVerdict {
   ties: string[];
   /** Recorded sessions that used any of the features, and those that used two or more of them. */
   sessions: { any: number; together: number };
+  /** Set when the proposed title does not fit: the title to use instead. */
+  title?: string;
 }
 
 const shared = <T>(a: Set<T>, b: Set<T>) => [...a].filter((x) => b.has(x));
@@ -357,6 +398,9 @@ export function mergeTie(a: Shape, b: Shape, adjacency: Map<string, Set<string>>
 const USER_KINDS = new Set<FeatureKind>(["access", "workflow", "change", "read"]);
 const VAGUE = new Set(["view", "views", "manage", "list", "show", "page", "pages", "data", "information", "details", "user", "users", "system", "with", "from", "into", "their", "your", "this", "that", "account"]);
 
+/** More pieces than this are not one goal: a capability, more likely. */
+export const MAX_MERGE = 4;
+
 export function judgeMerge(
   m: MergeCandidate,
   shapes: Map<string, Shape>,
@@ -366,19 +410,22 @@ export function judgeMerge(
 ): MergeVerdict | { why: string } {
   const ids = [...new Set(m.features)].filter((f) => shapes.has(f));
   if (ids.length < 2) return { why: `names fewer than 2 known features (${m.features.slice(0, 3).join(", ")})` };
+  if (ids.length > MAX_MERGE) return { why: `${ids.length} features are not one goal (a capability, more likely)` };
   const kinds = ids.map((i) => shapes.get(i)!.kind);
   if (kinds.includes("system") && kinds.some((k) => USER_KINDS.has(k))) return { why: "mixes a system action with a person's" };
+  // each piece needs strong evidence with another one: a part or API only they share, or nearly the same title
+  // (sharing data, or being used in the same session, is a capability, not one goal)
   const ties = new Map<string, string>();
   for (const a of ids)
     for (const b of ids) {
       if (a >= b) continue;
-      const t = mergeTie(shapes.get(a)!, shapes.get(b)!, adjacency, near, byId);
-      if (t) {
-        ties.set(`${a}|${b}`, t);
-      }
+      const A = shapes.get(a)!;
+      const B = shapes.get(b)!;
+      const t = strongTie(A, B, shapes, adjacency, near, byId);
+      if (t) ties.set(`${a}|${b}`, t);
     }
   const tied = ids.filter((i) => ids.some((j) => j !== i && ties.has(i < j ? `${i}|${j}` : `${j}|${i}`)));
-  if (tied.length < 2) return { why: "its features share no screen, API, data or linked parts" };
+  if (tied.length < 2) return { why: "its features share no part or API of their own, and no recorded session uses them together" };
   const dropped = ids.filter((i) => !tied.includes(i));
   if (tied.every((i) => NOT_A_FEATURE.has(shapes.get(i)!.kind))) return { why: "none of its parts is a feature (navigation or display only)" };
   // sessions: both used in recorded sessions, never in the same one, argues against one goal
@@ -392,8 +439,10 @@ export function judgeMerge(
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w.length >= 4 && !VAGUE.has(w));
-  if (words.length && !words.some((w) => text.includes(w.slice(0, Math.max(4, w.length - 3))))) return { why: `the title's words do not appear in its features (${m.title})` };
-  return { features: tied.sort(), dropped, ties: [...ties.values()], sessions: { any: any.size, together } };
+  // a title its pieces do not support falls back to the title of the piece with the most parts
+  const fits = !words.length || words.some((w) => text.includes(w.slice(0, Math.max(4, w.length - 3))));
+  const title = fits ? undefined : shapes.get([...tied].sort((x, y) => shapes.get(y)!.members.size - shapes.get(x)!.members.size || x.localeCompare(y))[0]!)!.title;
+  return { features: tied.sort(), dropped, ties: [...ties.values()], sessions: { any: any.size, together }, ...(title ? { title } : {}) };
 }
 
 export function parseMerges(raw: string): MergeCandidate[] {
@@ -416,8 +465,73 @@ async function cachedAsk<T>(llm: LlmProvider, system: string, prompt: string, di
   return out;
 }
 
-export function askMerges(llm: LlmProvider, lines: string[], dir: string): Promise<MergeCandidate[]> {
-  return cachedAsk(llm, MERGE_SYSTEM, `Features:\n${lines.join("\n")}`, dir, "merge", parseMerges);
+export function askMerges(llm: LlmProvider, lines: string[], dir: string, suggested: string[][] = []): Promise<MergeCandidate[]> {
+  const hint = suggested.length ? `\n\nThe code suggests these merges (they share parts or APIs). Merge them unless they are different goals, and name each:\n${suggested.map((g) => `- ${g.join(", ")}`).join("\n")}` : "";
+  return cachedAsk(llm, MERGE_SYSTEM, `Features:\n${lines.join("\n")}${hint}`, dir, "merge", parseMerges);
+}
+
+const titleWords = (t: string) =>
+  new Set(
+    t
+      .toLowerCase()
+      .replace(/'s\b/g, "")
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w && !["a", "an", "the", "for", "to", "of", "on", "in", "and", "or", "user", "users", "new", "your", "my"].includes(w))
+      .map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w)),
+  );
+
+/**
+ * Merges the code suggests: features that share a part, or a specific API (not a catch-all such as
+ * /api/auth/[...nextauth]), or have nearly the same title and any tie. Small models rarely propose merges on
+ * their own; these go to the model to name and to the critic to judge.
+ */
+type Near = (x: string, y: string, adj: Map<string, Set<string>>, d: number) => boolean;
+const usageCache = new WeakMap<Map<string, Shape>, Map<string, number>>();
+
+/**
+ * Evidence that two features are one goal, stronger than sharing data: a part or an API only they use (not a
+ * PDF viewer or a session API many features use, nor a catch-all route), or nearly the same title and any tie.
+ */
+export function strongTie(a: Shape, b: Shape, shapes: Map<string, Shape>, adjacency: Map<string, Set<string>>, near: Near, byId: Map<string, KbNode>): string | undefined {
+  let usage = usageCache.get(shapes);
+  if (!usage) {
+    usage = new Map();
+    for (const s of shapes.values()) for (const x of new Set([...s.members, ...s.endpoints])) usage.set(x, (usage.get(x) ?? 0) + 1);
+    usageCache.set(shapes, usage);
+  }
+  const specific = (x: string) => (usage!.get(x) ?? 0) <= Math.max(3, shapes.size / 8); // a PDF viewer used everywhere is not
+  const catchAll = (e: string) => /\/:[^/]+$/.test(routeOf(byId.get(e))) && ["ANY", ""].includes(String(byId.get(e)?.fm.attrs.method ?? "").toUpperCase());
+  const name = (i: string) => routeOf(byId.get(i)) || byId.get(i)?.fm.title || i;
+  // a shared screen (a page, or the component a page renders as its body) is not one goal: a screen holds several
+  const screen = (m: string) => byId.get(m)?.fm.type === "Page" || [...byId.values()].some((p) => p.fm.type === "Page" && (p.fm.edges.renders ?? []).includes(m));
+  const part = [...a.members].find((m) => b.members.has(m) && specific(m) && !screen(m));
+  if (part) return `same part ${name(part)}`;
+  // a write both make is one goal; a read both make (a list reloaded after an upload) is not
+  const api = [...a.endpoints].find((e) => b.endpoints.has(e) && specific(e) && !catchAll(e) && WRITE_METHODS.has(String(byId.get(e)?.fm.attrs.method ?? "").toUpperCase()));
+  if (api) return `same API ${name(api)}`;
+  const A = titleWords(a.title);
+  const B = titleWords(b.title);
+  const inter = [...A].filter((w) => B.has(w)).length;
+  const t = inter / new Set([...A, ...B]).size >= 0.6 ? mergeTie(a, b, adjacency, near, byId) : undefined;
+  return t ? `nearly the same title; ${t}` : undefined;
+}
+
+export function suggestMerges(shapes: Map<string, Shape>, adjacency: Map<string, Set<string>>, near: Near, byId: Map<string, KbNode>): string[][] {
+  const ids = [...shapes.keys()].sort();
+  const strong = (a: Shape, b: Shape) => !!strongTie(a, b, shapes, adjacency, near, byId);
+  const of = new Map(ids.map((i) => [i, i]));
+  const find = (i: string): string => (of.get(i) === i ? i : find(of.get(i)!));
+  for (let i = 0; i < ids.length; i++)
+    for (let j = i + 1; j < ids.length; j++) {
+      const a = shapes.get(ids[i]!)!;
+      const b = shapes.get(ids[j]!)!;
+      if ((a.kind === "system") !== (b.kind === "system")) continue;
+      const ra = find(ids[i]!);
+      const rb = find(ids[j]!);
+      if (ra === rb || ids.filter((x) => find(x) === ra || find(x) === rb).length > MAX_MERGE) continue;
+      if (strong(a, b)) of.set(rb, ra);
+    }
+  return [...new Set(ids.map(find))].map((r) => ids.filter((x) => find(x) === r)).filter((g) => g.length >= 2);
 }
 
 /** The critic sees code ties and session counts; its answer is cached by the merge alone, so new sessions re-ask it. */

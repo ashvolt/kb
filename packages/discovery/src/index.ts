@@ -18,8 +18,9 @@ export { quoteSupport, parseExtraction, isOpenDecision, questionGrounded, cleanQ
 export { cleanTranscript, docxText, chunkText, kindOf, extractText } from "./intake/text.js";
 export { pdfText } from "./intake/pdf.js";
 export { capabilitiesPlugin, CAPABILITIES_PLUGIN_ID, CAPABILITIES_PROMPT_VERSION, footprint, codeTie, journeyTie, judgeCapability, judgeDuplicates, similarTitles, parseCapabilities, type CapabilityCandidate, type CapabilitiesOptions } from "./capabilities/plugin.js";
+export { modulesPlugin, MODULES_PLUGIN_ID, MODULES_PROMPT_VERSION, clusterAreas, tieWeights, titleFits, declaredModules, parseModules, topModuleOf, type ModuleCandidate, type ModulesOptions } from "./modules/plugin.js";
 export { featuresPlugin, FEATURES_PLUGIN_ID, parseFeatures, judge, undirected as partsGraph, type FeaturesOptions, type FeatureCandidate } from "./features/plugin.js";
-export { judgeMerge, parseMerges, shapeOf, endpointPatterns, describeShape, NOT_A_FEATURE, KIND_LABEL, REFINE_PROMPT_VERSION, type FeatureKind, type Shape, type MergeCandidate, type MergeVerdict } from "./features/refine.js";
+export { judgeMerge, mergeTie, strongTie, suggestMerges, SourceCache, parseMerges, shapeOf, endpointPatterns, describeShape, NOT_A_FEATURE, KIND_LABEL, REFINE_PROMPT_VERSION, type FeatureKind, type Shape, type MergeCandidate, type MergeVerdict } from "./features/refine.js";
 export * from "./interview/interview.js";
 export { figmaPlugin, FIGMA_PLUGIN_ID, figmaKey, figmaNodeUrl, type FigmaOptions } from "./figma/plugin.js";
 export { docsPlugin, DOCS_PLUGIN_ID, DOCS_PROMPT_VERSION, checkAnswer, writtenSections, type DocsOptions, type WrittenSection } from "./docs/plugin.js";
