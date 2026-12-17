@@ -25,6 +25,8 @@ export interface Timed {
   screen?: string;
   /** The step was named with "Mark step" just before it. */
   mark?: string;
+  /** Messages the app showed after the step. */
+  shows?: string[];
 }
 
 export type RawStep = Timed &

@@ -52,9 +52,17 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
   // pages that show an implementing component (renders, transitively)
   const rendersOf = new Map<string, string[]>();
   for (const n of nodes) for (const c of n.fm.edges.renders ?? []) rendersOf.set(c, [...(rendersOf.get(c) ?? []), n.fm.id]);
-  const pageIds = new Set<string>();
-  for (const n of implementing) {
-    const stack = [n.fm.id];
+  // endpoints of the feature: the screens whose actions call them show it too
+  const featApis = new Set(nodes.filter((n) => live(n) && n.fm.type === "Endpoint" && (n.fm.edges.implements ?? []).includes(fid)).map((n) => n.fm.id));
+  const seeds = [
+    ...implementing.map((n) => n.fm.id),
+    ...nodes.filter((n) => live(n) && n.fm.type === "Interaction" && (n.fm.edges.calls ?? []).some((e) => featApis.has(e))).flatMap((n) => n.fm.edges.part_of ?? []),
+  ];
+  // recorded runs (kbx record, traces, test runs) that reached the feature's screens or called its APIs
+  const flows = recordedFlows(nodes, featApis);
+  const pageIds = new Set<string>(flows.flatMap((fl) => fl.apiPages));
+  for (const seed of seeds) {
+    const stack = [seed];
     const seen = new Set<string>();
     while (stack.length) {
       const id = stack.pop()!;
@@ -66,6 +74,22 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
   }
   const pages = [...pageIds].map((id) => byId.get(id)).filter(live).filter((p) => typeof p.fm.attrs.route === "string");
   if (!pages.length) return undefined;
+  const mine = new Set(pages.map((p) => p.fm.id));
+  // walks a person (or a test) did first; the autopilot's walks only when there is nothing else
+  const reaching = flows.filter((fl) => fl.pages.some((id) => mine.has(id)));
+  const walks = [...reaching.filter((fl) => !fl.auto), ...reaching.filter((fl) => fl.auto)].slice(0, 2);
+  // the pages a walk passes on its way in (before the feature's first screen) are where a test can start
+  const hasId = (id: string) => /[:*{]/.test(String(byId.get(id)?.fm.attrs.route ?? ""));
+  for (const w of walks) {
+    // only needed when the first screen of the feature the walk reaches has an id in its route
+    const first = w.pages.find((id) => mine.has(id));
+    if (!first || !hasId(first)) continue;
+    for (const id of w.pages) {
+      if (mine.has(id)) break;
+      const pg = byId.get(id);
+      if (live(pg) && typeof pg.fm.attrs.route === "string") mine.add(id), pages.push(pg);
+    }
+  }
 
   const shown = (page: KbNode) => {
     const set = new Set([page.fm.id]);
@@ -90,6 +114,8 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
     const acts = nodes.filter((n) => live(n) && n.fm.type === "Interaction" && (n.fm.edges.part_of ?? []).some((x) => here.has(x))).sort((a, b) => a.fm.id.localeCompare(b.fm.id));
     for (const a of acts) {
       const el = (a.fm.attrs.element ?? {}) as { label?: string; control?: string; tag?: string; testId?: string };
+      // an action a test cannot find (no label, control or test id) and that shows nothing is noise
+      if (!el.label && !el.control && !el.testId && !(a.fm.edges.calls ?? []).length && !((a.fm.attrs.validations ?? []) as unknown[]).length && !((a.fm.attrs.reactions ?? []) as unknown[]).length) continue;
       if (el.label) f.labels.add(normLabel(el.label)), addText(el.label);
       if (el.control) f.controls.add(el.control);
       if (el.testId) f.testIds.add(el.testId);
@@ -120,6 +146,25 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
       if (typeof fm.fm.attrs.submit === "string") f.labels.add(normLabel(fm.fm.attrs.submit)), addText(fm.fm.attrs.submit);
     }
   }
+  if (walks.length) lines.push("", "Recorded walk-throughs (what a person did in the running app; their labels and routes may be used):");
+  for (const w of walks) {
+    lines.push(`- ${w.title}:`);
+    for (const st of w.steps) {
+      lines.push(`  - ${st.text}`);
+      const click = st.text.match(/^(?:click|submit|select) “(.+)”/);
+      if (click) f.labels.add(normLabel(click[1]!)), addText(click[1]);
+      const ctrl = st.text.match(/^fill `(.+)`/);
+      if (ctrl) f.controls.add(ctrl[1]!.replace(/\\_/g, "_"));
+      const lab = st.text.match(/^fill “(.+)”/);
+      if (lab) f.labels.add(normLabel(lab[1]!)), addText(lab[1]);
+      if (st.shows) addText(st.shows);
+      if (st.endpoint) {
+        const e = byId.get(st.endpoint);
+        if (e && typeof e.fm.attrs.path === "string") f.endpoints.push({ id: e.fm.id, template: e.fm.attrs.path, method: String(e.fm.attrs.method ?? "").toUpperCase() || undefined });
+      }
+    }
+  }
+
   // what must hold: acceptance criteria and rules of the feature
   const linked = (n: KbNode) => Object.values(n.fm.edges).some((ids) => (ids ?? []).includes(fid)) || Object.values(feature.fm.edges).some((ids) => (ids ?? []).includes(n.fm.id));
   const acs = nodes.filter((n) => live(n) && n.fm.type === "AcceptanceCriteria" && linked(n));
@@ -133,6 +178,44 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
   f.endpoints = f.endpoints.filter((e, i, xs) => xs.findIndex((x) => x.id === e.id) === i);
   f.text = lines.join("\n");
   return f;
+}
+
+type FlowStepAttr = { kind: string; text: string; page?: string; endpoint?: string; shows?: string[] };
+interface RecordedFlow {
+  title: string;
+  /** Walked by the autopilot (it only looks; nothing is changed). */
+  auto: boolean;
+  /** Pages in the order the walk reached them. */
+  pages: string[];
+  /** Pages on which a call to one of the feature's APIs happened. */
+  apiPages: string[];
+  /** The steps, actions and the calls they made, shortened. */
+  steps: { text: string; endpoint?: string; shows?: string }[];
+}
+
+function recordedFlows(nodes: KbNode[], apis: Set<string>): RecordedFlow[] {
+  const out: RecordedFlow[] = [];
+  for (const n of nodes) {
+    if (n.fm.type !== "UserFlow" || n.fm.status === "deprecated" || n.fm.status === "stale") continue;
+    if (!["recording", "trace", "har"].includes(String(n.fm.attrs.source ?? ""))) continue;
+    const steps = (n.fm.attrs.steps ?? []) as FlowStepAttr[];
+    const fl: RecordedFlow = { title: n.fm.title, auto: n.fm.attrs.mode === "auto", pages: [], apiPages: [], steps: [] };
+    let at: string | undefined;
+    for (const s of steps) {
+      if (s.page && (s.kind === "open" || s.kind === "see")) {
+        at = s.page;
+        if (fl.pages[fl.pages.length - 1] !== at) fl.pages.push(at);
+      }
+      if (s.kind === "call") {
+        if (s.endpoint && apis.has(s.endpoint) && at && !fl.apiPages.includes(at)) fl.apiPages.push(at);
+        // the calls that matter: the feature's own, and anything that changes data
+        if (s.endpoint && (apis.has(s.endpoint) || !/^GET /.test(s.text))) fl.steps.push({ text: `  → ${s.text}`, endpoint: s.endpoint });
+      } else fl.steps.push({ text: s.text.replace(/\\([_*`])/g, "$1") });
+      for (const m of s.shows ?? []) fl.steps.push({ text: `  ← the app shows “${m}”`, shows: m });
+    }
+    if (fl.steps.length) out.push({ ...fl, steps: fl.steps.slice(0, 40) });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- the plan the model writes
@@ -306,7 +389,8 @@ Write the happy path first: the user completes the feature and the app confirms 
 Use only names, routes, APIs and messages that appear in the facts, exactly as written. Never invent a label, test id, route, API or message. If the facts are not enough for a test, leave the test out.
 Start each test with goto to a page whose route has no id. Values typed into fields are yours to choose; add \${run} to names that must be unique, e.g. "Demo \${run}".
 Answer with JSON only:
-{"tests":[{"name":"creates an order","covers":["AC-…"],"steps":[{"goto":"/orders"},{"fill":{"label":"Customer email"},"value":"test+\${run}@example.com"},{"click":{"role":"button","name":"Create order"}},{"expectApi":{"method":"POST","path":"/api/orders","status":201}},{"expectUrl":"/orders/:id"},{"expectText":"Order created"}]}]}
+{"tests":[{"name":"<what the user achieves>","covers":["<AC id from the facts>"],"steps":[{"goto":"<route without an id, from the facts>"},{"click":{"role":"link","name":"<label from the facts>"}},{"fill":{"label":"<field label from the facts>"},"value":"<your value>"},{"click":{"role":"button","name":"<button label from the facts>"}},{"expectApi":{"method":"<METHOD>","path":"<API path from the facts>"}},{"expectText":"<message from the facts>"}]}]}
+Every <…> above is a placeholder: replace it with a name from the facts. A recorded walk-through shows a way into a page whose route has an id: start where it starts and click what it clicked.
 Locators: {"testId":…}, {"role":"button|link|tab|checkbox|radio|combobox|textbox|menuitem","name":…}, {"label":…}, {"control":…} (a form control name), {"text":…}.
 Steps: goto, click, fill (+value), check, select (+value), expectUrl (a route), expectApi ({method, path, status?}), expectText.`;
 
@@ -379,6 +463,11 @@ export async function generateJourneyTests(o: GenerateOptions): Promise<Generate
       try {
         raw = await o.llm.complete({ system: SYSTEM, prompt: round === 0 ? prompt : `${prompt}\n\nYour last plan used things the facts do not contain:\n${problems.map((p) => `- ${p}`).join("\n")}\nAnswer again with only what the facts contain.`, maxTokens: 4000 });
       } catch (e) {
+        // a broken answer (cut off, repeating itself) is asked once more
+        if (round === 0) {
+          problems = [`no usable answer (${(e as Error).message}); keep the plan short`];
+          continue;
+        }
         return void report.refused.push({ feature: feature.fm.id, why: `no answer from the model (${(e as Error).message})` });
       }
       let plan: PlanTest[];
@@ -391,8 +480,20 @@ export async function generateJourneyTests(o: GenerateOptions): Promise<Generate
       problems = [];
       refusedTests = [];
       tests = [];
-      for (const t of plan) {
-        const p = checkTest(t, facts);
+      for (const t0 of plan) {
+        let t = t0;
+        let p = checkTest(t, facts);
+        // a message the KB has never seen is left out when the test still checks something else
+        const unknownText = (s: PlanStep) => "expectText" in s && !facts.texts.has(normLabel(String(s.expectText)));
+        if (p.length && Array.isArray(t?.steps) && t.steps.some(unknownText)) {
+          const kept = { ...t, steps: t.steps.filter((s) => !unknownText(s)) };
+          const q = checkTest(kept, facts);
+          if (!q.length) {
+            refusedTests.push(`${t.name}: left out ${t.steps.filter(unknownText).map((s) => `"${(s as { expectText: string }).expectText}"`).join(", ")} (a message the KB has not seen)`);
+            t = kept;
+            p = q;
+          }
+        }
         if (p.length) {
           problems.push(...p);
           refusedTests.push(`${t?.name ?? "?"}: ${p[0]}`);

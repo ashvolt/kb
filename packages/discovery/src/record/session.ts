@@ -56,6 +56,8 @@ export interface SessionStep {
   shot?: string;
   /** API calls this step caused. */
   calls?: CallInfo[];
+  /** Messages the app showed after the step (toasts, alerts), emails and long numbers scrubbed. */
+  shows?: string[];
 }
 
 export interface BackgroundCall {
@@ -91,7 +93,9 @@ export interface RecordedSession {
 
 /** What the page script reports (times are epoch ms). */
 export interface RawEvent {
-  kind: "click" | "fill" | "check" | "select" | "submit" | "route";
+  kind: "click" | "fill" | "check" | "select" | "submit" | "route" | "message";
+  /** message: what the app showed (a toast, an alert). */
+  text?: string;
   t: number;
   target?: SessionTarget & Record<string, unknown>;
   /** route: location.pathname (scrubbed here). */
@@ -199,6 +203,12 @@ export function buildSession(o: BuildOptions): RecordedSession {
   const steps: (SessionStep & { at: number; ev: number })[] = [];
   for (const { e, i } of evs) {
     const prev = steps[steps.length - 1];
+    if (e.kind === "message") {
+      // to the step it answered: shown within a few seconds of it
+      const text = clip(e.text?.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<email>").replace(/\d{4,}/g, "#"), 120);
+      if (prev && text && e.t - prev.at <= correlate * 3 && !(prev.shows ?? []).includes(text)) (prev.shows ??= []).push(text);
+      continue;
+    }
     if (e.kind === "route") {
       if (!e.path) continue;
       const p = scrubPath(e.path);

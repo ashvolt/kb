@@ -204,7 +204,7 @@ export function parseSession(json: string, file: string, absFile: string): RawJo
   const steps: RawStep[] = [];
   const markAt = new Map(s.marks.map((m) => [m.atStep, m.label]));
   for (const x of s.steps) {
-    const timed = { t: x.t, ...(x.shot ? { shot: x.shot } : {}), ...(markAt.has(x.n) ? { mark: markAt.get(x.n) } : {}) };
+    const timed = { t: x.t, ...(x.shot ? { shot: x.shot } : {}), ...(markAt.has(x.n) ? { mark: markAt.get(x.n) } : {}), ...(x.shows?.length ? { shows: x.shows } : {}) };
     const screen = x.heading ?? x.title;
     if (x.kind === "open") steps.push({ kind: "open", path: scrubPath(x.path ?? "/"), ...timed, ...(screen ? { screen } : {}) });
     else if (x.kind === "see") steps.push({ kind: "see", path: scrubPath(x.path ?? "/"), ...timed, ...(screen ? { screen } : {}) });

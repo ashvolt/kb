@@ -17,6 +17,13 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **record 1.3.0, journeys 1.3.0, journeys-generate 1.1.0: messages, and tests from what was recorded.** The recorder
+  keeps the messages the app shows after a step (toasts and alerts: `role=alert|status`, `aria-live`; route
+  announcers left out; emails and long numbers scrubbed); flow pages show them in the step table and the sequence
+  diagram. `kbx journeys generate` finds a feature's screens through its APIs too (the actions and recorded runs
+  that call them), and gives the model the recorded walk-throughs: the way into pages with an id, and the labels,
+  fields and messages a person met. An invented message is left out of a test that still checks something else,
+  a broken model answer is asked once more, and the prompt's example has only placeholders (a 7B model copied it).
 - **record 1.2.0, journeys 1.2.1: fixes from a live Documenso run.** `kbx record` and `kbx record --auto` import
   their sessions again (the `--import`/`--no-import` pair left the flag unset). The autopilot takes ids from the
   app's own JSON lists (`GET /api/documents` → `/documents/1`) for apps that open rows by script, logs in with a

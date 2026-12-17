@@ -64,6 +64,8 @@ export interface FlowStep {
   screen?: string;
   /** "Mark step" label starting here. */
   mark?: string;
+  /** Messages the app showed after the step. */
+  shows?: string[];
 }
 
 const DEFAULT_TESTS = ["**/*.{spec,test,e2e}.{ts,js,mjs,cjs,tsx,jsx}", "**/*.cy.{ts,js,tsx,jsx}"];
@@ -290,6 +292,7 @@ function linkSteps(j: RawJourney, kb: Kb): FlowStep[] {
     ...(s.shot ? { shot: s.shot } : {}),
     ...(s.screen ? { screen: s.screen } : {}),
     ...(s.mark ? { mark: s.mark } : {}),
+    ...(s.shows?.length ? { shows: s.shows } : {}),
   });
   for (const s of j.steps) {
     switch (s.kind) {
@@ -522,7 +525,7 @@ function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
     const status = cs.map((c) => (c.failed ? `⚠️ ${escapeMd(c.failed)}` : c.status !== undefined ? (c.status >= 400 ? `⚠️ ${c.status}` : String(c.status)) : "")).join("<br>");
     const ms = cs.map((c) => (c.ms !== undefined ? String(c.ms) : "")).join("<br>");
     const shot = s.shot ? `![step ${shownN}](${path.posix.relative(from, s.shot)})` : "";
-    const step = `${s.mark ? `**${escapeMd(s.mark)}**<br>` : ""}${escapeMd(s.text)}${s.unmatched && s.kind !== "open" && s.kind !== "see" ? " _(not in the KB)_" : ""}`;
+    const step = `${s.mark ? `**${escapeMd(s.mark)}**<br>` : ""}${escapeMd(s.text)}${s.unmatched && s.kind !== "open" && s.kind !== "see" ? " _(not in the KB)_" : ""}${(s.shows ?? []).map((m) => `<br>shows “${escapeMd(m)}”`).join("")}`;
     const scr = s.kind === "open" || s.kind === "see" ? (s.page ? link(s.page) : `${escapeMd(s.screen ?? "")} _(no page in the KB)_`) : screen ? link(screen) : "";
     lines.push(`| ${shownN} | ${clock(s.t)} | ${step} | ${scr} | ${s.interaction ? link(s.interaction) : ""} | ${api} | ${status} | ${ms} | ${shot} |`);
   }
@@ -551,6 +554,7 @@ function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
       seq.push(`  ${cur}->>API: ${mm(c.text.replace(/ \(\d+\)$/, ""))}`);
       seq.push(`  API-->>${cur}: ${[c.failed ? "failed" : c.status, c.ms !== undefined ? `${c.ms} ms` : ""].filter((x) => x !== undefined && x !== "").join(", ") || "done"}`);
     }
+    for (const m of s.shows ?? []) seq.push(`  ${cur ?? part(undefined)}-->>U: “${mm(m)}”`);
   }
   if (seq.length) {
     const declared = [...parts].map(([k, alias]) => `  participant ${alias} as ${mm(k.startsWith("?") ? k.slice(1).replace(/^(open|arrive at) /, "") : title(k))}`);

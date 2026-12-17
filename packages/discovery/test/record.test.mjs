@@ -86,6 +86,26 @@ async function project() {
   return { root, store, done: () => rm(root, { recursive: true, force: true }) };
 }
 
+test("buildSession: messages the app showed go to the step they answered, scrubbed", () => {
+  const T0 = Date.parse("2027-01-15T10:00:00Z");
+  const s = buildSession({
+    title: "Save",
+    baseUrl: "http://localhost:3000",
+    startedAt: T0,
+    stoppedAt: T0 + 20000,
+    events: [
+      { kind: "route", t: T0, path: "/settings" },
+      { kind: "click", t: T0 + 1000, target: { label: "Save", role: "button" } },
+      { kind: "message", t: T0 + 1400, text: "Saved jane@example.com as 123456" },
+      { kind: "message", t: T0 + 1500, text: "Saved jane@example.com as 123456" },
+      { kind: "message", t: T0 + 15000, text: "Session expires soon" },
+    ],
+    calls: [],
+  });
+  assert.deepEqual(s.steps[1].shows, ["Saved <email> as #"]);
+  assert.equal(s.steps.length, 2);
+});
+
 test("import: a session becomes a UserFlow with a step table, sequence and screen flow, screenshots as assets", async () => {
   const { root, store, done } = await project();
   try {

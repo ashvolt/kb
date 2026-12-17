@@ -150,6 +150,63 @@ test("generate: nothing usable after the repair round: no file, the reason repor
   }
 });
 
+test("facts: a feature found through its API, entered the way a recording went", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-jgen-"));
+  try {
+    const store = new KbStore(path.join(root, "kb"));
+    await reconcile(store, "discovery.static", [
+      { id: "FEAT-rename", type: "Feature", title: "Rename a project" },
+      { id: "PAGE-list", type: "Page", title: "Projects", attrs: { route: "/projects" } },
+      { id: "PAGE-edit", type: "Page", title: "Edit project", attrs: { route: "/projects/:id/edit" } },
+      { id: "API-put", type: "Endpoint", title: "PUT /api/projects/:id", attrs: { method: "PUT", path: "/api/projects/:id" }, edges: { implements: ["FEAT-rename"] } },
+    ]);
+    await reconcile(store, "discovery.journeys", [
+      {
+        id: "FLOW-rename",
+        type: "UserFlow",
+        title: "Rename",
+        attrs: {
+          source: "recording",
+          mode: "manual",
+          steps: [
+            { n: 1, kind: "open", text: "open /projects", page: "PAGE-list" },
+            { n: 2, kind: "click", text: "click “Demo”" },
+            { n: 3, kind: "see", text: "arrive at /projects/:param/edit", page: "PAGE-edit" },
+            { n: 4, kind: "fill", text: "fill “Name”" },
+            { n: 5, kind: "click", text: "click “Save”" },
+            { n: 6, kind: "call", text: "PUT /api/projects/:param (200)", endpoint: "API-put" },
+            { n: 7, kind: "call", text: "GET /api/me (200)" },
+          ],
+        },
+      },
+    ]);
+    const { nodes } = await store.loadAll();
+    const f = journeyFacts(nodes, nodes.find((n) => n.fm.id === "FEAT-rename"));
+    assert.ok(f, "found through the recording");
+    assert.match(f.text, /Page "Projects" at route \/projects\n/);
+    assert.match(f.text, /Recorded walk-throughs[\s\S]*click “Demo”[\s\S]*→ PUT \/api\/projects\/:param \(200\)/);
+    assert.doesNotMatch(f.text, /GET \/api\/me/);
+    const plan = { name: "renames", steps: [{ goto: "/projects" }, { click: { text: "Demo" } }, { fill: { label: "Name" }, value: "New ${run}" }, { click: { role: "button", name: "Save" } }, { expectApi: { method: "PUT", path: "/api/projects/:id" } }] };
+    assert.deepEqual(checkTest(plan, f), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("generate: an invented message is left out when the test still checks something else", async () => {
+  const { root, nodes } = await setup();
+  try {
+    const f = fakeLlm([{ tests: [{ ...GOOD, steps: [...GOOD.steps, { expectText: "Hooray, all done" }] }] }]);
+    const r = await generateJourneyTests({ nodes: await nodes(), repo: root, llm: f.llm, only: ["FEAT-create-project"] });
+    assert.equal(f.prompts.length, 1);
+    assert.equal(r.written[0].tests, 1);
+    assert.match(r.written[0].refused[0], /left out "Hooray, all done"/);
+    assert.doesNotMatch(await readFile(path.join(root, "e2e/kbx/create-project.spec.ts"), "utf8"), /Hooray/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("run: Playwright Test with the generated config, base URL, login and results folder", () => {
   const c = journeyRunCommand({ repo: "/app", baseUrl: "http://localhost:4200", storageState: "/app/.kbx/auth/admin.json", resultsDir: "/app/.kbx/test-results", headed: true, grep: "creates" });
   assert.equal(c.cmd, "npx");

@@ -140,6 +140,39 @@ document.addEventListener("input", (e) => {
 }, true);
 document.addEventListener("focusout", (e) => { if (e.target instanceof Element) filled.delete(e.target); }, true);
 
+// ------------------------------------------------------------- messages the app shows (toasts, alerts)
+// only their text, once each, and only from regions the page marks as announcements
+const LIVE = '[role=alert],[role=status],[aria-live]:not([aria-live=off]),[role=alertdialog]';
+const said = new Map();
+const announce = (el) => {
+  const box = el.closest && el.closest(LIVE);
+  if (!box || box.closest("kbx-recorder,kbx-login-prompt,next-route-announcer,#__next-route-announcer__,#gatsby-announcer,#svelte-announcer")) return;
+  const text = clip((box.innerText || "").replace(/\s+/g, " "));
+  // route announcers read out the new page's title: that is the screen, not a message
+  if (!text || text.length < 2 || text === clip(document.title.replace(/\s+/g, " "))) return;
+  const t = now();
+  if (said.has(text) && t - said.get(text) < 3000) return;
+  said.set(text, t);
+  send({ kind: "message", t, text });
+};
+// checked in batches: a busy page changes text all the time
+const pending = new Set();
+let flush = null;
+const queue = (el) => {
+  pending.add(el);
+  flush = flush || setTimeout(() => { flush = null; const els = [...pending]; pending.clear(); for (const x of els) announce(x); }, 200);
+};
+const watcher = new MutationObserver((ms) => {
+  for (const m of ms) {
+    const n = m.type === "characterData" ? m.target.parentElement : m.target;
+    if (n instanceof Element && n.closest(LIVE)) queue(n);
+    for (const a of m.addedNodes || []) if (a instanceof Element) { if (a.matches(LIVE)) queue(a); else for (const x of a.querySelectorAll(LIVE)) queue(x); }
+  }
+});
+// the init script runs before the document has an element to watch
+const watch = () => (document.documentElement ? watcher.observe(document.documentElement, { childList: true, subtree: true, characterData: true }) : setTimeout(watch, 20));
+watch();
+
 // ------------------------------------------------------------- routes
 let lastPath = null;
 const route = () => {
