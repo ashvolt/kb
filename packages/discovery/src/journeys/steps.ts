@@ -45,6 +45,8 @@ export interface RawJourney {
   /** True for e2e tests (they also become TestCase nodes); false for recordings. */
   test: boolean;
   steps: RawStep[];
+  /** Extra nodes the test verifies (a generated test's feature, the criteria it covers). */
+  verifies?: string[];
   /** A kbx recorded session: actions were observed, not inferred from requests. */
   session?: {
     /** Absolute folder of the session (screenshots are relative to it). */

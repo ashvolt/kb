@@ -485,6 +485,13 @@ The steps below are the order that works on a real repository, for example an An
 
    The flow page (`kb/functional/flows/FLOW-create-project.md`) gets each step with its time, the API calls it caused with status and duration, a screenshot, and sequence and screen-flow diagrams. kbx keeps which element you used, never what you typed. Set `discovery.options.record` (`baseUrl`, `start`, `roles`, `apiOrigins` for an API on another port) or let it use the runtime settings. Log in with a test account: screenshots show the screen. The autopilot never submits a form or sends a changing request; pages with an id in the route need a link to them on an earlier page, or `"sampleIds": { "/projects/:id": ["demo-1"] }`.
 
+   For the workflows that create or change data, let kbx write the tests instead (needs a model on the `generate` route, and `@playwright/test` in the app):
+
+   ```sh
+   kbx journeys generate FEAT-create-project   # e2e/kbx/create-project.spec.ts: review it, edit freely (kbx keeps your edits)
+   kbx journeys run --role admin               # against a test environment ("testEnvironment": true), with tracing; imports the runs
+   ```
+
 Then adjust `kbx.config.json`:
 
 - `discovery.plugins`: add `"runtime"` and set `discovery.options.runtime` (`baseUrl`, optionally `start` and a login) to crawl the running app ([Runtime discovery](../README.md#runtime-discovery-crawler)).

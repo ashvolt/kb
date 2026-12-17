@@ -1,0 +1,160 @@
+// kbx journeys generate / run: test plans checked against the KB, rendered to Playwright code, stamped
+// (edited files kept), linked back as TestCases; the run command. Run: pnpm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { KbStore, reconcile } from "@kbx/spec";
+import { checkTest, generateJourneyTests, journeyFacts, journeyRunCommand, journeysPlugin, readStamp, runDiscovery } from "../dist/index.js";
+
+const KB = [
+  { id: "FEAT-create-project", type: "Feature", title: "Create a project" },
+  { id: "PAGE-new", type: "Page", title: "New project", attrs: { route: "/projects/new" }, edges: { implements: ["FEAT-create-project"], renders: ["CMP-new"] } },
+  { id: "PAGE-project", type: "Page", title: "Project", attrs: { route: "/projects/:id" } },
+  { id: "CMP-new", type: "Component", title: "NewProjectComponent" },
+  { id: "API-post", type: "Endpoint", title: "POST /api/projects", attrs: { method: "POST", path: "/api/projects" } },
+  {
+    id: "ACT-create",
+    type: "Interaction",
+    title: "Create project",
+    attrs: {
+      event: "click",
+      element: { tag: "button", label: "Create project" },
+      validations: [{ field: "name", rule: "required", message: "Name is required" }],
+      reactions: [
+        { kind: "navigate", text: "/projects/:id", branch: "success" },
+        { kind: "message", text: "Project created", branch: "success" },
+      ],
+    },
+    edges: { part_of: ["CMP-new"], calls: ["API-post"] },
+  },
+  { id: "FORM-new", type: "Form", title: "New project", attrs: { fields: [{ name: "name", label: "Project name", type: "text", required: true }], submit: "Create project" }, edges: { part_of: ["PAGE-new"] } },
+  { id: "AC-name-required", type: "AcceptanceCriteria", title: "A project needs a name", edges: { part_of: ["FEAT-create-project"] } },
+  { id: "FEAT-no-screens", type: "Feature", title: "Nightly export" },
+];
+
+const GOOD = {
+  name: "creates a project",
+  covers: ["AC-name-required", "AC-made-up"],
+  steps: [
+    { goto: "/projects/new" },
+    { fill: { label: "Project name" }, value: "Demo ${run}" },
+    { click: { role: "button", name: "Create project" } },
+    { expectApi: { method: "POST", path: "/api/projects", status: 201 } },
+    { expectUrl: "/projects/:id" },
+    { expectText: "Project created" },
+  ],
+};
+const EMPTY = { name: "needs a name", covers: ["AC-name-required"], steps: [{ goto: "/projects/new" }, { click: { role: "button", name: "Create project" } }, { expectText: "Name is required" }] };
+const INVENTED = { name: "archives", steps: [{ goto: "/projects/new" }, { click: { role: "button", name: "Archive" } }, { expectApi: { method: "DELETE", path: "/api/projects/:id" } }] };
+
+async function setup() {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-jgen-"));
+  const store = new KbStore(path.join(root, "kb"));
+  await reconcile(store, "discovery.static", KB);
+  return { root, store, nodes: async () => (await store.loadAll()).nodes };
+}
+
+function fakeLlm(answers) {
+  const prompts = [];
+  return {
+    prompts,
+    llm: { name: "fake", isLocal: true, ping: async () => true, complete: async ({ prompt }) => (prompts.push(prompt), "```json\n" + JSON.stringify(answers[Math.min(prompts.length - 1, answers.length - 1)]) + "\n```") },
+  };
+}
+
+test("facts and checks: a plan may only use what the KB has seen", async () => {
+  const { root, nodes } = await setup();
+  try {
+    const ns = await nodes();
+    const f = journeyFacts(ns, ns.find((n) => n.fm.id === "FEAT-create-project"));
+    assert.match(f.text, /Page "New project" at route \/projects\/new/);
+    assert.match(f.text, /action "Create project" \(button, click\); calls POST \/api\/projects/);
+    assert.match(f.text, /checks field "name": required; shows "Name is required"/);
+    assert.match(f.text, /on success: shows "Project created"/);
+    assert.match(f.text, /form "New project": Project name \(name name, text, required\); submit button "Create project"/);
+    assert.match(f.text, /AC-name-required: A project needs a name/);
+    assert.equal(journeyFacts(ns, ns.find((n) => n.fm.id === "FEAT-no-screens")), undefined);
+    assert.deepEqual(checkTest(GOOD, f), []);
+    assert.deepEqual(checkTest(EMPTY, f), []);
+    assert.deepEqual(checkTest(INVENTED, f), ['"archives" step 2: no element named "Archive" in the KB', '"archives" step 3: DELETE /api/projects/:id is not an API these screens call']);
+    assert.match(checkTest({ name: "x", steps: [{ goto: "/projects/:id" }, { click: { label: "Project name" } }, { expectText: "Done!" }] }, f).join(" "), /step 1: no page at \/projects\/:id.*no message or label "Done!"/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("generate: refused tests are asked again once, the rest written as Playwright code; stamps keep edits", async () => {
+  const { root, store, nodes } = await setup();
+  try {
+    // first answer has an invented test; the repair round drops it
+    const f1 = fakeLlm([{ tests: [GOOD, INVENTED] }, { tests: [GOOD, EMPTY] }]);
+    const r = await generateJourneyTests({ nodes: await nodes(), repo: root, llm: f1.llm, baseUrl: "http://localhost:4200" });
+    assert.equal(f1.prompts.length, 2);
+    assert.match(f1.prompts[1], /no element named "Archive" in the KB/);
+    assert.deepEqual(r.written.map((w) => `${w.file} ${w.tests}`), ["e2e/kbx/create-project.spec.ts 2"]);
+    assert.deepEqual(r.skipped, ["FEAT-no-screens"]);
+    assert.equal(r.config, "e2e/kbx/playwright.config.ts");
+    const file = path.join(root, "e2e/kbx/create-project.spec.ts");
+    const code = await readFile(file, "utf8");
+    assert.match(code, /^\/\/ kbx:journey FEAT-create-project inputs=\w+ out=\w+\n\/\/ generated by kbx from FEAT-create-project/);
+    assert.match(code, /await page\.getByLabel\("Project name"\)\.fill\(`Demo \$\{run\}`\);/);
+    const has = (t) => assert.ok(code.includes(t), t);
+    has('const r1 = page.waitForResponse((r) => r.request().method() === "POST" && new RegExp("^\\\\/api\\\\/projects\\\\/?$").test(new URL(r.url()).pathname));\n    await page.getByRole("button", { name: "Create project" }).click();\n    expect((await r1).status()).toBe(201);');
+    has('await expect(page).toHaveURL(new RegExp("\\\\/projects\\\\/[^/]+\\\\/?(?:[?#]|$)"));');
+    assert.match(code, /\/\/ covers: AC-name-required\n/);
+    assert.doesNotMatch(code, /AC-made-up/);
+    // the code parses
+    const probe = path.join(root, "probe.mjs");
+    await writeFile(probe, code.replace(/^import .*$/m, ""));
+    const chk = spawnSync(process.execPath, ["--check", probe], { encoding: "utf8" });
+    assert.equal(chk.status, 0, chk.stderr);
+
+    // unchanged facts: no model call; an edited file is kept even with --force
+    const f2 = fakeLlm([{ tests: [GOOD] }]);
+    const r2 = await generateJourneyTests({ nodes: await nodes(), repo: root, llm: f2.llm });
+    assert.equal(f2.prompts.length, 0);
+    assert.deepEqual(r2.current, ["e2e/kbx/create-project.spec.ts"]);
+    await writeFile(file, code.replace("creates a project", "creates a project (mine)"));
+    assert.equal(readStamp(await readFile(file, "utf8")).edited, true);
+    const r3 = await generateJourneyTests({ nodes: await nodes(), repo: root, llm: f2.llm, force: true });
+    assert.deepEqual(r3.kept, ["e2e/kbx/create-project.spec.ts"]);
+    assert.equal(f2.prompts.length, 0);
+
+    // the generated tests come back as TestCases verifying the feature and the criteria they cover
+    await writeFile(file, code);
+    const [run] = await runDiscovery({ plugins: [journeysPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx") });
+    assert.ok(run.result.stats.testFiles >= 1);
+    const tc = (await nodes()).filter((n) => n.fm.type === "TestCase");
+    const happy = tc.find((n) => n.fm.title.endsWith("creates a project"));
+    assert.ok(happy, tc.map((n) => n.fm.title).join(", "));
+    assert.ok(happy.fm.edges.verifies.includes("FEAT-create-project"));
+    assert.ok(happy.fm.edges.verifies.includes("AC-name-required"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("generate: nothing usable after the repair round: no file, the reason reported", async () => {
+  const { root, nodes } = await setup();
+  try {
+    const f = fakeLlm([{ tests: [INVENTED] }]);
+    const r = await generateJourneyTests({ nodes: await nodes(), repo: root, llm: f.llm, only: ["FEAT-create-project"] });
+    assert.equal(r.written.length, 0);
+    assert.match(r.refused[0].why, /no element named "Archive"/);
+    assert.equal(r.config, undefined);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("run: Playwright Test with the generated config, base URL, login and results folder", () => {
+  const c = journeyRunCommand({ repo: "/app", baseUrl: "http://localhost:4200", storageState: "/app/.kbx/auth/admin.json", resultsDir: "/app/.kbx/test-results", headed: true, grep: "creates" });
+  assert.equal(c.cmd, "npx");
+  assert.deepEqual(c.args.slice(0, 3), ["playwright", "test", "--config"]);
+  assert.match(c.args[3], /e2e[\\/]kbx[\\/]playwright\.config\.ts$/);
+  assert.deepEqual(c.args.slice(4), ["--headed", "--grep", "creates"]);
+  assert.deepEqual(c.env, { KBX_BASE_URL: "http://localhost:4200", KBX_OUTPUT_DIR: "/app/.kbx/test-results", KBX_STORAGE_STATE: "/app/.kbx/auth/admin.json" });
+});

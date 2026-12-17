@@ -29,6 +29,12 @@ test("kbx record: --list, --import into a UserFlow, refusals before any browser 
 
     r = kbx("record", "--list");
     assert.match(r.out, /no sessions in/);
+    r = kbx("journeys", "run", "--url", "http://localhost:9");
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /disposable test environment/);
+    r = kbx("journeys", "generate");
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /needs a model|is not reachable/);
     r = kbx("record", "Orders");
     assert.notEqual(r.code, 0);
     assert.match(r.out, /where does the app run\?/);

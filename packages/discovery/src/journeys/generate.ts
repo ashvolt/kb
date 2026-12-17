@@ -1,0 +1,437 @@
+/**
+ * `kbx journeys generate`: Playwright tests for the workflows that change data (stage 2 of the recorder
+ * design). For each feature, a model gets what the KB knows (its pages and routes, the actions on them
+ * with labels, form fields and their checks and messages, the APIs they call, acceptance criteria and
+ * rules) and answers with a test *plan* in JSON. kbx checks every locator, route, API and text in the
+ * plan against those facts, then writes the test itself, so a test can only use what the KB has seen.
+ *
+ * Files go to `e2e/kbx/<feature>.spec.ts` with a stamp. A file someone edited is never written over;
+ * one whose facts did not change is not asked for again.
+ */
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { concurrencyOf, mapPool, type LlmProvider } from "@kbx/llm";
+import type { KbNode } from "@kbx/spec";
+import { matchRoute, templateRegex, type Routable } from "../runtime/routes.js";
+import { normLabel } from "./steps.js";
+
+export const JOURNEY_PROMPT_VERSION = "journeys-1";
+
+// ---------------------------------------------------------------- facts
+
+export interface JourneyFacts {
+  feature: KbNode;
+  /** The facts as the model reads them. */
+  text: string;
+  labels: Set<string>;
+  controls: Set<string>;
+  testIds: Set<string>;
+  /** Texts a test may expect to see: messages, labels, page titles and headings. */
+  texts: Set<string>;
+  pages: Routable[];
+  /** Every page route in the KB: where an action may lead (expectUrl). */
+  routes: Routable[];
+  endpoints: Routable[];
+  /** AC and rule ids a test may say it covers. */
+  covers: Set<string>;
+}
+
+type Rule = { field: string; rule: string; value?: string; message?: string };
+type Reaction = { kind: string; text: string; branch: string };
+
+const words = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** What the KB knows about a feature's screens, or undefined when it has none (nothing to test). */
+export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | undefined {
+  const byId = new Map(nodes.map((n) => [n.fm.id, n]));
+  const live = (n?: KbNode): n is KbNode => !!n && n.fm.status !== "deprecated" && n.fm.status !== "stale";
+  const fid = feature.fm.id;
+  const implementing = nodes.filter((n) => live(n) && (n.fm.type === "Page" || n.fm.type === "Component") && (n.fm.edges.implements ?? []).includes(fid));
+  // pages that show an implementing component (renders, transitively)
+  const rendersOf = new Map<string, string[]>();
+  for (const n of nodes) for (const c of n.fm.edges.renders ?? []) rendersOf.set(c, [...(rendersOf.get(c) ?? []), n.fm.id]);
+  const pageIds = new Set<string>();
+  for (const n of implementing) {
+    const stack = [n.fm.id];
+    const seen = new Set<string>();
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (byId.get(id)?.fm.type === "Page") pageIds.add(id);
+      stack.push(...(rendersOf.get(id) ?? []));
+    }
+  }
+  const pages = [...pageIds].map((id) => byId.get(id)).filter(live).filter((p) => typeof p.fm.attrs.route === "string");
+  if (!pages.length) return undefined;
+
+  const shown = (page: KbNode) => {
+    const set = new Set([page.fm.id]);
+    const stack = [page.fm.id];
+    while (stack.length) for (const c of byId.get(stack.pop()!)?.fm.edges.renders ?? []) if (!set.has(c)) set.add(c), stack.push(c);
+    return set;
+  };
+  const f: JourneyFacts = { feature, text: "", labels: new Set(), controls: new Set(), testIds: new Set(), texts: new Set(), pages: [], endpoints: [], covers: new Set(),
+    routes: nodes.filter((n) => live(n) && n.fm.type === "Page" && typeof n.fm.attrs.route === "string").map((n) => ({ id: n.fm.id, template: n.fm.attrs.route as string })),
+  };
+  const addText = (s?: string) => s && f.texts.add(normLabel(s));
+  const lines: string[] = [`Feature: ${feature.fm.title} (${fid})`];
+  const summary = feature.body.match(/<!-- kbx:auto:summary -->\n([\s\S]*?)<!-- \/kbx:auto:summary -->/)?.[1]?.trim();
+  if (summary && !/^_Not summarised/.test(summary)) lines.push(`Summary: ${words(summary)}`);
+
+  for (const p of pages.sort((a, b) => a.fm.id.localeCompare(b.fm.id))) {
+    const route = p.fm.attrs.route as string;
+    f.pages.push({ id: p.fm.id, template: route });
+    addText(p.fm.title);
+    lines.push("", `Page "${p.fm.title}" at route ${route}${/[:*{]/.test(route) ? " (needs an id: only reachable by following a link or after creating something)" : ""}`);
+    const here = shown(p);
+    const acts = nodes.filter((n) => live(n) && n.fm.type === "Interaction" && (n.fm.edges.part_of ?? []).some((x) => here.has(x))).sort((a, b) => a.fm.id.localeCompare(b.fm.id));
+    for (const a of acts) {
+      const el = (a.fm.attrs.element ?? {}) as { label?: string; control?: string; tag?: string; testId?: string };
+      if (el.label) f.labels.add(normLabel(el.label)), addText(el.label);
+      if (el.control) f.controls.add(el.control);
+      if (el.testId) f.testIds.add(el.testId);
+      const calls = (a.fm.edges.calls ?? []).map((e) => byId.get(e)).filter(live);
+      for (const e of calls) if (typeof e.fm.attrs.path === "string") f.endpoints.push({ id: e.fm.id, template: e.fm.attrs.path, method: String(e.fm.attrs.method ?? "").toUpperCase() || undefined });
+      const parts = [`- action ${el.label ? `"${el.label}"` : el.control ? `on field ${el.control}` : `on <${el.tag ?? "element"}>`} (${el.tag ?? "element"}, ${a.fm.attrs.event ?? "click"})`];
+      if (el.control) parts.push(`form control "${el.control}"`);
+      if (el.testId) parts.push(`test id "${el.testId}"`);
+      if (calls.length) parts.push(`calls ${calls.map((e) => `${String(e.fm.attrs.method ?? "").toUpperCase()} ${e.fm.attrs.path}`).join(", ")}`);
+      lines.push(parts.join("; "));
+      for (const v of (a.fm.attrs.validations ?? []) as Rule[]) {
+        f.controls.add(v.field);
+        addText(v.message);
+        lines.push(`  - checks field "${v.field}": ${v.rule}${v.value !== undefined ? ` ${v.value}` : ""}${v.message ? `; shows "${v.message}"` : ""}`);
+      }
+      for (const r of (a.fm.attrs.reactions ?? []) as Reaction[]) {
+        if (r.kind === "message" && !/[()[\]]|\bthis\.|=>/.test(r.text)) addText(r.text);
+        lines.push(`  - on ${r.branch}: ${r.kind === "navigate" ? `goes to ${r.text}` : r.kind === "message" ? `shows "${r.text}"` : `emits ${r.text}`}`);
+      }
+    }
+    for (const fm of nodes.filter((n) => live(n) && n.fm.type === "Form" && (n.fm.edges.part_of ?? []).some((x) => here.has(x)))) {
+      const fields = (fm.fm.attrs.fields ?? []) as { name: string; label?: string; type?: string; required?: boolean }[];
+      lines.push(`- form "${fm.fm.title}": ${fields.map((x) => `${x.label ?? x.name} (name ${x.name}, ${x.type ?? "text"}${x.required ? ", required" : ""})`).join("; ")}${fm.fm.attrs.submit ? `; submit button "${fm.fm.attrs.submit}"` : ""}`);
+      for (const x of fields) {
+        f.controls.add(x.name);
+        if (x.label) f.labels.add(normLabel(x.label)), addText(x.label);
+      }
+      if (typeof fm.fm.attrs.submit === "string") f.labels.add(normLabel(fm.fm.attrs.submit)), addText(fm.fm.attrs.submit);
+    }
+  }
+  // what must hold: acceptance criteria and rules of the feature
+  const linked = (n: KbNode) => Object.values(n.fm.edges).some((ids) => (ids ?? []).includes(fid)) || Object.values(feature.fm.edges).some((ids) => (ids ?? []).includes(n.fm.id));
+  const acs = nodes.filter((n) => live(n) && n.fm.type === "AcceptanceCriteria" && linked(n));
+  const rules = nodes.filter((n) => live(n) && n.fm.type === "BusinessRule" && linked(n));
+  if (acs.length || rules.length) lines.push("", "Must hold:");
+  for (const n of [...acs, ...rules]) {
+    f.covers.add(n.fm.id);
+    const s = n.body.match(/<!-- kbx:auto:summary -->\n([\s\S]*?)<!-- \/kbx:auto:summary -->/)?.[1]?.trim();
+    lines.push(`- ${n.fm.id}: ${n.fm.title}${s && !/^_Not summarised/.test(s) ? ` — ${words(s).slice(0, 300)}` : ""}`);
+  }
+  f.endpoints = f.endpoints.filter((e, i, xs) => xs.findIndex((x) => x.id === e.id) === i);
+  f.text = lines.join("\n");
+  return f;
+}
+
+// ---------------------------------------------------------------- the plan the model writes
+
+export type Locator = { testId: string } | { role: string; name: string } | { label: string } | { control: string } | { text: string };
+export type PlanStep =
+  | { goto: string }
+  | { click: Locator }
+  | { fill: Locator; value: string }
+  | { check: Locator }
+  | { select: Locator; value: string }
+  | { expectUrl: string }
+  | { expectApi: { method: string; path: string; status?: number } }
+  | { expectText: string };
+export interface PlanTest {
+  name: string;
+  covers?: string[];
+  steps: PlanStep[];
+}
+
+const ROLES = new Set(["button", "link", "tab", "checkbox", "radio", "combobox", "textbox", "menuitem", "option", "switch", "searchbox"]);
+
+/** Problems with one planned test: anything it uses that the facts do not contain. */
+export function checkTest(t: PlanTest, f: JourneyFacts): string[] {
+  const out: string[] = [];
+  if (!t || typeof t.name !== "string" || !t.name.trim()) return ["a test without a name"];
+  if (!Array.isArray(t.steps) || !t.steps.length) return [`"${t.name}": no steps`];
+  const first = t.steps[0] as Partial<Record<string, unknown>>;
+  if (typeof first.goto !== "string") out.push(`"${t.name}": must start with goto`);
+  const loc = (l: unknown, where: string) => {
+    const x = (l ?? {}) as Record<string, unknown>;
+    if (typeof x.testId === "string") return void (f.testIds.has(x.testId) || out.push(`${where}: test id "${x.testId}" is not in the KB`));
+    if (typeof x.role === "string") {
+      if (!ROLES.has(x.role)) out.push(`${where}: role "${x.role}" is not one kbx uses`);
+      if (typeof x.name !== "string" || !f.labels.has(normLabel(x.name))) out.push(`${where}: no element named "${String(x.name)}" in the KB`);
+      return;
+    }
+    if (typeof x.label === "string") return void (f.labels.has(normLabel(x.label)) || out.push(`${where}: no element labelled "${x.label}" in the KB`));
+    if (typeof x.control === "string") return void (f.controls.has(x.control) || out.push(`${where}: no form control "${x.control}" in the KB`));
+    if (typeof x.text === "string") return void (f.labels.has(normLabel(x.text)) || out.push(`${where}: no element with the text "${x.text}" in the KB`));
+    out.push(`${where}: a locator needs testId, role + name, label, control or text`);
+  };
+  let acts = 0;
+  let expects = 0;
+  t.steps.forEach((s, i) => {
+    const where = `"${t.name}" step ${i + 1}`;
+    const x = s as Record<string, unknown>;
+    if (typeof x.goto === "string") {
+      const p = matchRoute(x.goto, f.pages);
+      if (!p) out.push(`${where}: no page at ${x.goto}`);
+      else if (/[:*{]/.test(p.template)) out.push(`${where}: ${p.template} needs an id; start on a page without one and follow a link`);
+    } else if ("click" in x || "check" in x) {
+      acts++;
+      loc(x.click ?? x.check, where);
+    } else if ("fill" in x || "select" in x) {
+      acts++;
+      loc(x.fill ?? x.select, where);
+      if (typeof x.value !== "string" || x.value.length > 200) out.push(`${where}: a value (text, at most 200 characters) is needed`);
+    } else if (typeof x.expectUrl === "string") {
+      expects++;
+      if (!matchRoute(x.expectUrl, f.routes)) out.push(`${where}: no page at ${x.expectUrl}`);
+    } else if (x.expectApi && typeof x.expectApi === "object") {
+      expects++;
+      const a = x.expectApi as { method?: string; path?: string; status?: unknown };
+      if (!a.method || !a.path || !matchRoute(a.path, f.endpoints, a.method.toUpperCase())) out.push(`${where}: ${a.method ?? "?"} ${a.path ?? "?"} is not an API these screens call`);
+      if (a.status !== undefined && (typeof a.status !== "number" || a.status < 100 || a.status > 599)) out.push(`${where}: status must be a number`);
+    } else if (typeof x.expectText === "string") {
+      expects++;
+      if (!f.texts.has(normLabel(x.expectText))) out.push(`${where}: the KB has no message or label "${x.expectText}"`);
+    } else out.push(`${where}: unknown step ${JSON.stringify(s).slice(0, 80)}`);
+  });
+  if (!acts) out.push(`"${t.name}": does nothing (no click, fill, check or select)`);
+  if (!expects) out.push(`"${t.name}": checks nothing (no expectUrl, expectApi or expectText)`);
+  return out;
+}
+
+export function parsePlan(raw: string): PlanTest[] {
+  const m = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const body = (m ? m[1]! : raw).trim();
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  if (start < 0 || end < start) throw new Error("no JSON object in the answer");
+  const j = JSON.parse(body.slice(start, end + 1)) as { tests?: PlanTest[] };
+  if (!Array.isArray(j.tests)) throw new Error('the answer needs "tests": [...]');
+  return j.tests;
+}
+
+// ---------------------------------------------------------------- rendering
+
+const js = (s: string) => JSON.stringify(s);
+const tpl = (s: string) => "`" + s.replace(/[`\\]/g, (c) => `\\${c}`).replace(/\$(?!\{run\})/g, "\\$") + "`";
+
+function locator(l: Locator): string {
+  if ("testId" in l) return `page.getByTestId(${js(l.testId)})`;
+  if ("role" in l) return `page.getByRole(${js(l.role)}, { name: ${js(l.name)} })`;
+  if ("label" in l) return `page.getByLabel(${js(l.label)})`;
+  if ("control" in l) return `page.locator(${js(`[formcontrolname="${l.control}"], [name="${l.control}"]`)}).first()`;
+  return `page.getByText(${js(l.text)}, { exact: true })`;
+}
+
+/** A route template as a URL regex source (/projects/:id → ^/projects/[^/]+$). */
+const routeRe = (route: string) => templateRegex(route.replace(/\{([^}]+)\}/g, ":$1")).source;
+/** The same for a whole URL: the path, then the end, a query or a hash. */
+const urlRe = (route: string) => routeRe(route).replace(/^\^/, "").replace(/\/\?\$$/, "/?(?:[?#]|$)");
+
+function renderTest(t: PlanTest): string[] {
+  const out: string[] = [];
+  out.push(`  test(${js(t.name)}, async ({ page }) => {`);
+  if (t.covers?.length) out.push(`    // covers: ${t.covers.join(", ")}`);
+  let w = 0;
+  const steps = t.steps;
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i] as Record<string, unknown>;
+    // API expectations right after an action wait for the response the action sends
+    const waits: string[] = [];
+    for (let k = i + 1; k < steps.length && "expectApi" in (steps[k] as object); k++) {
+      const a = (steps[k] as { expectApi: { method: string; path: string; status?: number } }).expectApi;
+      const name = `r${++w}`;
+      out.push(`    const ${name} = page.waitForResponse((r) => r.request().method() === ${js(a.method.toUpperCase())} && new RegExp(${js(routeRe(a.path))}).test(new URL(r.url()).pathname));`);
+      waits.push(a.status !== undefined ? `    expect((await ${name}).status()).toBe(${a.status});` : `    expect((await ${name}).ok()).toBeTruthy();`);
+    }
+    if ("goto" in s) out.push(`    await page.goto(${js(String(s.goto))});`);
+    else if ("click" in s) out.push(`    await ${locator(s.click as Locator)}.click();`);
+    else if ("check" in s) out.push(`    await ${locator(s.check as Locator)}.check();`);
+    else if ("fill" in s) out.push(`    await ${locator(s.fill as Locator)}.fill(${tpl(String(s.value))});`);
+    else if ("select" in s) out.push(`    await ${locator(s.select as Locator)}.selectOption(${tpl(String(s.value))});`);
+    else if ("expectUrl" in s) out.push(`    await expect(page).toHaveURL(new RegExp(${js(urlRe(String(s.expectUrl)))}));`);
+    else if ("expectText" in s) out.push(`    await expect(page.getByText(${js(String(s.expectText))})).toBeVisible();`);
+    else if ("expectApi" in s) continue; // handled with the action before it
+    if (waits.length) {
+      out.push(...waits);
+      i += waits.length;
+    }
+  }
+  out.push("  });");
+  return out;
+}
+
+export const hash = (s: string) => createHash("sha1").update(s).digest("hex").slice(0, 16);
+const STAMP_RE = /^\/\/ kbx:journey (\S+) inputs=(\w+) out=(\w+)\r?\n/m;
+
+export function renderSpec(feature: KbNode, tests: PlanTest[], inputs: string): string {
+  const body = [
+    `// generated by kbx from ${feature.fm.id} (${feature.fm.title}); review before relying on it.`,
+    "// Edit freely: kbx never writes over a file you changed. Delete it to have it generated again.",
+    `import { test, expect } from "@playwright/test";`,
+    "",
+    "// makes names unique per run (tests create data)",
+    "const run = Date.now().toString(36);",
+    "",
+    `test.describe(${js(feature.fm.title)}, () => {`,
+    ...tests.flatMap((t, i) => [...(i ? [""] : []), ...renderTest(t)]),
+    "});",
+    "",
+  ].join("\n");
+  return `// kbx:journey ${feature.fm.id} inputs=${inputs} out=${hash(body)}\n${body}`;
+}
+
+/** The stamp of a generated file, and whether someone changed it since. */
+export function readStamp(text: string): { feature: string; inputs: string; edited: boolean } | undefined {
+  const m = STAMP_RE.exec(text);
+  if (!m) return undefined;
+  const body = text.replace(STAMP_RE, "").replace(/\r\n/g, "\n");
+  return { feature: m[1]!, inputs: m[2]!, edited: hash(body) !== m[3] };
+}
+
+// ---------------------------------------------------------------- generating
+
+const SYSTEM = `You write end-to-end tests for a web app, as a JSON test plan. You get the facts kbx knows about one feature: its pages and routes, the actions on them (with their labels, form controls and test ids), the checks on form fields and the messages they show, the APIs each action calls, and what must hold (acceptance criteria and rules).
+Write the happy path first: the user completes the feature and the app confirms it. Then one test per field check or rule a user can break in the UI (for example a required field left empty), expecting its message.
+Use only names, routes, APIs and messages that appear in the facts, exactly as written. Never invent a label, test id, route, API or message. If the facts are not enough for a test, leave the test out.
+Start each test with goto to a page whose route has no id. Values typed into fields are yours to choose; add \${run} to names that must be unique, e.g. "Demo \${run}".
+Answer with JSON only:
+{"tests":[{"name":"creates an order","covers":["AC-…"],"steps":[{"goto":"/orders"},{"fill":{"label":"Customer email"},"value":"test+\${run}@example.com"},{"click":{"role":"button","name":"Create order"}},{"expectApi":{"method":"POST","path":"/api/orders","status":201}},{"expectUrl":"/orders/:id"},{"expectText":"Order created"}]}]}
+Locators: {"testId":…}, {"role":"button|link|tab|checkbox|radio|combobox|textbox|menuitem","name":…}, {"label":…}, {"control":…} (a form control name), {"text":…}.
+Steps: goto, click, fill (+value), check, select (+value), expectUrl (a route), expectApi ({method, path, status?}), expectText.`;
+
+export interface GenerateOptions {
+  nodes: KbNode[];
+  repo: string;
+  /** Repo-relative output folder (default e2e/kbx). */
+  outDir?: string;
+  llm: LlmProvider;
+  /** Feature, flow or module ids; all features with screens when empty. */
+  only?: string[];
+  force?: boolean;
+  /** Base URL the Playwright config defaults to. */
+  baseUrl?: string;
+  progress?: (m: string) => void;
+}
+
+export interface GenerateReport {
+  written: { feature: string; file: string; tests: number; refused: string[] }[];
+  current: string[];
+  /** Files someone edited: kept as they are. */
+  kept: string[];
+  refused: { feature: string; why: string }[];
+  /** Features with no screens in the KB. */
+  skipped: string[];
+  config?: string;
+}
+
+/** The features a list of ids means: features themselves, the features of a flow's pages, or of a module's pages. */
+export function targetFeatures(nodes: KbNode[], only?: string[]): KbNode[] {
+  const feats = nodes.filter((n) => n.fm.type === "Feature" && n.fm.status !== "deprecated");
+  if (!only?.length) return feats;
+  const byId = new Map(nodes.map((n) => [n.fm.id, n]));
+  const out = new Set<KbNode>();
+  for (const id of only) {
+    const n = byId.get(id);
+    if (!n) continue;
+    if (n.fm.type === "Feature") out.add(n);
+    const pages = n.fm.type === "UserFlow" ? new Set(n.fm.edges.navigates_to ?? []) : n.fm.type === "Module" ? new Set(nodes.filter((p) => p.fm.type === "Page" && (p.fm.edges.part_of ?? []).includes(id)).map((p) => p.fm.id)) : undefined;
+    if (pages) for (const f of feats) if (nodes.some((p) => pages.has(p.fm.id) && (p.fm.edges.implements ?? []).includes(f.fm.id))) out.add(f);
+  }
+  return [...out];
+}
+
+export async function generateJourneyTests(o: GenerateOptions): Promise<GenerateReport> {
+  const outRel = o.outDir ?? "e2e/kbx";
+  const outAbs = path.resolve(o.repo, outRel);
+  const report: GenerateReport = { written: [], current: [], kept: [], refused: [], skipped: [] };
+  const feats = targetFeatures(o.nodes, o.only);
+  let done = 0;
+  await mapPool(feats, concurrencyOf(o.llm), async (feature) => {
+    o.progress?.(`journeys: ${++done}/${feats.length} ${feature.fm.title}`);
+    const facts = journeyFacts(o.nodes, feature);
+    if (!facts) return void report.skipped.push(feature.fm.id);
+    const file = path.join(outAbs, `${feature.fm.id.replace(/^FEAT-/, "")}.spec.ts`);
+    const rel = path.relative(o.repo, file).split(path.sep).join("/");
+    const inputs = hash(`${JOURNEY_PROMPT_VERSION}\n${facts.text}`);
+    const cur = existsSync(file) ? await readFile(file, "utf8") : undefined;
+    if (cur !== undefined) {
+      const st = readStamp(cur);
+      if (!st || st.edited) return void report.kept.push(rel);
+      if (st.inputs === inputs && !o.force) return void report.current.push(rel);
+    }
+    const prompt = `${facts.text}\n\nWrite the test plan for "${feature.fm.title}".`;
+    let tests: PlanTest[] = [];
+    let problems: string[] = [];
+    let refusedTests: string[] = [];
+    for (let round = 0; round < 2; round++) {
+      let raw: string;
+      try {
+        raw = await o.llm.complete({ system: SYSTEM, prompt: round === 0 ? prompt : `${prompt}\n\nYour last plan used things the facts do not contain:\n${problems.map((p) => `- ${p}`).join("\n")}\nAnswer again with only what the facts contain.`, maxTokens: 4000 });
+      } catch (e) {
+        return void report.refused.push({ feature: feature.fm.id, why: `no answer from the model (${(e as Error).message})` });
+      }
+      let plan: PlanTest[];
+      try {
+        plan = parsePlan(raw);
+      } catch (e) {
+        problems = [(e as Error).message];
+        continue;
+      }
+      problems = [];
+      refusedTests = [];
+      tests = [];
+      for (const t of plan) {
+        const p = checkTest(t, facts);
+        if (p.length) {
+          problems.push(...p);
+          refusedTests.push(`${t?.name ?? "?"}: ${p[0]}`);
+        } else tests.push({ ...t, covers: (t.covers ?? []).filter((c) => facts.covers.has(c)) });
+      }
+      if (!problems.length) break;
+    }
+    if (!tests.length) return void report.refused.push({ feature: feature.fm.id, why: problems.slice(0, 3).join("; ") || "no test" });
+    await mkdir(outAbs, { recursive: true });
+    await writeFile(file, renderSpec(feature, tests, inputs), "utf8");
+    report.written.push({ feature: feature.fm.id, file: rel, tests: tests.length, refused: refusedTests });
+  });
+  // the Playwright config for these tests: written once, then it is yours
+  const config = path.join(outAbs, "playwright.config.ts");
+  if (report.written.length && !existsSync(config)) {
+    await writeFile(config, playwrightConfig(o.baseUrl), "utf8");
+    report.config = path.relative(o.repo, config).split(path.sep).join("/");
+  }
+  for (const k of ["current", "kept", "skipped"] as const) report[k].sort();
+  report.written.sort((a, b) => a.file.localeCompare(b.file));
+  return report;
+}
+
+function playwrightConfig(baseUrl?: string): string {
+  return `// Written once by kbx journeys generate; yours to change. kbx journeys run sets the KBX_* variables.
+import { defineConfig } from "@playwright/test";
+
+export default defineConfig({
+  testDir: ".",
+  outputDir: process.env.KBX_OUTPUT_DIR ?? "test-results",
+  // tests create data: one at a time, against a test environment with seeded data
+  workers: 1,
+  retries: 0,
+  reporter: [["list"]],
+  use: {
+    baseURL: process.env.KBX_BASE_URL ?? ${js(baseUrl ?? "http://localhost:4200")},
+    storageState: process.env.KBX_STORAGE_STATE || undefined,
+    trace: "on",
+  },
+});
+`;
+}

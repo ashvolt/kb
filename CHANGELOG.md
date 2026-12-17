@@ -17,6 +17,16 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **journeys-generate 1.0.0, journeys 1.2.0: journey tests generated from the KB.** `kbx journeys generate [ids...]`
+  writes one Playwright test file per feature (`e2e/kbx/<feature>.spec.ts`) for the workflows that change data. A
+  model gets what the KB knows about the feature's screens (routes, actions with labels, controls and test ids, field
+  checks and their messages, the APIs each action calls, the acceptance criteria) and answers with a JSON plan; kbx
+  checks every locator, route, API and message against the KB, asks once more about what it refused, and renders the
+  rest as code. Files carry a stamp: unchanged facts skip the model, and a file you edited is never written over.
+  `kbx journeys run` runs them with tracing against a test environment (`testEnvironment: true` required) as a role,
+  then imports the runs: the journeys plugin now reads `.kbx/test-results` traces as timed test runs, links generated
+  tests to their feature and to the criteria in their `// covers:` comment, and no longer picks up files under `.kbx`
+  through its repo globs.
 - **verify 1.3.0: recordings checked against the code.** `kbx verify` reads the recorded flows (kbx record, the
   autopilot, HAR files, traces) and reports: recorded actions and calls the code scan did not find (warn), calls
   that answered 4xx/5xx or failed during the recording (warn; calls the autopilot blocked on purpose are not), calls

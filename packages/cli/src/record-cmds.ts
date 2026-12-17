@@ -9,10 +9,11 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import type { Command } from "commander";
 import pc from "picocolors";
-import { autopilot, listSessions, recordSession, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
+import { autopilot, generateJourneyTests, journeyRunCommand, listSessions, recordSession, runJourneyTests, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
 import { KbStore } from "@kbx/spec";
 import { loadConfig, type ResolvedConfig } from "./config.js";
 import { KBX_VERSION } from "./runinfo.js";
+import { llmRouter } from "./llm.js";
 
 type RoleConf = { name: string; storageState?: string; login?: { path: string; fill: Record<string, string>; submit: string; waitFor?: string } };
 
@@ -76,7 +77,12 @@ export function withRecordings(cfg: ResolvedConfig): Record<string, unknown> {
   const opts = { ...cfg.discovery.options } as Record<string, unknown>;
   const rc = recordConfig(cfg);
   const j = (opts.journeys ?? {}) as Record<string, unknown>;
-  opts.journeys = { ...j, sessions: (j.sessions as string[] | undefined) ?? [rc.dirAbs], ...(rc.screenshotsInKb === false ? { screenshotsInKb: false } : {}) };
+  opts.journeys = {
+    ...j,
+    sessions: (j.sessions as string[] | undefined) ?? [rc.dirAbs],
+    traces: (j.traces as string[] | undefined) ?? [path.join(cfg.workAbs, "test-results")],
+    ...(rc.screenshotsInKb === false ? { screenshotsInKb: false } : {}),
+  };
   return opts;
 }
 
@@ -93,6 +99,7 @@ const isLocal = (u: URL) => /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)$/i.tes
 type Importer = (cfg: ResolvedConfig, store: KbStore, plugins: string[], options?: Record<string, unknown>) => Promise<unknown>;
 
 export function registerRecordCommands(program: Command, importJourneys: Importer) {
+  registerJourneyCommands(program, importJourneys);
   program
     .command("record")
     .description("record a workflow in the running app (visible browser, Start/Stop panel) and turn it into a UserFlow page with timings, diagrams and screenshots")
@@ -230,6 +237,73 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
       else console.log(pc.dim("  not imported: kbx record --import"));
     });
 }
+
+function registerJourneyCommands(program: Command, importJourneys: Importer) {
+  const j = program.command("journeys").description("Playwright journey tests for the workflows that change data: generated from the KB, reviewed by you, run with tracing");
+  j.command("generate")
+    .description("write one Playwright test file per feature (e2e/kbx/<feature>.spec.ts) from what the KB knows; every locator, route, API and message is checked against the KB")
+    .argument("[ids...]", "features, flows or modules (default: every feature with screens)")
+    .option("--out <dir>", "folder for the tests, relative to the repo", "e2e/kbx")
+    .option("--force", "ask again even where the KB did not change (files you edited are still kept)")
+    .action(async (ids: string[], o: { out: string; force?: boolean }) => {
+      const cfg = await loadConfig();
+      const rc = recordConfig(cfg);
+      const llm = llmRouter(cfg).for("generate");
+      if (!llm) throw new Error("journeys generate needs a model: set llm.routes.generate in kbx.config.json (kbx doctor shows what is set up)");
+      if (!(await llm.ping())) throw new Error(`LLM provider "${llm.name}" is not reachable. Run "kbx doctor".`);
+      const { nodes } = await new KbStore(cfg.kbAbs).loadAll();
+      const r = await generateJourneyTests({ nodes, repo: cfg.repoAbs, outDir: o.out, llm, only: ids, force: o.force, baseUrl: rc.baseUrl, progress: (m) => process.stdout.isTTY && process.stdout.write(`\r\x1b[K${pc.dim(m)}`) });
+      if (process.stdout.isTTY) process.stdout.write("\r\x1b[K");
+      for (const w of r.written) {
+        console.log(`${pc.green("✓")} ${w.file} ${pc.dim(`${w.tests} test(s) for ${w.feature}`)}`);
+        for (const x of w.refused) console.log(pc.yellow(`    ⚠ left out: ${x}`));
+      }
+      for (const f of r.kept) console.log(`${pc.dim("·")} ${f} ${pc.dim("(edited by you: kept)")}`);
+      if (r.current.length) console.log(pc.dim(`${r.current.length} file(s) current`));
+      for (const x of r.refused) console.log(`${pc.yellow("⚠")} ${x.feature}: no test written (${x.why})`);
+      if (r.skipped.length) console.log(pc.dim(`${r.skipped.length} feature(s) have no screens in the KB: ${r.skipped.slice(0, 5).join(", ")}${r.skipped.length > 5 ? ", …" : ""}`));
+      if (r.config) console.log(pc.dim(`wrote ${r.config} (yours from now on)`));
+      if (r.written.length) console.log(pc.dim("next: review the tests, then kbx journeys run (needs @playwright/test in the app and a test environment)"));
+    });
+  j.command("run")
+    .description("run the journey tests with tracing against a test environment, then import the runs (timed flows, tests linked to features and criteria)")
+    .option("--out <dir>", "folder of the tests, relative to the repo", "e2e/kbx")
+    .option("--role <name>", "run as this role (its saved login in .kbx/auth, or its storageState)")
+    .option("--url <baseUrl>", "where the app runs")
+    .option("--headed", "show the browser")
+    .option("--grep <text>", "only tests whose title matches")
+    .option("--no-import", "run only; import later with kbx discover -p journeys")
+    .action(async (o: { out: string; role?: string; url?: string; headed?: boolean; grep?: string; import: boolean }) => {
+      const cfg = await loadConfig();
+      const rc = recordConfig(cfg);
+      const baseUrl = o.url ?? rc.baseUrl;
+      if (!baseUrl) throw new Error("where does the app run? Pass --url, or set discovery.options.record.baseUrl (or runtime.baseUrl)");
+      if (rc.testEnvironment !== true)
+        throw new Error(`journey tests create and change data. Run them only against a disposable test environment, and say so with "testEnvironment": true in discovery.options.record (or runtime)`);
+      let storageState: string | undefined;
+      if (o.role) {
+        const role = rc.roles?.find((r) => r.name === o.role);
+        const saved = path.join(rc.authDir ? path.resolve(cfg.root, rc.authDir) : path.join(path.dirname(rc.dirAbs), "auth"), `${o.role.replace(/[^\w.-]+/g, "_")}.json`);
+        storageState = role?.storageState ? path.resolve(cfg.repoAbs, role.storageState) : existsSync(saved) ? saved : undefined;
+        if (!storageState) throw new Error(`no login for ${o.role}: give the role a storageState, or log in once with kbx record --auto --role ${o.role}`);
+      }
+      const resultsDir = path.join(cfg.workAbs, "test-results");
+      const run = { repo: cfg.repoAbs, outDir: o.out, baseUrl, storageState, resultsDir, headed: o.headed, grep: o.grep };
+      const c = journeyRunCommand(run);
+      console.log(pc.dim(`${c.cmd} ${c.args.join(" ")}`));
+      const code = await runJourneyTests(run);
+      if (code !== 0) {
+        console.log(pc.yellow(`⚠ some tests failed (exit ${code}): their traces are imported too, so the flows show where`));
+        process.exitCode = code;
+      }
+      if (o.import) {
+        await importJourneys(cfg, store(cfg), ["journeys"], withRecordings(cfg));
+        console.log(pc.dim(`open a run in the trace viewer: npx playwright show-trace ${rel(path.join(resultsDir, "<test>", "trace.zip"))}`));
+      }
+    });
+}
+
+const store = (cfg: ResolvedConfig) => new KbStore(cfg.kbAbs);
 
 async function importSessions(cfg: ResolvedConfig, store: KbStore, run: Importer, only?: string[]) {
   const options = withRecordings(cfg);
