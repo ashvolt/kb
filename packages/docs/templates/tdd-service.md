@@ -27,6 +27,12 @@ empty: "_No profile yet: run `kbx discover -p services`._"
 ⚙️
 
 ```kbx
+diagram: modules
+within: this
+empty: ""
+```
+
+```kbx
 block: contents
 empty: "_Nothing mapped to this service yet._"
 ```

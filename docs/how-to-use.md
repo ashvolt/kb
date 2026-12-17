@@ -429,7 +429,8 @@ Set `discovery.options.figma.files` to a Figma file URL and `FIGMA_TOKEN`, then 
   - A feature's TDD is full (APIs with requests, responses and checks, data with fields, rules) for workflow, change and system features, short (parts, APIs, data) for access and read ones.
   - Pages no longer found in the code (stale) get no document. A feature that moves module moves its documents.
   - `kbx discover -p docs` writes the model sections: the product summary, each module's purpose and design overview.
-  - Run `kbx discover -p services` before, so screens are linked to the APIs they call through shared helpers.
+  - Run `kbx discover -p services` before, so screens are linked to the APIs they call through shared helpers, and entities get their states.
+  - **Diagrams** (Mermaid, drawn from the KB, no model): capability map in the product BRD; use cases and screen flow in the BRDs; a sequence (user → screens → APIs → data and outside services) and the states a feature moves in its TDD; data model and states in module TDDs; deployment in the application TDD. A move between states marked "assumed" has no check in the code: it is taken from the order the states are declared in. Record journeys (`kbx record`) to get the moves between screens.
 - **SDLC tree:** `kbx docs --layout sdlc` (or `layouts: [sdlc]` in `kb.yaml`) writes `kb/_sdlc/`, folders 00 to 15, filled from the KB. Folders only people can write get a template and a sample, and are never overwritten.
 - **OpenAPI:** `kbx export openapi` writes `kb/_docs/openapi.json` from the KB. `--compare <file>` checks an existing spec against the code.
 

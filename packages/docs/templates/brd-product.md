@@ -51,6 +51,11 @@ cues: [save, saving, cost, revenue, value, reduce, increase, risk, percent]
 ⚙️ What the business can do with the product. Each has its own BRD.
 
 ```kbx
+diagram: capabilities
+empty: ""
+```
+
+```kbx
 table: Capability
 columns: [title, summary, in.realizes, status, docs]
 empty: "_No capabilities yet. `kbx discover -p capabilities` proposes them from the features._"

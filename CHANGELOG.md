@@ -17,6 +17,21 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **KB format 0.1.6, docs 2.1.0: diagrams in the document set, drawn from the KB.** New `diagram:` kinds:
+  `capabilities` (capability map, product BRD), `usecases` (who uses which feature; capability, module
+  and feature BRDs), `screenflow` (screens and the recorded moves between them, with what was clicked;
+  module and feature BRDs), `sequence` (user, screens, APIs, data with the states they move, outside
+  services; feature TDD), `states` (status fields and the screens and APIs that move them; feature and
+  module TDDs), `deployment` (platforms, what each runnable bundles, data stores, outside services;
+  application TDD). `modules` and `er` take `within: this` (a service's modules, a module's areas and
+  data model). Every diagram is built from links and attributes, never written by a model.
+- **scan 1.5.0: Prisma enums.** A field typed with an enum gets its `values` (in declared order) and
+  its `@default`; entity field tables show the values.
+- **services 1.2.0: entity states.** For each status-like enum field (`status`, `state`, `stage`,
+  `phase`), the moves the code of each screen and API makes (`attrs.states` on the Entity): what it
+  sets, and the state it checks first (`=== X`, `!== X`, `where: { … }` or a condition object built
+  for one). With no check, the move is assumed to start from the state declared before the latest one
+  it sets, and is marked `assumed`.
 - **KB format 0.1.5, docs 2.0.0: the document set, grouped by module.** New built-in documents: a short
   product BRD with the map of every document (`application/brd.md`), the application TDD (services, modules,
   data, deployment), a TDD per service, a BRD and a TDD per module (`modules/<id>/`) and per feature

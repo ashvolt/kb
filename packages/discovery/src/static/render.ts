@@ -118,6 +118,7 @@ interface Column {
   references?: string;
   default?: string;
   check?: string;
+  values?: string[];
 }
 
 /** The entity's fields as the schema declares them: types, required, keys, references, defaults, checks. */
@@ -130,11 +131,12 @@ export function entityLines(a: Record<string, unknown>): string[] {
   const fields = (a.fields as Column[]) ?? [];
   if (!fields.length) return out;
   const rich = fields.some((f) => f.required || f.key || f.references || f.default || f.check);
-  if (!rich) return [...out, "| Field | Type |", "|---|---|", ...fields.map((f) => `| ${f.name} | ${f.type ? `\`${f.type}\`` : ""} |`)];
+  const typeOf = (f: Column) => (f.type ? `\`${f.type}\`` : "") + (f.values?.length ? ` (${f.values.join(", ")})` : "");
+  if (!rich) return [...out, "| Field | Type |", "|---|---|", ...fields.map((f) => `| ${f.name} | ${typeOf(f)} |`)];
   out.push("| Field | Type | Required | Key | References | Default | Check |", "|---|---|---|---|---|---|---|");
   for (const f of fields)
     out.push(
-      `| ${f.name} | ${f.type ? `\`${f.type}\`` : ""} | ${f.required ? "yes" : ""} | ${f.key ?? ""} | ${f.references ? `\`${f.references}\`` : ""} | ${f.default ? `\`${f.default}\`` : ""} | ${f.check ? `\`${f.check.replace(/\|/g, "\\|")}\`` : ""} |`,
+      `| ${f.name} | ${typeOf(f)} | ${f.required ? "yes" : ""} | ${f.key ?? ""} | ${f.references ? `\`${f.references}\`` : ""} | ${f.default ? `\`${f.default}\`` : ""} | ${f.check ? `\`${f.check.replace(/\|/g, "\\|")}\`` : ""} |`,
     );
   return out;
 }

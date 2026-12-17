@@ -1,6 +1,6 @@
 # KB Format Specification
 
-**Version:** 0.1.5 (draft) · **Status:** reference implementation in `@kbx/spec`
+**Version:** 0.1.6 (draft) · **Status:** reference implementation in `@kbx/spec`
 
 This document is the contract between every kbx module (discovery, studio, docs, planner, flow, agent) and any third-party tool. A module that reads and writes a KB according to this spec works with every other module, so each one can be used independently.
 
@@ -283,7 +283,7 @@ Endpoint `validation` lists what the server checks before it acts: `field`, `rul
 
 #### 3.1.2 Entity and database attributes
 
-An Entity joins every schema that describes it: the ORM model (Mongoose, TypeORM, Sequelize, Prisma…) and the table (SQL `CREATE TABLE` / `ALTER TABLE … ADD COLUMN`, knex `createTable` migrations), matched by table name or singular/plural name. `fields` are columns: `name`, `type`, `required`, `key` (`primary`, `unique`), `references` (`table.column`), `default`, `check`. `table` is the table name; `store` names the database Integration; `schemaFrom` lists the schema sources when there are several. A table that is queried but declared nowhere in the repository is still an Entity, with `declared: false`.
+An Entity joins every schema that describes it: the ORM model (Mongoose, TypeORM, Sequelize, Prisma…) and the table (SQL `CREATE TABLE` / `ALTER TABLE … ADD COLUMN`, knex `createTable` migrations), matched by table name or singular/plural name. `fields` are columns: `name`, `type`, `required`, `key` (`primary`, `unique`), `references` (`table.column`), `default`, `check`, and `values` (the values an enum-typed field allows, in declared order). `table` is the table name; `store` names the database Integration; `schemaFrom` lists the schema sources when there are several. A table that is queried but declared nowhere in the repository is still an Entity, with `declared: false`. `states` (written by the services plugin) lists, for each status-like enum field (`status`, `state`, `stage`, `phase`): `field`, `values`, `initial` (its default) and `transitions` (`to`, `from` (states), `by` (the id of the screen or API whose code makes the move), `assumed: true` when the code checks no state first and the move is taken to start from the state declared before the latest one it sets).
 
 The database is an Integration with `kind: database`, `engine` (PostgreSQL, MySQL, SQLite, SQL Server, Oracle, MongoDB, Redis), `client` (the library: `pg`, `knex`, `sequelize`…) and `env`: the **names** of the environment variables the connection is read from. Values are never read or stored. Entities `depends_on` it.
 
@@ -480,7 +480,13 @@ In `sdlc`, folders whose content the KB holds are filled from it; their `Templat
 | `table: <filter>` + `columns: [...]` | Table. Columns: `title`, `id`, `type`, `status`, `confidence`, `summary`, `attrs.<key>`, `edges.<rel>`, `in.<rel>`. `only: <column>` keeps the rows where that column has a value |
 | `sections: <filter>` + `include: [summary, details]` | One sub-section per node with those parts of its body (used by LLD) |
 | `tree: { root: <filter>, rel: part_of }` | Indented hierarchy following the reverse of `rel` (used by WBS, capability map) |
-| `diagram: modules \| er \| graph` | Mermaid: module/component view, entity-relationship view, or a filtered graph (`types`, `rels`) |
+| `diagram: modules \| er \| graph` | Mermaid: module/component view, entity-relationship view, or a filtered graph (`types`, `rels`); `modules` and `er` take `within` |
+| `diagram: capabilities` | Capability map: the product, its capabilities and their features (and the features in none) |
+| `diagram: usecases` + `within` | Use cases: the roles and personas that perform the features' flows (else a generic user), linked to the features in scope |
+| `diagram: screenflow` + `within` | Screen flow: the screens in scope (and the pages that show its components), with the moves between them from `navigates_to` and recorded flow steps, labelled with what was clicked; screens outside the scope dashed |
+| `diagram: sequence` + `within` | Sequence: user, the screens in scope that call its APIs, the APIs, the database (entities read and written, with the states a call moves), outside services |
+| `diagram: states` + `within` | One state diagram per Entity `states` field; within a scope, only fields its screens and APIs move. Several figures, each captioned `**Entity.field**` |
+| `diagram: deployment` | Deployment: the runnable services grouped by platform (`deploy` entries other than Docker), with runtime, ports, image and the libraries they bundle; users, data stores, outside services |
 | `matrix: { rows: <filter>, cols: [Type...], via: [step...], depth: n }` | Traceability matrix: one column per type, listing the nodes of that type reachable from the row node (⚠️ when none). A step `rel` follows the edge forwards (source → target); `^rel` follows it backwards. Direction matters: undirected traversal links unrelated items through shared neighbours. |
 | `coverage: { type: X, rel: verifies }` | How many X nodes have at least one incoming `rel` edge, listing the uncovered ones |
 | `stats` | Node counts by type and status |
@@ -535,6 +541,8 @@ The renderer then writes one document per node, with that node as `this`. Docume
 | `brd-module`, `tdd-module` | `modules/{id}/brd.md`, `tdd.md` | one top module (`top: true`); its areas are sections of it |
 | `brd-feature`, `tdd-feature` | `modules/{module}/features/{id}/brd.md`, `tdd.md` | one feature; the TDD is full for workflow, change and system features (and ones not classified), short for access and read ones |
 
+Diagrams in the set: capability map (product BRD); use cases (capability, module and feature BRDs); screen flow (module and feature BRDs); sequence and states (feature TDD); module areas, scoped ER and states (module TDD); modules (service TDD); deployment (application TDD).
+
 **Scope** (`within`): for a Capability, the node itself, its features (`realizes`, `part_of`), objectives and the KPIs that verify them, risks, requirements (of its features and objectives), rules, NFRs, flows, acceptance criteria and tests, the pages and components that implement its features, the APIs they call and the entities those read and write, the roles and personas that perform its flows, its owners, and every CR that changes any of these. For a CR: the pages it changes, its risks and ADRs, and the work derived from it. For a Product: everything. For a Feature: its parts (`implements`), the components they render (not widgets more than 3 screens render), the APIs they call and the entities those read and write, its forms and actions, rules, requirements, capability, acceptance criteria and tests, the roles of its flows, and its module (area and top module). For a Module: its areas and what is part of them, the features that belong to them (also features found in documents, by where their parts are) with each feature's scope, and the services their code is in. For a Service: the nodes whose first code reference is in its folder (the deepest `repoPath`), the features they implement and their modules, the services it depends on. Otherwise: the node and what is `part_of` or `realizes` it, 3 levels deep.
 
 **Generated sections** (`fill`): a template declares the sections its documents need, so the same file drives generation and rendering. `kbx discover -p docs` reads the fills of the templates in the manifest and writes each one as the auto block `doc-<key>` under `## <heading>` on its page: the template's node (`of: this`) or the product (`of: product`).
@@ -570,6 +578,7 @@ A **conforming writer**:
 
 ## Changelog
 
+- **0.1.6**: diagrams drawn from the KB: `capabilities`, `usecases`, `screenflow`, `sequence`, `states`, `deployment`; `within` for `modules` and `er`; Entity field `values` and Entity `states`. Additive.
 - **0.1.5**: the document set grouped by module (§6.3): `out` for single documents, `{module}` in `out`, `top` and `current` in template front matter, `kbx:if` parts; `facts`, `moduledeps` and `docmap` directives; `self` and `top` filters; `module`, `kind` and `service` columns; scopes for Feature, Module and Service. Additive: 0.1.4 KBs stay valid (a `kb.yaml` that lists its documents adds the new ones to get them).
 - **0.1.3**: types Objective, Kpi, Risk; `satisfies` Requirement → Objective, `verifies` Kpi → Objective; per-node templates (`each`, `out`), `within` filter, `{{self.*}}`, `fill`, `changes` and `block` directives, generated document sections (§6.3); built-in `brd-capability`, `tdd` and `cr` documents. Additive: 0.1.2 KBs stay valid.
 - **0.1.2**: manifest `layouts` and layouts (§6.2); built-in `ui-spec` document and `_docs/openapi.json` with the LLD; Component `styles`; `performs` edge (UserFlow → Interaction, Role/Persona → UserFlow); UserFlow `steps` detail, `source`, `file`, `role`; `verifies` may target UserFlow and Interaction. Additive: 0.1.1 KBs stay valid.

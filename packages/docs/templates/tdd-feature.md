@@ -24,6 +24,14 @@ columns: [title, type, attrs.route, service]
 empty: "_No screens or components._"
 ```
 
+**How it runs** ⚙️ (the user, its screens, the APIs they call, the data and outside services)
+
+```kbx
+diagram: sequence
+within: this
+empty: "_No API calls found._"
+```
+
 <!-- kbx:if attrs.kind = access | read -->
 ```kbx
 table: { type: Endpoint, within: this }
@@ -56,6 +64,14 @@ empty: "_No APIs: the feature works in the browser only._"
 dictionary: { type: Entity, within: this }
 level: 3
 empty: "_No data written or read._"
+```
+
+**States it moves** ⚙️ (fields with fixed values and the screens and APIs that change them; "assumed" means no check was found in the code and the move is taken from the order the values are declared in)
+
+```kbx
+diagram: states
+within: this
+empty: "_It changes no state._"
 ```
 
 ## 4. Rules and quality

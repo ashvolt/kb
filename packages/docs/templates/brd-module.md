@@ -46,7 +46,19 @@ empty: "_No features yet. `kbx discover -p features` proposes them from the code
 
 ## 4. Users and journeys
 
-⚙️
+⚙️ Who uses which feature, and how people move between the module's screens.
+
+```kbx
+diagram: usecases
+within: this
+empty: ""
+```
+
+```kbx
+diagram: screenflow
+within: this
+empty: ""
+```
 
 ```kbx
 table: { type: [Role, Persona], within: this }

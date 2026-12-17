@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** KB Format Specification version implemented by this package. See docs/spec/kb-format.md */
-export const SPEC_VERSION = "0.1.5";
+export const SPEC_VERSION = "0.1.6";
 
 export type DocSet = "business" | "functional" | "ux-api" | "architecture" | "quality" | "ops" | "delivery" | "provenance";
 

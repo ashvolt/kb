@@ -70,6 +70,8 @@ export interface Column {
   references?: string;
   default?: string;
   check?: string;
+  /** The values an enum-typed field allows (an entity's states), in the order the schema declares them. */
+  values?: string[];
 }
 
 /** One validation rule the server applies to a request field. */

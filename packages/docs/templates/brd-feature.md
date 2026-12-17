@@ -33,6 +33,12 @@ empty: "_No use case yet. `kbx discover --enrich` writes one when the feature ha
 ⚙️
 
 ```kbx
+diagram: usecases
+within: this
+empty: ""
+```
+
+```kbx
 table: { type: [Role, Persona], within: this }
 columns: [title, type, summary]
 empty: "_No roles traced to this feature yet. Record it being used per role (`kbx record`)._"
@@ -72,7 +78,13 @@ empty: "✍️ _TBD: no acceptance criteria yet. Add them (Given / When / Then) 
 
 ## 5. Screens
 
-⚙️ Where people do it.
+⚙️ Where people do it, and how they move between the screens (links in the code, recorded journeys; a dashed screen belongs to another feature).
+
+```kbx
+diagram: screenflow
+within: this
+empty: ""
+```
 
 ```kbx
 table: { type: [Page, Form], within: this }

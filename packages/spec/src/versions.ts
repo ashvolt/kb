@@ -13,7 +13,7 @@
  */
 export const STEP_VERSIONS = {
   /** discover: reading code (tree-sitter, worker + watchdog), routes, call graph, checks */
-  scan: "1.4.0",
+  scan: "1.5.0",
   /** discover: facts -> pages (drafts), ids, links */
   derive: "1.3.0",
   /** discover: writing pages into the KB (reconcile) */
@@ -25,7 +25,7 @@ export const STEP_VERSIONS = {
   /** modules: grouping the code's areas (cut by URL) into modules (declared, or by weighted code ties) */
   modules: "1.0.0",
   /** services: the codebases a repo holds (any language or layout), their roles, deployment and connections */
-  services: "1.1.0",
+  services: "1.2.0",
   /** discover --enrich / enrich: page summaries */
   enrich: "1.1.0",
   /** enrich: use cases, overview, component "How it works" */
@@ -37,7 +37,7 @@ export const STEP_VERSIONS = {
   /** verify --critique: second model checking machine-written text */
   critique: "1.2.0",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "2.0.0",
+  docs: "2.1.0",
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
   sections: "1.0.1",
   /** studio: the browser editor */

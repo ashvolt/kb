@@ -129,6 +129,11 @@ empty: "_No quality targets defined yet._"
 ⚙️
 
 ```kbx
+diagram: deployment
+empty: ""
+```
+
+```kbx
 table: Service
 columns: [title, attrs.deploy, attrs.ports, attrs.dataStores]
 empty: "_No services found yet._"

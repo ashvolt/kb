@@ -29,6 +29,12 @@ from: kb
 ⚙️ The areas (cut by URL by the static scan) this module groups.
 
 ```kbx
+diagram: modules
+within: this
+empty: ""
+```
+
+```kbx
 table: { type: Module, within: this, self: false }
 columns: [title, summary]
 empty: "_The module is one area._"
@@ -71,6 +77,22 @@ empty: "_No APIs in this module._"
 dictionary: { type: Entity, within: this }
 level: 3
 empty: "_No data model in this module._"
+```
+
+**Data model** ⚙️
+
+```kbx
+diagram: er
+within: this
+empty: ""
+```
+
+**States** ⚙️
+
+```kbx
+diagram: states
+within: this
+empty: "_No fields with fixed values change here._"
 ```
 
 ## 7. Features

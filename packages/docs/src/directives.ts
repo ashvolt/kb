@@ -2,6 +2,7 @@ import { EDGE_LABELS, NODE_STATUS, NODE_TYPE_NAMES, type EdgeType, type KbNode }
 import { escapeMd, firstSentence, getPath, sectionOf, summaryOf, type Filter, type Graph } from "./query.js";
 import { blockText, control, dictionary, endpoints, features, moduleOf, overview, scope, testIdeas } from "./detail.js";
 import { threadRows, threadTable } from "./rtm.js";
+import { capabilityMap, deployment, label, mid, screenFlow, sequence, states, useCases, type Figure } from "./diagrams.js";
 import { fillSpec, fillText, isTbd } from "./fills.js";
 
 export interface DirectiveCtx {
@@ -283,18 +284,32 @@ function stats({ g }: DirectiveCtx) {
 // ---------------------------------------------------------------------------
 // Diagrams (Mermaid)
 
+const DIAGRAMS = ["modules", "er", "graph", "capabilities", "usecases", "screenflow", "sequence", "states", "deployment"];
+
 function diagram(ctx: DirectiveCtx, kind: string, spec: Spec, empty: string) {
-  const body = kind === "modules" ? modulesDiagram(ctx) : kind === "er" ? erDiagram(ctx) : kind === "graph" ? graphDiagram(ctx, spec) : undefined;
-  if (body === undefined) throw new Error(`unknown diagram "${kind}" (modules | er | graph)`);
-  return body ? "```mermaid\n" + body + "\n```" : empty;
+  const within = spec.within as string | undefined;
+  const g = ctx.g;
+  const one = (body: string): Figure[] => (body ? [{ body }] : []);
+  const figs: Figure[] | undefined =
+    kind === "modules" ? one(modulesDiagram(ctx, within))
+    : kind === "er" ? one(erDiagram(ctx, within))
+    : kind === "graph" ? one(graphDiagram(ctx, spec))
+    : kind === "capabilities" ? capabilityMap(g)
+    : kind === "usecases" ? useCases(g, within)
+    : kind === "screenflow" ? screenFlow(g, within)
+    : kind === "sequence" ? sequence(g, within)
+    : kind === "states" ? states(g, within)
+    : kind === "deployment" ? deployment(g)
+    : undefined;
+  if (figs === undefined) throw new Error(`unknown diagram "${kind}" (${DIAGRAMS.join(" | ")})`);
+  if (!figs.length) return empty;
+  return figs.map((f) => `${f.caption ? `${f.caption}\n\n` : ""}\`\`\`mermaid\n${f.body}\n\`\`\``).join("\n\n");
 }
 
-const mid = (id: string) => id.replace(/[^A-Za-z0-9_]/g, "_");
-const label = (s: string) => s.replace(/"/g, "'");
-
 /** HLD component view: modules with their contents, cross-module dependencies, integrations. */
-function modulesDiagram({ g }: DirectiveCtx): string {
-  const modules = g.select("Module");
+function modulesDiagram({ g }: DirectiveCtx, within?: string): string {
+  const scope = within ? g.scope(within) : undefined;
+  const modules = g.select("Module").filter((m) => !scope || (scope.has(m.fm.id) && m.fm.id !== within));
   if (!modules.length) return "";
   const moduleOf = new Map<string, string>();
   for (const m of modules) for (const n of g.in(m.fm.id, "part_of")) moduleOf.set(n.fm.id, m.fm.id);
@@ -336,8 +351,8 @@ function modulesDiagram({ g }: DirectiveCtx): string {
 }
 
 /** Entities with fields; relations inferred from fields named after other entities (orderId, order_id, type Order). */
-function erDiagram({ g }: DirectiveCtx): string {
-  const ents = g.select("Entity");
+function erDiagram({ g }: DirectiveCtx, within?: string): string {
+  const ents = g.select(within ? { type: "Entity", within } : "Entity");
   if (!ents.length) return "";
   const names = new Map(ents.map((e) => [e.fm.title.toLowerCase(), e.fm.title]));
   const lines = ["erDiagram"];

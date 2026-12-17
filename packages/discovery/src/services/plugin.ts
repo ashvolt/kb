@@ -24,6 +24,7 @@ import fg from "fast-glob";
 import { makeId, slugify, stableHash, type KbNode, type NodeDraft } from "@kbx/spec";
 import { definePlugin } from "../plugin.js";
 import { callsIn, SourceCache } from "../features/refine.js";
+import { entityStates } from "./states.js";
 import { topModuleOf } from "../modules/plugin.js";
 
 export const SERVICES_PLUGIN_ID = "discovery.services";
@@ -169,10 +170,14 @@ export const servicesPlugin = definePlugin({
     for (const [dir, ns] of held) for (const n of ns) if (n.fm.type === "Endpoint") epUnit.set(n.fm.id, dir);
     const calls = new Map<string, Map<string, Set<string>>>(); // from dir -> to dir -> endpoint ids
     const callLinks: NodeDraft[] = [];
+    const code = new Map<string, string>(); // what each screen and API runs, for entity states
     for (const [dir, ns] of held)
       for (const n of ns) {
+        if (n.fm.type === "Endpoint") code.set(n.fm.id, await src.traced(n, { components: false }));
         if (n.fm.type !== "Page" && n.fm.type !== "Component") continue;
-        const found = endpoints.length ? callsIn(await src.traced(n, { components: false }), endpoints) : new Set<string>();
+        const text = await src.traced(n, { components: false });
+        code.set(n.fm.id, text);
+        const found = endpoints.length ? callsIn(text, endpoints) : new Set<string>();
         // every call found, also ones already linked: a link this plugin stops claiming is withdrawn
         if (found.size) callLinks.push({ id: n.fm.id, type: n.fm.type, title: n.fm.title, edges: { calls: [...found].sort() }, fingerprint: "services.calls" });
         const hit = new Set<string>([...(n.fm.edges.calls ?? []), ...found]);
@@ -233,7 +238,13 @@ export const servicesPlugin = definePlugin({
     const workspace = units.find((u) => u.workspaceRoot);
     if (workspace && services.every((u) => u.role === "library" || u.role === "database")) warnings.push("a workspace with only libraries: no app found to run");
     drafts.push(...callLinks);
-    return { drafts, warnings, stats: { services: services.length, ...Object.fromEntries(roles), "cross-calls": [...calls.values()].reduce((n, m) => n + m.size, 0), "calls found": callLinks.reduce((n, d) => n + (d.edges?.calls?.length ?? 0), 0) } };
+    // the states of enum-typed fields (Document.status) and the screens and APIs that move them
+    const states = entityStates(live.filter((n) => n.fm.type === "Entity"), code);
+    for (const [id, fields] of states) {
+      const e = byId.get(id)!;
+      drafts.push({ id, type: "Entity", title: e.fm.title, attrs: { states: fields }, fingerprint: stableHash({ states: fields }) });
+    }
+    return { drafts, warnings, stats: { services: services.length, ...Object.fromEntries(roles), "cross-calls": [...calls.values()].reduce((n, m) => n + m.size, 0), "calls found": callLinks.reduce((n, d) => n + (d.edges?.calls?.length ?? 0), 0), "state moves": [...states.values()].flat().reduce((n, f) => n + f.transitions.length, 0) } };
   },
 });
 

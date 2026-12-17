@@ -155,6 +155,12 @@ empty: "_No owner recorded for this capability. Link a stakeholder with `owned_b
 **Users and roles** ⚙️
 
 ```kbx
+diagram: usecases
+within: this
+empty: ""
+```
+
+```kbx
 table: { type: [Role, Persona], within: this }
 columns: [title, type, summary]
 empty: "_No roles traced to this capability's flows yet. See the product BRD for all roles._"
