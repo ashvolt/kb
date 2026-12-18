@@ -201,6 +201,11 @@ test("checkAnswer: quotes must be in the sources, numbers in the quotes, names i
   assert.ok(checkAnswer('{"items":["Returns and exchanges"],"quotes":["Returns and exchanges are out of scope for this phase."]}', out, BRD).text);
   const kb = { ...fill, from: "kb" };
   assert.match(checkAnswer('{"text":"Users press \\"Refund now\\" on the Orders page."}', kb, '- Page "Orders page"').problem, /names "Refund now"/);
+  // prose is held to its word count, not to the list's line length: 100 words is fine, a 100-word list item is not
+  const para = Array.from({ length: 20 }, () => "Orders flow through the page.").join(" ");
+  assert.ok(para.length > 400);
+  assert.ok(checkAnswer(JSON.stringify({ text: para }), kb, '- Page "Orders page"').text, "a long paragraph");
+  assert.match(checkAnswer(JSON.stringify({ items: [para] }), { ...kb, format: "list" }, '- Page "Orders page"').problem, /longer than 400/);
 });
 
 test("repo facts: stack and config key names, never values or .env", async () => {

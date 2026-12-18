@@ -180,6 +180,19 @@ test("judge: a controller's endpoints hang together; the HTTP method grounds the
   assert.deepEqual(apart, { why: "its parts are not connected in the graph (API-follow, API-register)" });
 });
 
+test("judge: a page and the page one route segment below it hang together; the root page does not tie everything", () => {
+  const pg = (id, route) => ({ fm: { id, type: "Page", title: id, status: "draft", attrs: { route }, edges: {}, evidence: { code: [`pages${route}.tsx#L1-L5`], runtime: [], sources: [] } } });
+  const nodes = [pg("PAGE-reset", "/auth/reset"), pg("PAGE-reset-token", "/auth/reset/:param"), pg("PAGE-home", "/"), pg("PAGE-login", "/login")];
+  const byId = new Map(nodes.map((n) => [n.fm.id, n]));
+  const facts = new Map(nodes.map((n) => [n.fm.id, `[${n.fm.id}] Page reset password ${n.fm.attrs.route}`]));
+  const all = new Set(byId.keys());
+  const graph = partsGraph(nodes);
+  const reset = judge({ title: "Reset password", description: "", members: ["PAGE-reset", "PAGE-reset-token"], evidence: ["/auth/reset"] }, all, byId, facts, graph);
+  assert.deepEqual(reset.members, ["PAGE-reset", "PAGE-reset-token"]);
+  const apart = judge({ title: "Reset password", description: "", members: ["PAGE-home", "PAGE-login"], evidence: ["reset"] }, all, byId, facts, graph);
+  assert.match(apart.why, /not connected/);
+});
+
 test("features split across model instances: same KB as one at a time, calls really overlap", async () => {
   const { InstrumentedProvider } = await import("@kbx/llm");
   const modules = ["Billing", "Catalog", "Orders", "Users"];

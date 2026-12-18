@@ -383,7 +383,8 @@ export function checkAnswer(raw: string, fill: FillSpec, facts: string, minSuppo
   if (guess) return { problem: `guesses ("${guess[0]}") instead of stating what the ${fill.from === "sources" ? "sources say" : "facts show"}` };
   if (/```|^\s*#|^\s*\|/m.test(all)) return { problem: "headings, code or a table" };
   if (fill.format === "list" && text.length > 15) return { problem: `${text.length} items (at most 15)` };
-  if (text.some((t) => t.length > 400)) return { problem: "a line longer than 400 characters" };
+  // a list item is one line; prose is held to its word count instead (160 words run past 400 characters)
+  if (fill.format === "list" && text.some((t) => t.length > 400)) return { problem: "a line longer than 400 characters" };
   const nwords = all.split(/\s+/).length;
   if (fill.format === "prose" && nwords > 160) return { problem: `too long (${nwords} words)` };
 

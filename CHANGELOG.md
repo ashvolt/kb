@@ -17,6 +17,9 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **features 1.4.1: a page and its child route hang together.** `/auth/reset` and `/auth/reset/:token` had no edge, so "Reset password" was rejected as unconnected; pages one route segment apart (the root page excepted) now count as linked.
+- **sections 1.0.2: prose sections are no longer held to the 400-character line cap.** The whole prose answer was one line, so anything past ~65 words was dropped although 160 words are allowed (4 Design overviews in the Documenso run). The cap stays for list items.
+- **journeys 1.3.2: recorded calls match every-method handlers.** `GET /api/auth/session` matched no endpoint because `ANY /api/auth/:param` (a Next.js API route) was skipped on method; an exact method on the same path still wins.
 - **KB format 0.1.6, docs 2.1.0: diagrams in the document set, drawn from the KB.** New `diagram:` kinds:
   `capabilities` (capability map, product BRD), `usecases` (who uses which feature; capability, module
   and feature BRDs), `screenflow` (screens and the recorded moves between them, with what was clicked;

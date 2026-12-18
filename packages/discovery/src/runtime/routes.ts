@@ -46,10 +46,12 @@ export function matchRoute<T extends Routable>(pathname: string, known: T[], met
   const clean = "/" + pathname.split("/").filter(Boolean).join("/");
   let best: { r: T; score: number } | undefined;
   for (const r of known) {
-    if (method && r.method && r.method !== method) continue;
+    // a handler for every method (Next.js API routes, @RequestMapping) answers any request; an exact one wins
+    const any = !!r.method && /^(ANY|ALL)$/i.test(r.method);
+    if (method && r.method && r.method !== method && !any) continue;
     if (!templateRegex(r.template).test(clean)) continue;
     const params = r.template.split("/").filter((s) => /^:|^\{|^\*$/.test(s)).length;
-    const score = r.template.length - params * 1000;
+    const score = r.template.length - params * 1000 - (any && method ? 500 : 0);
     if (!best || score > best.score) best = { r, score };
   }
   return best?.r;

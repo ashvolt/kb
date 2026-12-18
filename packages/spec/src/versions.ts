@@ -19,7 +19,7 @@ export const STEP_VERSIONS = {
   /** discover: writing pages into the KB (reconcile) */
   reconcile: "1.3.0",
   /** features: proposing features from a code-only KB (split across model instances) */
-  features: "1.4.0",
+  features: "1.4.1",
   /** capabilities: grouping features into business capabilities (judged by code, journeys and a critic) */
   capabilities: "1.0.1",
   /** modules: grouping the code's areas (cut by URL) into modules (declared, or by weighted code ties) */
@@ -39,13 +39,13 @@ export const STEP_VERSIONS = {
   /** docs: composed documents and layouts (sdlc) */
   docs: "2.1.0",
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
-  sections: "1.0.1",
+  sections: "1.0.2",
   /** studio: the browser editor */
   studio: "1.3.1",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */
   record: "1.4.1",
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */
-  journeys: "1.3.1",
+  journeys: "1.3.2",
   /** kbx journeys generate: Playwright journey tests from the KB, every name checked against it */
   "journeys-generate": "1.1.1",
   /** llm: providers, routing, concurrency, retries */

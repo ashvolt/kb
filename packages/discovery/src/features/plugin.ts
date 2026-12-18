@@ -479,6 +479,14 @@ export function undirected(nodes: KbNode[]): Map<string, Set<string>> {
     if (ids.length < 2 || ids.length > 40) continue; // a huge file (generated routes) says little
     for (const a of ids) for (const b of ids) if (a !== b) add(a, b);
   }
+  // a page and the page one route segment below it go together (/auth/reset and /auth/reset/:token); the root is everyone's parent, so it is left out
+  const byRoute = new Map<string, string>();
+  for (const n of nodes) if (n.fm.type === "Page" && typeof n.fm.attrs.route === "string") byRoute.set(n.fm.attrs.route.replace(/\/+$/, ""), n.fm.id);
+  for (const [route, id] of byRoute) {
+    const parent = route.replace(/\/[^/]+$/, "");
+    const p = parent && byRoute.get(parent);
+    if (p && p !== id) (add(id, p), add(p, id));
+  }
   return adj;
 }
 

@@ -24,6 +24,10 @@ test("concrete paths map to route templates", () => {
   assert.equal(matchRoute("/api/orders/7", known).id, "a");
   assert.equal(matchRoute("/api/stock/X1", known, "GET").id, "c");
   assert.equal(matchRoute("/api/stock/X1", known, "POST"), undefined);
+  // an every-method handler (Next.js API route) answers any method; an exact method on the same path wins
+  const auth = [{ id: "any", template: "/api/auth/:param", method: "ANY" }, { id: "post", template: "/api/auth/:param", method: "POST" }];
+  assert.equal(matchRoute("/api/auth/session", auth, "GET").id, "any");
+  assert.equal(matchRoute("/api/auth/signin", auth, "POST").id, "post");
   assert.ok(globMatch("/admin/**", "/admin/users/1"));
   assert.ok(!globMatch("/admin/*", "/admin/users/1"));
 });
