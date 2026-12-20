@@ -332,12 +332,17 @@ export function parsePlan(raw: string): PlanTest[] {
 // ---------------------------------------------------------------- rendering
 
 const js = (s: string) => JSON.stringify(s);
+/** A JS regex literal matching exactly this text (Playwright hasText). */
+const exactRe = (s: string) => `/^${s.replace(/[.*+?^${}()|[\]\\/]/g, (c) => `\\${c}`)}$/`;
 const tpl = (s: string) => "`" + s.replace(/[`\\]/g, (c) => `\\${c}`).replace(/\$(?!\{run\})/g, "\\$") + "`";
 
 function locator(l: Locator): string {
   if ("testId" in l) return `page.getByTestId(${js(l.testId)})`;
   if ("role" in l) return `page.getByRole(${js(l.role)}, { name: ${js(l.name)} })`;
-  if ("label" in l) return `page.getByLabel(${js(l.label)})`;
+  // a <label> not tied to its input (htmlFor pointing elsewhere, as in Documenso) gives the field no accessible
+  // name: fall back to the first field after a label with exactly that text. The last match is the newest row
+  // of a list a test has just added to ("Add Signer").
+  if ("label" in l) return `page.getByLabel(${js(l.label)}).or(page.locator("label", { hasText: ${exactRe(l.label)} }).locator("xpath=following::*[self::input or self::textarea or self::select][1]")).last()`;
   if ("clickable" in l) return `page.getByRole("link", { name: ${js(l.clickable)} }).or(page.getByRole("button", { name: ${js(l.clickable)} })).or(page.getByText(${js(l.clickable)}, { exact: true })).first()`;
   if ("control" in l) return `page.locator(${js(`[formcontrolname="${l.control}"], [name="${l.control}"]`)}).first()`;
   return `page.getByText(${js(l.text)}, { exact: true })`;
@@ -367,7 +372,11 @@ function renderTest(t: PlanTest): string[] {
     if ("goto" in s) out.push(`    await page.goto(${js(String(s.goto))});`);
     else if ("click" in s) out.push(`    await ${locator(s.click as Locator)}.click();`);
     else if ("check" in s) out.push(`    await ${locator(s.check as Locator)}.check();`);
-    else if ("fill" in s) out.push(`    await ${locator(s.fill as Locator)}.fill(${tpl(String(s.value))});`);
+    else if ("fill" in s) {
+      out.push(`    await ${locator(s.fill as Locator)}.fill(${tpl(String(s.value))});`);
+      // an API answer awaited right after typing: the field saves when it loses focus (onBlur), which fill does not do
+      if (waits.length) out.push(`    await ${locator(s.fill as Locator)}.blur();`);
+    }
     else if ("select" in s) out.push(`    await ${locator(s.select as Locator)}.selectOption(${tpl(String(s.value))});`);
     else if ("expectUrl" in s) out.push(`    await expect(page).toHaveURL(new RegExp(${js(urlRe(String(s.expectUrl)))}));`);
     else if ("expectText" in s) out.push(`    await expect(page.getByText(${js(String(s.expectText))})).toBeVisible();`);
