@@ -5,7 +5,7 @@ out: modules/{module}/features/{id}/brd.md
 ---
 # Feature BRD: {{self.title}}
 
-<!-- Feature BRD: one thing people can do, in business words. ⚙️ = taken from the KB as it is.
+<!-- Feature BRD: one thing people can do, in business words. Taken from the KB as it is..
      Correct content on the feature page in the KB, not in this file. -->
 
 ```kbx
@@ -13,8 +13,6 @@ facts: this
 ```
 
 ## 1. What it lets people do
-
-⚙️
 
 ```kbx
 block: summary
@@ -29,8 +27,6 @@ empty: "_No use case yet. `kbx discover --enrich` writes one when the feature ha
 ```
 
 ## 2. Who uses it
-
-⚙️
 
 ```kbx
 diagram: usecases
@@ -52,8 +48,6 @@ empty: "_No user flows recorded for this feature._"
 
 ## 3. Requirements and rules
 
-⚙️
-
 ```kbx
 table: { type: Requirement, within: this }
 columns: [title, attrs.priority, status]
@@ -68,17 +62,15 @@ empty: "_No business rules linked yet._"
 
 ## 4. Acceptance criteria
 
-⚙️
-
 ```kbx
 table: { type: AcceptanceCriteria, within: this }
 columns: [title, attrs.given, attrs.when, attrs.then, status]
-empty: "✍️ _TBD: no acceptance criteria yet. Add them (Given / When / Then) on the feature in the studio._"
+empty: "_TBD: no acceptance criteria yet. Add them (Given / When / Then) on the feature in the studio._"
 ```
 
 ## 5. Screens
 
-⚙️ Where people do it, and how they move between the screens (links in the code, recorded journeys; a dashed screen belongs to another feature).
+Where people do it, and how they move between the screens (links in the code, recorded journeys; a dashed screen belongs to another feature).
 
 ```kbx
 diagram: screenflow
@@ -93,8 +85,6 @@ empty: "_No screens: the feature runs without a person, or its screens are not l
 ```
 
 ## 6. How it was found
-
-⚙️
 
 ```kbx
 block: merged

@@ -5,13 +5,11 @@ out: capabilities/{id}/brd.md
 # Business Requirements: {{self.title}}
 
 <!-- Capability BRD: one per business capability, kept current after every accepted change.
-     ⚙️ = taken from the KB as it is · 📝 = written by `kbx discover -p docs` from the sources and the KB, reviewed by people.
-     A section marked ✍️ TBD has nothing to be written from yet: add a source (`kbx intake`), answer `kbx interview`,
+     Sections marked _(drafted)_ are written by `kbx discover -p docs` from the sources and the KB, reviewed by people; the rest is taken from the KB as it is.
+     A section marked TBD has nothing to be written from yet: add a source (`kbx intake`), answer `kbx interview`,
      or write it on the capability page. Correct content in the KB, not in this file. -->
 
 ## 1. Document control
-
-⚙️
 
 ```kbx
 table: { type: Capability, within: this }
@@ -20,7 +18,7 @@ columns: [title, id, status, edges.part_of, edges.owned_by, updated]
 
 The capability is approved when its page is approved in `kbx review` or the studio; who approved what is in the KB's git history. Marks: {{status.legend}}.
 
-**Changes applied** ⚙️ (accepted change requests that changed this capability)
+**Changes applied** (accepted change requests that changed this capability)
 
 ```kbx
 changes: this
@@ -29,7 +27,7 @@ empty: "_No change requests accepted for this capability yet._"
 
 ## 2. One-page snapshot
 
-📝 A busy reader should understand the capability from this section alone.
+_(drafted)_ A busy reader should understand the capability from this section alone.
 
 **Problem.**
 ```kbx
@@ -71,7 +69,7 @@ cues: [decide, decision, approve, approval, sign off, confirm, agree]
 
 ## 3. Problem, objectives and success metrics
 
-📝
+_(drafted)_
 
 **Current state.**
 ```kbx
@@ -98,25 +96,25 @@ ask: Why the problem happens.
 from: sources
 ```
 
-**Objectives** ⚙️
+**Objectives**
 
 ```kbx
 table: { type: Objective, within: this }
 columns: [title, attrs.goal, in.satisfies, status]
-empty: "✍️ _TBD: no objectives recorded. `kbx intake` a business case or BRD that states them, or add Objective pages._"
+empty: "_TBD: no objectives recorded. `kbx intake` a business case or BRD that states them, or add Objective pages._"
 ```
 
-**Success metrics (KPIs)** ⚙️
+**Success metrics (KPIs)**
 
 ```kbx
 table: { type: Kpi, within: this }
 columns: [title, attrs.baseline, attrs.target, attrs.measuredBy, attrs.reviewDate, edges.verifies, status]
-empty: "✍️ _TBD: no success measures recorded. `kbx intake` a document that states them, or add Kpi pages linked to an objective._"
+empty: "_TBD: no success measures recorded. `kbx intake` a document that states them, or add Kpi pages linked to an objective._"
 ```
 
 ## 4. Scope, stakeholders and users
 
-**In scope** ⚙️ (the features that deliver the capability)
+**In scope** (the features that deliver the capability)
 
 ```kbx
 table: { type: Feature, within: this }
@@ -124,7 +122,7 @@ columns: [title, status, summary]
 empty: "_No features linked to this capability yet. `kbx discover -p features` proposes them; link a feature with `realizes`._"
 ```
 
-**Out of scope** 📝
+**Out of scope** _(drafted)_
 ```kbx
 fill: scope-out
 heading: Out of scope
@@ -134,7 +132,7 @@ format: list
 cues: [out of scope, not in scope, exclude, excluded, not part, will not, "won't", not included]
 ```
 
-**Future phase** 📝
+**Future phase** _(drafted)_
 ```kbx
 fill: future-phase
 heading: Future phase
@@ -144,7 +142,7 @@ format: list
 cues: [phase, later, future, next release, next version, deferred, v2]
 ```
 
-**Stakeholders** ⚙️
+**Stakeholders**
 
 ```kbx
 table: { type: Stakeholder, within: this }
@@ -152,7 +150,7 @@ columns: [title, attrs.kind, summary]
 empty: "_No owner recorded for this capability. Link a stakeholder with `owned_by`, or see the product BRD for all stakeholders._"
 ```
 
-**Users and roles** ⚙️
+**Users and roles**
 
 ```kbx
 diagram: usecases
@@ -168,7 +166,7 @@ empty: "_No roles traced to this capability's flows yet. See the product BRD for
 
 ## 5. Requirements
 
-⚙️ Priority uses MoSCoW (must, should, could, won't).
+Priority uses MoSCoW (must, should, could, won't).
 
 **Business requirements**
 
@@ -178,7 +176,7 @@ columns: [title, attrs.priority, edges.satisfies, in.satisfies, status]
 empty: "_No requirements linked to this capability yet._"
 ```
 
-**User journeys (today and after)** 📝
+**User journeys (today and after)** _(drafted)_
 ```kbx
 fill: journeys
 heading: User journeys
@@ -208,7 +206,7 @@ The UI specification lists every screen with its actions and form checks.
 
 ## 6. Business rules, data and quality expectations
 
-**Business rules** ⚙️
+**Business rules**
 
 ```kbx
 table: { type: BusinessRule, within: this }
@@ -216,7 +214,7 @@ columns: [title, summary, attrs.enforcedAt, status]
 empty: "_No business rules linked to this capability yet._"
 ```
 
-**Data the business needs** ⚙️
+**Data the business needs**
 
 ```kbx
 table: { type: Entity, within: this }
@@ -224,7 +222,7 @@ columns: [title, summary, in.writes, in.reads]
 empty: "_No data traced to this capability's APIs yet._"
 ```
 
-**Reports and notifications** 📝
+**Reports and notifications** _(drafted)_
 ```kbx
 fill: reports
 heading: Reports and notifications
@@ -234,7 +232,7 @@ format: list
 cues: [report, notification, notify, email, alert, export, dashboard, summary]
 ```
 
-**Quality expectations** ⚙️
+**Quality expectations**
 
 ```kbx
 table: { type: NFR, within: this }
@@ -244,7 +242,7 @@ empty: "_No quality expectations specific to this capability. See the product BR
 
 ## 7. Assumptions, dependencies, risks and timeline
 
-**Assumptions** 📝
+**Assumptions** _(drafted)_
 ```kbx
 fill: assumptions
 heading: Assumptions
@@ -254,7 +252,7 @@ format: list
 cues: [assume, assumption, expect, already have, given that, provided that]
 ```
 
-**Dependencies** 📝
+**Dependencies** _(drafted)_
 ```kbx
 fill: dependencies
 heading: Dependencies
@@ -264,15 +262,15 @@ format: list
 cues: [depend, dependency, rely, requires access, need access, waiting on, provided by, integration, api]
 ```
 
-**Risks** ⚙️
+**Risks**
 
 ```kbx
 table: { type: Risk, within: this }
 columns: [title, attrs.likelihood, attrs.impact, attrs.mitigation, edges.owned_by, status]
-empty: "✍️ _TBD: no risks recorded. `kbx intake` a risk log or BRD, or add Risk pages part of this capability._"
+empty: "_TBD: no risks recorded. `kbx intake` a risk log or BRD, or add Risk pages part of this capability._"
 ```
 
-**Milestones** 📝
+**Milestones** _(drafted)_
 ```kbx
 fill: milestones
 heading: Milestones

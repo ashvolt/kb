@@ -64,7 +64,7 @@ export function renderDetails(d: Draft, all: Map<string, Draft>): string {
       if (a.template) lines.push(`- **Template:** \`${a.template}\``);
       if (Array.isArray(a.styles) && a.styles.length) lines.push(`- **Styles:** ${(a.styles as string[]).map((s) => (s === "inline" ? "written in the component" : `\`${s}\``)).join(", ")}`);
       if (Array.isArray(a.unresolvedCalls) && a.unresolvedCalls.length)
-        lines.push(`- ⚠️ **API calls with no matching endpoint:** ${a.unresolvedCalls.map((c) => `\`${c}\``).join(", ")}`);
+        lines.push(`- **Warning: API calls with no matching endpoint:** ${a.unresolvedCalls.map((c) => `\`${c}\``).join(", ")}`);
       lines.push(...componentSpecLines(d, all, (id) => link(id, all)));
       break;
   }
@@ -126,7 +126,7 @@ export function entityLines(a: Record<string, unknown>): string[] {
   const out: string[] = [];
   if (a.table) out.push(`- **Table:** \`${a.table}\`${a.store ? ` in the ${a.store}` : ""}`);
   else if (a.store) out.push(`- **Stored in:** ${a.store}`);
-  if (a.declared === false) out.push("- ⚠️ The code queries this table, but no schema or migration in the repository declares it.");
+  if (a.declared === false) out.push("- **Warning:** The code queries this table, but no schema or migration in the repository declares it.");
   if (out.length) out.push("");
   const fields = (a.fields as Column[]) ?? [];
   if (!fields.length) return out;
@@ -284,7 +284,7 @@ export function interactionLines(a: Record<string, unknown>): string[] {
         `- ${r.branch === "error" ? "On error" : "On success"}: ${r.kind === "navigate" ? `goes to \`${r.text}\`` : r.kind === "emit" ? `sends event \`${r.text}\` to the parent component` : `message “${r.text}”`}`,
       );
   }
-  if (Array.isArray(a.unresolvedCalls) && a.unresolvedCalls.length) out.push("", `- ⚠️ **API calls with no matching endpoint:** ${code(a.unresolvedCalls)}`);
+  if (Array.isArray(a.unresolvedCalls) && a.unresolvedCalls.length) out.push("", `- **Warning: API calls with no matching endpoint:** ${code(a.unresolvedCalls)}`);
   return out;
 }
 

@@ -58,8 +58,8 @@ test("fill shows the generated text without its stamp, TBD with the owner, and w
   const md = render(["problem", "value", "scope-out"].map((k) => `\`\`\`kbx\nfill: ${k}\nheading: ${k}\nask: say it\n\`\`\``).join("\n")).markdown;
   assert.match(md, /^Orders are re-keyed by hand twice a day\.$/m);
   assert.doesNotMatch(md, /inputs=aaaa/);
-  assert.match(md, /✍️ _TBD: the sources do not say the value\._ Owner: \[Ops team\]/);
-  assert.match(md, /✍️ _TBD: not written yet\. Run `kbx discover -p docs`/);
+  assert.match(md, /_TBD: the sources do not say the value\._ Owner: \[Ops team\]/);
+  assert.match(md, /_TBD: not written yet\. Run `kbx discover -p docs`/);
   assert.match(render("```kbx\nfill: Bad Key\nheading: x\nask: y\n```").warnings[0], /kebab-case/);
   // a person wrote the section on the page (no markers): their text is the section
   assert.match(render("```kbx\nfill: root-cause\nheading: Root cause\nask: why\n```").markdown, /^The ERP has no order API\.$/m);

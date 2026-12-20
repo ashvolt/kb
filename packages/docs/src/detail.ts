@@ -97,7 +97,7 @@ export function features(ctx: DetailCtx, f: Filter, level: number, empty: string
   const sub = "#".repeat(Math.min(Math.max(level + 1, 3), 6));
   return ns
     .map((n) => {
-      const parts = [`${h} ${n.fm.title}`, "", `${icon(n)} \`${n.fm.id}\` · ${link(n)}${moduleOf(g, n) ? ` · area: ${link(moduleOf(g, n)!)}` : ""}`];
+      const parts = [`${h} ${n.fm.title}`, "", `\`${n.fm.id}\` · ${link(n)}${icon(n) ? ` ${icon(n)}` : ""}${moduleOf(g, n) ? ` · area: ${link(moduleOf(g, n)!)}` : ""}`];
       const s = summaryOf(n);
       parts.push("", s || "_No description yet._");
       const uc = blockText(n, "usecase");
@@ -114,14 +114,14 @@ export function features(ctx: DetailCtx, f: Filter, level: number, empty: string
 
       const rows: [string, string][] = [
         ["Screens", screens.map(link).join(", ")],
-        ["APIs", apis.map((a) => `${link(a)}${Array.isArray(a.fm.attrs.auth) && a.fm.attrs.auth.length ? " 🔒" : ""}`).join(", ")],
+        ["APIs", apis.map((a) => `${link(a)}${Array.isArray(a.fm.attrs.auth) && a.fm.attrs.auth.length ? " (access checked)" : ""}`).join(", ")],
         ["Data", data.map(link).join(", ")],
         ["Business rules", rules.map(link).join(", ")],
         ["Requirements", reqs.map(link).join(", ")],
         ["Tests", tests.map(link).join(", ")],
       ];
       parts.push("", `${sub} Built from`, "", "| | |", "|---|---|", ...rows.map(([k, v]) => `| **${k}** | ${v || "—"} |`));
-      if (apis.some((a) => Array.isArray(a.fm.attrs.auth) && a.fm.attrs.auth.length)) parts.push("", "🔒 the API checks access in its code.");
+      if (apis.some((a) => Array.isArray(a.fm.attrs.auth) && a.fm.attrs.auth.length)) parts.push("", "An API marked (access checked) checks access in its own code.");
       parts.push("", `${sub} Acceptance criteria`, "");
       parts.push(
         criteria.length
@@ -172,7 +172,7 @@ export function endpoints(ctx: DetailCtx, f: Filter, level: number, empty: strin
         ["Feature", g.out(n.fm.id, "implements").map(link).join(", ")],
         ["Code", n.fm.evidence.code.map((c) => `\`${c}\``).join(", ")],
       ];
-      out.push(`${sub} ${n.fm.title}`, "", `${icon(n)} ${link(n)}`, "", summaryOf(n) || "_No summary yet._", "", "| | |", "|---|---|", ...rows.filter(([, v]) => v).map(([k, v]) => `| **${k}** | ${v} |`), "");
+      out.push(`${sub} ${n.fm.title}`, "", `${link(n)}${icon(n) ? ` ${icon(n)}` : ""}`, "", summaryOf(n) || "_No summary yet._", "", "| | |", "|---|---|", ...rows.filter(([, v]) => v).map(([k, v]) => `| **${k}** | ${v} |`), "");
       if (!rows.slice(0, 5).some(([, v]) => v)) out.push("_The handler's code shows no parameters, status codes or access checks (it may delegate them to shared code)._", "");
     }
   }

@@ -6,7 +6,7 @@ out: application/tdd.md
 
 <!-- Application TDD: the architecture of the whole application - its services, modules, data, integrations
      and how it is deployed. Each service, module and feature has its own TDD for the detail.
-     ⚙️ = taken from the KB as it is · 📝 = written by `kbx discover -p docs` from the code and the KB.
+     Sections marked _(drafted)_ are written by `kbx discover -p docs` from the code and the KB; the rest is taken from the KB as it is.
      Correct content in the KB, not in this file. -->
 
 ```kbx
@@ -15,7 +15,7 @@ control: Application TDD
 
 ## 1. Summary
 
-📝
+_(drafted)_
 
 **What we are building.**
 ```kbx
@@ -38,7 +38,7 @@ format: list
 
 ## 2. Services
 
-⚙️ The codebases the repository holds, what each one is and how they connect (found by `kbx discover -p services`). Each has its own TDD.
+The codebases the repository holds, what each one is and how they connect (found by `kbx discover -p services`). Each has its own TDD.
 
 ```kbx
 block: services
@@ -54,7 +54,7 @@ empty: ""
 
 ## 3. Modules
 
-⚙️ The modules, what each holds and how they depend on each other. Each has its own TDD.
+The modules, what each holds and how they depend on each other. Each has its own TDD.
 
 ```kbx
 diagram: modules
@@ -67,8 +67,6 @@ empty: "_No modules yet._"
 ```
 
 ## 4. Data and integrations
-
-⚙️
 
 ```kbx
 diagram: er
@@ -89,7 +87,7 @@ empty: "_No external systems found._"
 
 ## 5. Cross-cutting design
 
-**Tech stack** ⚙️
+**Tech stack**
 
 ```kbx
 block: stack
@@ -97,7 +95,7 @@ of: product
 empty: "_No stack detected yet: run `kbx discover -p docs`._"
 ```
 
-**Access checks found in the code** ⚙️
+**Access checks found in the code**
 
 ```kbx
 table: Endpoint
@@ -106,7 +104,7 @@ only: attrs.auth
 empty: "_No access checks found in API handlers._"
 ```
 
-**Security design** 📝
+**Security design** _(drafted)_
 ```kbx
 fill: tdd-security
 heading: Security design
@@ -116,7 +114,7 @@ of: product
 format: list
 ```
 
-**Quality targets** ⚙️
+**Quality targets**
 
 ```kbx
 table: { type: [NFR, SecurityControl] }
@@ -125,8 +123,6 @@ empty: "_No quality targets defined yet._"
 ```
 
 ## 6. Deployment
-
-⚙️
 
 ```kbx
 diagram: deployment
@@ -139,7 +135,7 @@ columns: [title, attrs.deploy, attrs.ports, attrs.dataStores]
 empty: "_No services found yet._"
 ```
 
-📝
+_(drafted)_
 ```kbx
 fill: tdd-deployment
 heading: Deployment

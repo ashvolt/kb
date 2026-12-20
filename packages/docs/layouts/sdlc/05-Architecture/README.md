@@ -5,4 +5,4 @@
 - [LLD](LLD/README.md)
 - [ADR](ADR/README.md)
 - [DDD](DDD/README.md)
-- [Security architecture](Security-Architecture/README.md) ✍️
+- [Security architecture](Security-Architecture/README.md) _(by people)_

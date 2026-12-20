@@ -15,7 +15,7 @@ export const STEP_VERSIONS = {
   /** discover: reading code (tree-sitter, worker + watchdog), routes, call graph, checks */
   scan: "1.8.0",
   /** discover: facts -> pages (drafts), ids, links */
-  derive: "1.3.0",
+  derive: "2.0.0",
   /** discover: writing pages into the KB (reconcile) */
   reconcile: "1.3.0",
   /** features: proposing features from a code-only KB (split across model instances) */
@@ -33,11 +33,11 @@ export const STEP_VERSIONS = {
   /** intake: BRDs, PRDs, notes, PDFs -> business pages */
   intake: "1.4.0",
   /** verify: evidence checks, thread, probe */
-  verify: "1.3.0",
+  verify: "2.0.0",
   /** verify --critique: second model checking machine-written text */
   critique: "1.2.0",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "2.1.0",
+  docs: "3.0.0",
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
   sections: "1.0.2",
   /** studio: the browser editor */
@@ -45,7 +45,7 @@ export const STEP_VERSIONS = {
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */
   record: "1.4.1",
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */
-  journeys: "1.4.0",
+  journeys: "2.0.0",
   /** kbx journeys generate: Playwright journey tests from the KB, every name checked against it */
   "journeys-generate": "1.4.0",
   /** llm: providers, routing, concurrency, retries */

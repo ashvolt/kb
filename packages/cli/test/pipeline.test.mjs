@@ -146,7 +146,7 @@ test("pipeline: code + documents become a grounded spec; a second run changes no
     assert.match(fs, /\| \*\*Document\*\* \| Functional Specification \|/);
     assert.match(fs, /### Export orders to CSV[\s\S]*#### Use case[\s\S]*\*\*Actor:\*\* Operations manager|### Export orders to CSV[\s\S]*#### Use case[\s\S]*\*\*Actor:\*\* User/);
     assert.match(fs, /1\. The manager requests the export\./);
-    assert.match(fs, /\*\*APIs\*\* \| \[GET \/api\/orders\/export\/csv\][^|]*🔒/);
+    assert.match(fs, /\*\*APIs\*\* \| \[GET \/api\/orders\/export\/csv\][^|]*\(access checked\)/);
     const lld = await doc("lld.md");
     assert.match(lld, /#### DELETE \/api\/orders\/:param[\s\S]*?\*\*Path parameters\*\* \| `id`[\s\S]*?\*\*Responses\*\* \| `204` No content[\s\S]*?\*\*Access check\*\* \| `requireRole\("admin"\)`/);
     assert.match(lld, /## 4\. Data dictionary[\s\S]*### Order/);

@@ -1,6 +1,6 @@
 # Security
 
-Written by people ✍️. kbx lists the security controls in the knowledge base below.
+Written by people. kbx lists the security controls in the knowledge base below.
 
 - [Threat models](Threat-Models/README.md)
 - [STRIDE](STRIDE/README.md)

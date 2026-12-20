@@ -111,7 +111,7 @@ test("thread: one row per action and API, both directions, gaps; CSV with ids an
 
   const md = threadTable(rows, (n) => `[${n.fm.title}](x)`, "_none_");
   assert.match(md, /\| \[New order\]\(x\) \| \[Order Form: “Save” \(submit\)\]\(x\) \| email: required, email \| \[POST \/orders\]\(x\) \|/);
-  assert.match(md, /⚠️ API not found: GET \/api\/export<br>no test/);
+  assert.match(md, /\*\*Gap:\*\* API not found: GET \/api\/export<br>no test/);
 
   const csv = threadCsv(rows);
   assert.ok(csv.startsWith("﻿Screen,Screen ID,"), "BOM for Excel");

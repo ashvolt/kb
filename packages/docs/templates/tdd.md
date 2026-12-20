@@ -4,14 +4,14 @@
 control: Technical Design Document (TDD)
 ```
 
-<!-- System TDD: how the web app, backend and database deliver the BRD. ⚙️ = taken from the KB as it is ·
-     📝 = written by `kbx discover -p docs` from the code, the repository's config files and the sources.
-     A section marked ✍️ TBD has nothing to be written from yet. The HLD, LLD, UI specification and openapi.json
+<!-- System TDD: how the web app, backend and database deliver the BRD. Taken from the KB as it is.
+     _(drafted)_ = written by `kbx discover -p docs` from the code, the repository's config files and the sources.
+     A section marked TBD has nothing to be written from yet. The HLD, LLD, UI specification and openapi.json
      hold the full detail; this document keeps the decisions in one shape. -->
 
 ## 1. Traceability
 
-⚙️ Requirements to screens, APIs, data and tests (the traceability matrix and its CSV have every row).
+Requirements to screens, APIs, data and tests (the traceability matrix and its CSV have every row).
 
 ```kbx
 matrix:
@@ -24,7 +24,7 @@ empty: "_No requirements yet: see the traceability matrix for features, screens 
 
 ## 2. Technical summary and architecture
 
-📝
+_(drafted)_
 
 **What we are building.**
 ```kbx
@@ -66,13 +66,13 @@ format: list
 cues: [out of scope, not in scope, exclude, not change, unchanged, not support, will not]
 ```
 
-**Components** ⚙️
+**Components**
 
 ```kbx
 diagram: modules
 ```
 
-**Tech stack** ⚙️ (read from the repository's manifest files)
+**Tech stack** (read from the repository's manifest files)
 
 ```kbx
 block: stack
@@ -80,7 +80,7 @@ of: product
 empty: "_No stack detected yet: run `kbx discover -p docs`._"
 ```
 
-**Why this stack** 📝
+**Why this stack** _(drafted)_
 ```kbx
 fill: tdd-stack-why
 heading: Why this stack
@@ -91,7 +91,7 @@ format: list
 cues: [because, chose, chosen, reason, standard, preferred, decided]
 ```
 
-**Key request flow** 📝
+**Key request flow** _(drafted)_
 ```kbx
 fill: tdd-request-flow
 heading: Key request flow
@@ -103,7 +103,7 @@ format: list
 
 ## 3. Frontend (web app)
 
-**Pages and routes** ⚙️
+**Pages and routes**
 
 ```kbx
 table: Page
@@ -111,7 +111,7 @@ columns: [title, attrs.route, edges.guarded_by, edges.implements, status]
 empty: "_No screens found._"
 ```
 
-**Frontend decisions** 📝
+**Frontend decisions** _(drafted)_
 ```kbx
 fill: tdd-frontend
 heading: Frontend decisions
@@ -123,7 +123,7 @@ format: list
 
 ## 4. Backend services and APIs
 
-**Services** ⚙️
+**Services**
 
 ```kbx
 table: Service
@@ -131,7 +131,7 @@ columns: [title, attrs.runtime, edges.deployed_to, summary]
 empty: "_No deployable services recorded; the modules in section 2 are the units of the backend._"
 ```
 
-**API conventions** 📝
+**API conventions** _(drafted)_
 ```kbx
 fill: tdd-api-conventions
 heading: API conventions
@@ -141,7 +141,7 @@ of: product
 format: list
 ```
 
-**Endpoint catalogue** ⚙️
+**Endpoint catalogue**
 
 ```kbx
 table: Endpoint
@@ -149,7 +149,7 @@ columns: [title, edges.part_of, attrs.responses, attrs.auth, edges.reads, edges.
 empty: "_No APIs found._"
 ```
 
-**Background jobs and integrations** 📝
+**Background jobs and integrations** _(drafted)_
 ```kbx
 fill: tdd-jobs
 heading: Background jobs and integrations
@@ -161,14 +161,14 @@ format: list
 
 ## 5. Database
 
-**Data model** ⚙️
+**Data model**
 
 ```kbx
 diagram: er
 empty: "_No data entities found._"
 ```
 
-**Tables** ⚙️
+**Tables**
 
 ```kbx
 table: Entity
@@ -178,7 +178,7 @@ empty: "_No data entities found._"
 
 The LLD's data dictionary lists every column.
 
-**Data decisions** 📝
+**Data decisions** _(drafted)_
 ```kbx
 fill: tdd-data
 heading: Data decisions
@@ -190,7 +190,7 @@ format: list
 
 ## 6. Security, non-functional design and observability
 
-**Access checks found in the code** ⚙️
+**Access checks found in the code**
 
 ```kbx
 table: Endpoint
@@ -199,7 +199,7 @@ only: attrs.auth
 empty: "_No access checks found in API handlers._"
 ```
 
-**Security design** 📝
+**Security design** _(drafted)_
 ```kbx
 fill: tdd-security
 heading: Security design
@@ -209,7 +209,7 @@ of: product
 format: list
 ```
 
-**Non-functional design** ⚙️
+**Non-functional design**
 
 ```kbx
 table: { type: [NFR, SecurityControl] }
@@ -217,7 +217,7 @@ columns: [title, type, attrs.metric, attrs.target, summary]
 empty: "_No quality targets defined yet._"
 ```
 
-**Observability** 📝
+**Observability** _(drafted)_
 ```kbx
 fill: tdd-observability
 heading: Observability
@@ -229,7 +229,7 @@ format: list
 
 ## 7. Delivery: environments, deployment, testing and decisions
 
-**Environments** ⚙️
+**Environments**
 
 ```kbx
 table: Environment
@@ -237,7 +237,7 @@ columns: [title, attrs.url, summary]
 empty: "_No environments recorded._"
 ```
 
-**Deployment** 📝
+**Deployment** _(drafted)_
 ```kbx
 fill: tdd-deployment
 heading: Deployment
@@ -247,7 +247,7 @@ of: product
 format: list
 ```
 
-**Testing** ⚙️
+**Testing**
 
 ```kbx
 coverage: { type: Feature, rel: verifies }
@@ -259,7 +259,7 @@ columns: [title, attrs.kind, edges.verifies, status]
 empty: "_No test cases recorded yet._"
 ```
 
-**Architecture decisions** ⚙️
+**Architecture decisions**
 
 ```kbx
 table: ADR
@@ -267,7 +267,7 @@ columns: [title, attrs.state, summary]
 empty: "_No architecture decisions recorded yet._"
 ```
 
-**Risks** ⚙️ (`kind: technical` marks the technical ones)
+**Risks** (`kind: technical` marks the technical ones)
 
 ```kbx
 table: Risk
@@ -275,7 +275,7 @@ columns: [title, attrs.kind, attrs.likelihood, attrs.impact, attrs.mitigation, e
 empty: "_No risks recorded._"
 ```
 
-**Changes applied** ⚙️
+**Changes applied**
 
 ```kbx
 changes: true

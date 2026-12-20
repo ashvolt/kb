@@ -1,6 +1,6 @@
 # Operations
 
-- [Runbooks](Runbooks/README.md) ✍️
-- [Incidents](Incidents/README.md) ✍️
-- [RCA](RCA/README.md) ✍️
-- [Hypercare](Hypercare/README.md) ✍️
+- [Runbooks](Runbooks/README.md) _(by people)_
+- [Incidents](Incidents/README.md) _(by people)_
+- [RCA](RCA/README.md) _(by people)_
+- [Hypercare](Hypercare/README.md) _(by people)_

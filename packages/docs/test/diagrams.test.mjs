@@ -49,8 +49,8 @@ test("capability map: each capability with its features, and the ones in none", 
 
 test("use cases: the roles that perform a feature's flows, else a generic user", () => {
   const out = draw({ diagram: "usecases", within: "this" }, "MOD-docs");
-  assert.match(out, /ROLE_signer\(\("👤 ROLE-signer"\)\)/);
-  assert.match(out, /actor_user\(\("👤 User"\)\)/);
+  assert.match(out, /ROLE_signer\(\("ROLE-signer"\)\)/);
+  assert.match(out, /actor_user\(\("User"\)\)/);
   assert.match(out, /subgraph system\["MOD-docs"\]/);
   assert.match(out, /ROLE_signer --- FEAT_sign/);
   assert.match(out, /actor_user --- FEAT_list/);

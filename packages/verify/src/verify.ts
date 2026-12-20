@@ -96,7 +96,7 @@ export interface VerifyOptions {
 const OBSERVABLE = new Set(["Page", "Endpoint", "Form"]);
 const RUNTIME_PRODUCER = "discovery.runtime";
 const BLOCK = "verification";
-const ICON: Record<Outcome, string> = { pass: "✅", info: "ℹ️", warn: "⚠️", fail: "❌" };
+const WORD: Record<Outcome, string> = { pass: "passed", info: "note", warn: "warning", fail: "failed" };
 
 /**
  * The discriminator. Each machine-produced claim is checked against independent evidence;
@@ -265,7 +265,7 @@ function render(checks: Check[]): string {
   const order: Outcome[] = ["fail", "warn", "info", "pass"];
   return [...checks]
     .sort((a, b) => order.indexOf(a.outcome) - order.indexOf(b.outcome) || a.check.localeCompare(b.check) || a.message.localeCompare(b.message))
-    .map((c) => `- ${ICON[c.outcome]} **${c.check}**: ${c.message}`)
+    .map((c) => `- **${c.check}** (${WORD[c.outcome]}): ${c.message}`)
     .join("\n");
 }
 

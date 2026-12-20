@@ -542,7 +542,7 @@ function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
     if (s.page) screen = s.page;
     const cs = byCause.get(s.n) ?? [];
     const api = cs.map((c) => `${escapeMd(c.text.replace(/ \(\d+\)$/, ""))}${c.endpoint ? ` → ${link(c.endpoint)}` : " _(not in the KB)_"}`).join("<br>");
-    const status = cs.map((c) => (c.failed ? `⚠️ ${escapeMd(c.failed)}` : c.status !== undefined ? (c.status >= 400 ? `⚠️ ${c.status}` : String(c.status)) : "")).join("<br>");
+    const status = cs.map((c) => (c.failed ? `failed: ${escapeMd(c.failed)}` : c.status !== undefined ? (c.status >= 400 ? `${c.status} (error)` : String(c.status)) : "")).join("<br>");
     const ms = cs.map((c) => (c.ms !== undefined ? String(c.ms) : "")).join("<br>");
     const shot = s.shot ? `![step ${shownN}](${path.posix.relative(from, s.shot)})` : "";
     const step = `${s.mark ? `**${escapeMd(s.mark)}**<br>` : ""}${escapeMd(s.text)}${s.unmatched && s.kind !== "open" && s.kind !== "see" ? " _(not in the KB)_" : ""}${(s.shows ?? []).map((m) => `<br>shows “${escapeMd(m)}”`).join("")}`;

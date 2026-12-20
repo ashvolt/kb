@@ -29,25 +29,18 @@ function resolveThis(v: unknown, self: KbNode | undefined, key = ""): unknown {
 
 type Spec = Record<string, unknown>;
 
-const STATUS_ICON: Record<string, string> = {
-  proposed: "💡",
-  approved: "👍",
-  draft: "📝",
-  "needs-review": "👀",
-  verified: "✅",
-  changed: "🔄",
-  stale: "🕸️",
-  deprecated: "⛔",
-};
+/** An item not yet settled says so in words, after its link; approved and verified items carry no mark. */
+const SETTLED = new Set(["approved", "verified"]);
+const STATUS_MARK = (s: string) => (SETTLED.has(s) ? "" : `_(${s})_`);
 
-export const STATUS_LEGEND = NODE_STATUS.map((s) => `${STATUS_ICON[s]} ${s}`).join(" · ");
+export const STATUS_LEGEND = `an item not yet approved shows its status after it (${NODE_STATUS.filter((s) => !SETTLED.has(s)).map((s) => `_${s}_`).join(", ")})`;
 
 /** Render one ```kbx block. Throws with a readable message on bad input; the caller inlines it. */
 export function renderDirective(raw: Spec, ctx: DirectiveCtx): string {
   const spec = resolveThis(raw, ctx.self) as Spec;
   const empty = (spec.empty as string | undefined) ?? "_None yet._";
   const kind = KINDS.find((k) => k in spec);
-  const icon = (n: KbNode) => STATUS_ICON[n.fm.status] ?? "";
+  const icon = (n: KbNode) => STATUS_MARK(n.fm.status);
   const dctx = { ...ctx, icon };
   const level = Number(spec.level ?? 3);
   switch (kind) {
@@ -111,7 +104,7 @@ function list({ g, link }: DirectiveCtx, f: Filter, empty: string) {
   return ns
     .map((n) => {
       const s = firstSentence(summaryOf(n));
-      return `- ${STATUS_ICON[n.fm.status] ?? ""} ${link(n)}${s ? ` — ${s}` : ""}`;
+      return `- ${link(n)}${STATUS_MARK(n.fm.status) ? ` ${STATUS_MARK(n.fm.status)}` : ""}${s ? ` — ${s}` : ""}`;
     })
     .join("\n");
 }
@@ -138,7 +131,7 @@ function cell(ctx: DirectiveCtx, n: KbNode, col: string): string {
     case "title":
       return ctx.link(n);
     case "status":
-      return `${STATUS_ICON[n.fm.status] ?? ""} ${n.fm.status}`;
+      return n.fm.status;
     case "confidence":
       return `${Math.round(n.fm.confidence * 100)}%`;
     case "summary":
@@ -198,7 +191,7 @@ function sections(ctx: DirectiveCtx, f: Filter, include: string[], level: number
   const h = "#".repeat(Math.min(Math.max(level, 2), 6));
   return ns
     .map((n) => {
-      const parts = [`${h} ${n.fm.title}`, "", `${STATUS_ICON[n.fm.status] ?? ""} \`${n.fm.id}\` · ${ctx.link(n)}`];
+      const parts = [`${h} ${n.fm.title}`, "", `\`${n.fm.id}\` · ${ctx.link(n)}${STATUS_MARK(n.fm.status) ? ` ${STATUS_MARK(n.fm.status)}` : ""}`];
       for (const inc of include) {
         // uispec: the model-written "How it works" block, without its stamp
         const body = inc === "summary" ? summaryOf(n) : inc === "uispec" ? (blockText(n, "uispec") ?? "") : sectionOf(n, inc.charAt(0).toUpperCase() + inc.slice(1));
@@ -229,7 +222,7 @@ function tree(ctx: DirectiveCtx, spec: { root: Filter; rel?: EdgeType; depth?: n
   if (!roots.length) return empty;
   const lines: string[] = [];
   const walk = (n: KbNode, depth: number, seen: Set<string>) => {
-    lines.push(`${"  ".repeat(depth)}- ${STATUS_ICON[n.fm.status] ?? ""} **${n.fm.type}** ${ctx.link(n)}`);
+    lines.push(`${"  ".repeat(depth)}- **${n.fm.type}** ${ctx.link(n)}${STATUS_MARK(n.fm.status) ? ` ${STATUS_MARK(n.fm.status)}` : ""}`);
     if (depth >= max || seen.has(n.fm.id)) return;
     seen.add(n.fm.id);
     const kids = ctx.g.in(n.fm.id, rel).sort((a, b) => typeRank(a) - typeRank(b) || a.fm.title.localeCompare(b.fm.title));
@@ -252,7 +245,7 @@ function matrix(ctx: DirectiveCtx, spec: { rows: Filter; cols: string[]; via: st
         .map((id) => ctx.g.byId.get(id))
         .filter((x): x is KbNode => x?.fm.type === t)
         .sort((a, b) => a.fm.title.localeCompare(b.fm.title));
-      return hits.length ? hits.map(ctx.link).join(", ") : "⚠️ —";
+      return hits.length ? hits.map(ctx.link).join(", ") : "— (none)";
     });
     lines.push(`| ${ctx.link(r)} | ${cells.join(" | ")} |`);
   }
@@ -273,7 +266,7 @@ function stats({ g }: DirectiveCtx) {
   const types = NODE_TYPE_NAMES.filter((t) => g.nodes.some((n) => n.fm.type === t));
   if (!types.length) return "_The KB is empty._";
   const used = NODE_STATUS.filter((s) => g.nodes.some((n) => n.fm.status === s));
-  const lines = [`| Type | Total | ${used.map((s) => `${STATUS_ICON[s]} ${s}`).join(" | ")} |`, `|---|---|${used.map(() => "---").join("|")}|`];
+  const lines = [`| Type | Total | ${used.join(" | ")} |`, `|---|---|${used.map(() => "---").join("|")}|`];
   for (const t of types) {
     const ns = g.nodes.filter((n) => n.fm.type === t);
     lines.push(`| ${t} | ${ns.length} | ${used.map((s) => ns.filter((n) => n.fm.status === s).length || "").join(" | ")} |`);
@@ -397,11 +390,11 @@ function fill(ctx: DirectiveCtx, spec: Spec): string {
   if (!target) return "_No product page yet: run `kbx init` or `kbx interview`._";
   const text = fillText(target, f.key, f.heading);
   const where = `${ctx.link(target)}, section "${f.heading}"`;
-  if (!text) return `✍️ _TBD: not written yet. Run \`kbx discover -p docs\` (needs a model), or write it on ${where}._`;
+  if (!text) return `_TBD: not written yet. Run \`kbx discover -p docs\` (needs a model), or write it on ${where}._`;
   if (!isTbd(text)) return text;
   const owners = ctx.g.out(target.fm.id, "owned_by");
   const owner = owners.length ? owners.map(ctx.link).join(", ") : target.fm.owner;
-  return `✍️ ${text}${owner ? ` Owner: ${owner}.` : ""}`;
+  return `${text}${owner ? ` Owner: ${owner}.` : ""}`;
 }
 
 const HOST_KEYS = new Set(["github", "gitlab", "azure", "bitbucket", "git", "confluence"]);
@@ -480,7 +473,7 @@ function facts(ctx: DirectiveCtx): string {
   const { g, link, self } = ctx;
   if (!self) throw new Error("facts: needs a per-node template (each:)");
   const a = self.fm.attrs as Record<string, unknown>;
-  const rows: [string, string][] = [["Page", `${link(self)} \`${self.fm.id}\``], ["Status", `${STATUS_ICON[self.fm.status] ?? ""} ${self.fm.status}${self.fm.tags.includes("inferred") ? " (inferred from the code: to be confirmed)" : ""}`]];
+  const rows: [string, string][] = [["Page", `${link(self)} \`${self.fm.id}\``], ["Status", `${self.fm.status}${self.fm.tags.includes("inferred") ? " (inferred from the code: to be confirmed)" : ""}`]];
   if (self.fm.type === "Feature") {
     const area = g.moduleOf(self);
     const top = g.topModuleOf(self);

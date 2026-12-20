@@ -7,8 +7,8 @@ out: modules/{id}/brd.md
 # Module BRD: {{self.title}}
 
 <!-- Module BRD: what this module lets people and the business do. Each feature has its own BRD.
-     ⚙️ = taken from the KB as it is · 📝 = written by `kbx discover -p docs`, reviewed by people.
-     ✍️ TBD = nothing to write it from yet. Correct content in the KB, not in this file. -->
+     Sections marked _(drafted)_ are written by `kbx discover -p docs`, reviewed by people; the rest is taken from the KB as it is.
+     TBD = nothing to write it from yet. Correct content in the KB, not in this file. -->
 
 ```kbx
 facts: this
@@ -16,7 +16,7 @@ facts: this
 
 ## 1. Purpose
 
-📝
+_(drafted)_
 ```kbx
 fill: module-purpose
 heading: Purpose
@@ -26,8 +26,6 @@ from: kb
 
 ## 2. Capabilities it serves
 
-⚙️
-
 ```kbx
 table: { type: Capability, within: this }
 columns: [title, summary, docs]
@@ -36,7 +34,7 @@ empty: "_None of its features is linked to a capability yet._"
 
 ## 3. Features
 
-⚙️ What people can do in this module. Each has a BRD and a TDD.
+What people can do in this module. Each has a BRD and a TDD.
 
 ```kbx
 table: { type: Feature, within: this }
@@ -46,7 +44,7 @@ empty: "_No features yet. `kbx discover -p features` proposes them from the code
 
 ## 4. Users and journeys
 
-⚙️ Who uses which feature, and how people move between the module's screens.
+Who uses which feature, and how people move between the module's screens.
 
 ```kbx
 diagram: usecases
@@ -74,8 +72,6 @@ empty: "_No user flows recorded for this module. `kbx record` captures them from
 
 ## 5. Requirements, rules and acceptance
 
-⚙️
-
 ```kbx
 table: { type: Requirement, within: this }
 columns: [title, attrs.priority, status]
@@ -95,8 +91,6 @@ empty: "_No acceptance criteria yet._"
 ```
 
 ## 6. Data the business needs
-
-⚙️
 
 ```kbx
 table: { type: Entity, within: this }

@@ -149,7 +149,7 @@ export function renderTemplate(template: string, opts: RenderOptions & { graph?:
     } catch (e) {
       const msg = `${opts.templateName}: ${(e as Error).message}`;
       warnings.push(msg);
-      return `> ⚠️ **Template error:** ${(e as Error).message}`;
+      return `> **Template error:** ${(e as Error).message}`;
     }
   });
   body = body.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (m, k: string) => vars[k] ?? m);

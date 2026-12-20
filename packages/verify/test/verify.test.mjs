@@ -55,7 +55,7 @@ test("evidence and corroboration set confidence and route problems to review", a
     assert.deepEqual(r.flagged.sort(), ["API-get-gone", "API-get-reports", "API-get-short"]);
 
     const page = await get(store, "API-get-gone");
-    assert.match(getAutoBlock(page.body, "verification"), /❌ \*\*code\*\*: `src\/removed\.ts` no longer exists/);
+    assert.match(getAutoBlock(page.body, "verification"), /\*\*code\*\* \(failed\): `src\/removed\.ts` no longer exists/);
 
     const again = await verifyKb({ kb: store, repo: root, workDir: path.join(root, ".kbx"), today: "2026-01-02" });
     assert.equal(again.written, 0, "second run changes nothing");

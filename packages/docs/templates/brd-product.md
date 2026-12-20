@@ -6,8 +6,8 @@ out: application/brd.md
 
 <!-- Product BRD (short): the whole product on a few pages, and the map of every other document.
      The detail lives one level down: a BRD per capability, module and feature, a TDD per service, module
-     and feature. ⚙️ = taken from the KB as it is · 📝 = written by `kbx discover -p docs`, reviewed by people.
-     ✍️ TBD = nothing to write it from yet. Correct content in the KB, not in this file. -->
+     and feature. Sections marked _(drafted)_ are written by `kbx discover -p docs`, reviewed by people; the rest is taken from the KB as it is.
+     TBD = nothing to write it from yet. Correct content in the KB, not in this file. -->
 
 ```kbx
 control: Product BRD
@@ -15,7 +15,7 @@ control: Product BRD
 
 ## 1. The product in one page
 
-📝
+_(drafted)_
 
 **Problem.**
 ```kbx
@@ -48,7 +48,7 @@ cues: [save, saving, cost, revenue, value, reduce, increase, risk, percent]
 
 ## 2. Capabilities
 
-⚙️ What the business can do with the product. Each has its own BRD.
+What the business can do with the product. Each has its own BRD.
 
 ```kbx
 diagram: capabilities
@@ -63,7 +63,7 @@ empty: "_No capabilities yet. `kbx discover -p capabilities` proposes them from 
 
 ## 3. Modules
 
-⚙️ How the product is cut for building and documenting it. Each module has a BRD and a TDD, and so does each of its features.
+How the product is cut for building and documenting it. Each module has a BRD and a TDD, and so does each of its features.
 
 ```kbx
 table: { type: Module, top: true }
@@ -73,33 +73,29 @@ empty: "_No modules yet. `kbx discover -p modules` groups the code's areas into 
 
 ## 4. Users and roles
 
-⚙️
-
 ```kbx
 table: { type: [Persona, Role, Stakeholder] }
 columns: [title, type, summary]
-empty: "✍️ _TBD: no users or roles recorded. Answer `kbx interview` (people questions), or record sessions per role (`kbx record`)._"
+empty: "_TBD: no users or roles recorded. Answer `kbx interview` (people questions), or record sessions per role (`kbx record`)._"
 ```
 
 ## 5. Objectives and success measures
 
-⚙️
-
 ```kbx
 table: Objective
 columns: [title, attrs.goal, in.satisfies, status]
-empty: "✍️ _TBD: no objectives recorded. `kbx intake` a business case or BRD that states them._"
+empty: "_TBD: no objectives recorded. `kbx intake` a business case or BRD that states them._"
 ```
 
 ```kbx
 table: Kpi
 columns: [title, attrs.baseline, attrs.target, edges.verifies, status]
-empty: "✍️ _TBD: no success measures recorded._"
+empty: "_TBD: no success measures recorded._"
 ```
 
 ## 6. Scope
 
-**Out of scope** 📝
+**Out of scope** _(drafted)_
 ```kbx
 fill: product-scope-out
 heading: Out of scope
@@ -110,7 +106,7 @@ format: list
 cues: [out of scope, not in scope, exclude, excluded, not part, will not, "won't", not included]
 ```
 
-**Product-wide quality expectations** ⚙️
+**Product-wide quality expectations**
 
 ```kbx
 table: NFR
@@ -123,7 +119,7 @@ empty: "_No quality expectations recorded. See the application TDD for what the 
 ```kbx
 table: Risk
 columns: [title, attrs.likelihood, attrs.impact, attrs.mitigation, status]
-empty: "✍️ _TBD: no risks recorded._"
+empty: "_TBD: no risks recorded._"
 ```
 
 ```kbx
@@ -133,7 +129,7 @@ empty: "_No open questions recorded._"
 
 ## 8. Document map
 
-⚙️ Every document of the set, grouped by module.
+Every document of the set, grouped by module.
 
 ```kbx
 docmap: true

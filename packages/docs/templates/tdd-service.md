@@ -6,7 +6,7 @@ out: services/{id}/tdd.md
 # Service TDD: {{self.title}}
 
 <!-- Service TDD: one codebase of the repository - what it is, how it runs and is deployed, what it holds and
-     what it connects to. ⚙️ = taken from the KB as it is (found by `kbx discover -p services`).
+     what it connects to. Taken from the KB as it is (found by `kbx discover -p services`)..
      Correct content in the KB, not in this file. -->
 
 ```kbx
@@ -15,16 +15,12 @@ facts: this
 
 ## 1. Profile
 
-⚙️
-
 ```kbx
 block: profile
 empty: "_No profile yet: run `kbx discover -p services`._"
 ```
 
 ## 2. What it holds
-
-⚙️
 
 ```kbx
 diagram: modules
@@ -70,8 +66,6 @@ empty: "_No data model in this service._"
 ```
 
 ## 3. Connections
-
-⚙️
 
 ```kbx
 block: connections

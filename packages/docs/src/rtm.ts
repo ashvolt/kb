@@ -101,7 +101,7 @@ export function threadTable(rows: ThreadRow[], link: (n: KbNode) => string, empt
   ];
   for (const r of rows)
     out.push(
-      `| ${ln(r.screens) || (r.component ? link(r.component) : "")} | ${r.action ? link(r.action) : ""} | ${txt(r.uiChecks)} | ${r.api ? link(r.api) : ""} | ${txt(r.serverChecks)} | ${txt(r.data)} | ${txt(r.after)} | ${ln([...r.features, ...r.requirements])} | ${ln(r.tests)} | ${r.gaps.length ? `⚠️ ${txt(r.gaps)}` : "✅"} |`,
+      `| ${ln(r.screens) || (r.component ? link(r.component) : "")} | ${r.action ? link(r.action) : ""} | ${txt(r.uiChecks)} | ${r.api ? link(r.api) : ""} | ${txt(r.serverChecks)} | ${txt(r.data)} | ${txt(r.after)} | ${ln([...r.features, ...r.requirements])} | ${ln(r.tests)} | ${r.gaps.length ? `**Gap:** ${txt(r.gaps)}` : "ok"} |`,
     );
   return out.join("\n");
 }

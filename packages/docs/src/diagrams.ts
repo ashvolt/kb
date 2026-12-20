@@ -69,7 +69,7 @@ export function useCases(g: Graph, within?: string): Figure[] {
       links.push(`  ${mid(r.fm.id)} --- ${mid(f.fm.id)}`);
     }
   }
-  for (const [id, t] of [...actors].sort()) lines.push(`  ${id}(("👤 ${label(t)}"))`);
+  for (const [id, t] of [...actors].sort()) lines.push(`  ${id}(("${label(t)}"))`);
   lines.push(`  subgraph system["${label(system?.fm.title ?? "System")}"]`);
   for (const f of feats) lines.push(`    ${mid(f.fm.id)}(["${label(f.fm.title)}"])`);
   lines.push("  end", ...links);
@@ -232,7 +232,7 @@ export function deployment(g: Graph): Figure[] {
   if (!runnable.length) return [];
   const list = (s: KbNode, k: string) => (Array.isArray(s.fm.attrs[k]) ? (s.fm.attrs[k] as unknown[]).map(String) : []);
   const lines = ["flowchart LR"];
-  if (runnable.some((s) => SERVED.has(String(s.fm.attrs.role)))) lines.push('  users(("👤 Users"))');
+  if (runnable.some((s) => SERVED.has(String(s.fm.attrs.role)))) lines.push('  users(("Users"))');
   const targets = new Map<string, KbNode[]>();
   for (const s of runnable) {
     const platforms = list(s, "deploy").filter((d) => !PACKAGING.test(d));

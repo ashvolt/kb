@@ -6,7 +6,7 @@ control: Traceability Matrix
 
 ## Introduction
 
-**Purpose.** This document links each requirement and feature to the screens, APIs, data and tests that deliver and prove it, so gaps are visible. It is written for everyone, including auditors. ⚠️ marks a gap: a requirement nothing satisfies, or something with no test.
+**Purpose.** This document links each requirement and feature to the screens, APIs, data and tests that deliver and prove it, so gaps are visible. It is written for everyone, including auditors. A row marked **Gap** has a requirement nothing satisfies, or something with no test.
 
 It reads in both directions: sections 1–2 start from what was asked for (requirements, features) and go down to the code; section 4 starts from what a user does on a screen and goes down to the tables. The same thread is in `traceability.csv` next to this document, one row per user action and API, for spreadsheets and audits.
 
