@@ -19,7 +19,7 @@ export const STEP_VERSIONS = {
   /** discover: writing pages into the KB (reconcile) */
   reconcile: "1.3.0",
   /** features: proposing features from a code-only KB (split across model instances) */
-  features: "1.4.2",
+  features: "1.5.0",
   /** capabilities: grouping features into business capabilities (judged by code, journeys and a critic) */
   capabilities: "1.0.1",
   /** modules: grouping the code's areas (cut by URL) into modules (declared, or by weighted code ties) */

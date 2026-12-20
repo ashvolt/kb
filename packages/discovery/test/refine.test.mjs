@@ -163,6 +163,21 @@ test("strongTie: a part only two features use ties them; a widget many features 
   assert.equal(strongTie(shapes.get("F1"), shapes.get("F3"), shapes, new Map(), () => false, byId), undefined);
 });
 
+test("pairsWithin: a rejected big merge still points at a nearly-same-title pair tied by a write API", async () => {
+  const { pairsWithin } = await import("../dist/index.js");
+  const shape = (id, title, endpoints) => ({ id, title, summary: "", members: new Set([`CMP-${id}`]), pages: new Set(), endpoints: new Set(endpoints), writes: new Set(), reads: new Set(), journeys: new Set(), signals: {}, kind: "workflow", because: "", navTitle: false });
+  const ep = (id, method, route) => [id, { fm: { id, type: "Endpoint", title: id, attrs: { method, path: route }, edges: {} } }];
+  const byId = new Map([ep("API-sign", "POST", "/api/documents/:param/sign"), ep("API-send", "POST", "/api/documents/:param/send")]);
+  const shapes = new Map([
+    ["FEAT-sign-a-document", shape("FEAT-sign-a-document", "Sign a document", ["API-sign"])],
+    ["FEAT-sign-documents", shape("FEAT-sign-documents", "Sign documents", ["API-sign"])],
+    ["FEAT-send-a-document", shape("FEAT-send-a-document", "Send a document", ["API-sign", "API-send"])],
+  ]);
+  assert.deepEqual(pairsWithin([...shapes.keys()], shapes, new Map(), () => false, byId), [["FEAT-sign-a-document", "FEAT-sign-documents"]], "send shares the API but not the title");
+  // the partner need not be in the rejected merge
+  assert.deepEqual(pairsWithin(["FEAT-send-a-document", "FEAT-sign-documents"], shapes, new Map(), () => false, byId), [["FEAT-sign-a-document", "FEAT-sign-documents"]]);
+});
+
 test("callsIn: the API a piece of code calls, with its method, also when the path is built in pieces", async () => {
   const { callsIn } = await import("../dist/features/refine.js");
   const ep = (id, method, p) => ({ fm: { id, type: "Endpoint", title: `${method} ${p}`, status: "draft", attrs: { method, path: p }, tags: [], edges: {}, evidence: { code: [] } }, body: "" });
@@ -181,4 +196,23 @@ test("callsIn: the API a piece of code calls, with its method, also when the pat
   ].join("\n");
   assert.deepEqual([...callsIn(code, eps)].sort(), ["DEL", "FIELDS", "RESET"]);
   assert.deepEqual([...callsIn('const r = await fetch("/api/documents")', eps)], ["LIST"]);
+});
+
+test("shapeOf: a title that only leads somewhere, code that redirects and no API part is navigation, even when the page reads", async () => {
+  const { shapeOf, SourceCache } = await import("../dist/index.js");
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-nav-"));
+  try {
+    await mkdir(path.join(root, "pages"), { recursive: true });
+    await writeFile(path.join(root, "pages/index.tsx"), "export async function getServerSideProps(ctx) {\n  const session = await getSession(ctx);\n  return { redirect: { destination: session ? '/dashboard' : '/login' } };\n}\n");
+    const page = { fm: { id: "PAGE-home", type: "Page", title: "Redirect Page", status: "draft", attrs: { route: "/" }, edges: {}, evidence: { code: ["pages/index.tsx#L1-L4"], runtime: [], sources: [] } }, body: "" };
+    const nodes = [page];
+    const byId = new Map(nodes.map((n) => [n.fm.id, n]));
+    const src = new SourceCache(root);
+    const nav = await shapeOf({ id: "FEAT-redirect", title: "Redirect users based on session", description: "", members: ["PAGE-home"] }, nodes, byId, src, []);
+    assert.equal(nav.kind, "navigation");
+    const named = await shapeOf({ id: "FEAT-home", title: "See the dashboard", description: "", members: ["PAGE-home"] }, nodes, byId, src, []);
+    assert.notEqual(named.kind, "navigation", "the rule needs the title to say it only leads somewhere");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

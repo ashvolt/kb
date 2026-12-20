@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, getAutoBlock, reconcile, setAutoBlock } from "@kbx/spec";
-import { featuresPlugin, judge, parseFeatures, partsGraph, runDiscovery } from "../dist/index.js";
+import { featuresPlugin, homeModule, judge, parseFeatures, partsGraph, runDiscovery } from "../dist/index.js";
 
 const ORDERS_PAGE = `export function OrdersPage() {
   const orders = useOrders("/api/orders");
@@ -251,4 +251,11 @@ test("features split across model instances: same KB as one at a time, calls rea
   assert.equal(three.most, 3, "three calls ran at the same time");
   assert.deepEqual(three.snapshot, one.snapshot, "the KB is the same whatever the number of instances");
   assert.ok(one.snapshot.some((s) => s.includes("FEAT-export-users-to-csv")));
+});
+
+test("a feature lives in the module most of its parts declare; the batch module breaks ties", () => {
+  assert.equal(homeModule(["MOD-users"], "MOD-stripe"), "MOD-users", "the one declared part wins over the nearest module of a screen");
+  assert.equal(homeModule(["MOD-users", "MOD-stripe"], "MOD-stripe"), "MOD-stripe", "a tie keeps the batch module");
+  assert.equal(homeModule(["MOD-b", "MOD-a"], "MOD-c"), "MOD-a", "a tie without it: first by name");
+  assert.equal(homeModule([], "MOD-stripe"), "MOD-stripe");
 });

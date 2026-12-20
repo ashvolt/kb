@@ -6,7 +6,7 @@ import { cacheId, concurrencyOf, mapPool, type LlmProvider } from "@kbx/llm";
 import { definePlugin } from "../plugin.js";
 import { findByTitle } from "../titles.js";
 import { jsonList } from "../intake/extract.js";
-import { askMergeCritic, askMerges, suggestMerges, type MergeCandidate, describeShape, endpointPatterns, judgeMerge, KIND_LABEL, NOT_A_FEATURE, shapeOf, SourceCache, type Shape } from "./refine.js";
+import { askMergeCritic, askMerges, pairsWithin, suggestMerges, type MergeCandidate, describeShape, endpointPatterns, judgeMerge, KIND_LABEL, NOT_A_FEATURE, shapeOf, SourceCache, type Shape } from "./refine.js";
 
 export const FEATURES_PLUGIN_ID = "discovery.features";
 
@@ -255,11 +255,21 @@ export const featuresPlugin = definePlugin({
             continue;
           }
           const free = { ...m, features: m.features.filter((f) => !used.has(f) && shapes.has(f)) };
+          // a big merge turned down can still hold a clear pair: it gets its own chance (judged and criticised too)
+          const retryPairs = () => {
+            if (free.features.length < 3) return;
+            for (const pair of pairsWithin(free.features, shapes, adjacency, near, byId)) {
+              if (merges.some((x) => x.features.length === 2 && pair.every((f) => x.features.includes(f)))) continue;
+              const [lead] = [...pair].sort((x, y) => shapes.get(y)!.members.size - shapes.get(x)!.members.size || x.localeCompare(y));
+              merges.push({ title: shapes.get(lead!)!.title, description: accepted.get(lead!)?.c.description ?? "", features: pair });
+            }
+          };
           let v = judgeMerge(free, shapes, adjacency, near, byId);
           if ("why" in v) {
             // a person approved this merge earlier: kept, but the new evidence is reported
             if (!reviewed(id) || free.features.length < 2) {
               mod(v.why);
+              retryPairs();
               continue;
             }
             warnings.push(`approved feature "${all.get(id)!.fm.title}": the evidence now argues against it (${v.why}); review it`);
@@ -277,6 +287,7 @@ export const featuresPlugin = definePlugin({
             const c = await askMergeCritic(critic, m, v, shapes, byId, dir).catch((e: Error) => (warnings.push(`critic skipped for merge "${m.title}" (${e.message})`), undefined));
             if (c?.verdict === "reject") {
               mod(`critic: ${c.why || "rejected"}`);
+              retryPairs();
               continue;
             }
             criticWhy = c?.why;
@@ -320,6 +331,18 @@ export const featuresPlugin = definePlugin({
         shapes.delete(id);
       }
       for (const [mod, ids] of acceptedByModule) acceptedByModule.set(mod, ids.filter((x) => accepted.has(x) || (!!all.get(x) && (all.get(x)!.fm.origin !== FEATURES_PLUGIN_ID || reviewed(x)))));
+    }
+
+    // A feature lives in the module most of its parts declare. The batch's module (a part without one joins the
+    // nearest module, and merges keep the lead's) only breaks ties: a settings screen that also opens the Stripe
+    // portal must not take "Update user profile" to Stripe.
+    for (const [id, a] of accepted) {
+      if (!a.module || !a.members.length) continue;
+      const home = homeModule(a.members.map((m) => byId.get(m)).filter((n): n is KbNode => !!n).map(moduleOf).filter((m): m is string => !!m), a.module);
+      if (home === a.module) continue;
+      acceptedByModule.set(a.module, (acceptedByModule.get(a.module) ?? []).filter((x) => x !== id));
+      acceptedByModule.set(home, [...(acceptedByModule.get(home) ?? []), id]);
+      a.module = home;
     }
 
     const drafts: NodeDraft[] = [];
@@ -488,6 +511,16 @@ export function undirected(nodes: KbNode[]): Map<string, Set<string>> {
     if (p && p !== id) (add(id, p), add(p, id));
   }
   return adj;
+}
+
+/** The module most of a feature's parts declare; `fallback` wins a tie it is in, and stands when none declares one. */
+export function homeModule(declared: string[], fallback: string): string {
+  const count = new Map<string, number>();
+  for (const m of declared) count.set(m, (count.get(m) ?? 0) + 1);
+  if (!count.size) return fallback;
+  const top = Math.max(...count.values());
+  const best = [...count].filter(([, n]) => n === top).map(([m]) => m).sort();
+  return best.includes(fallback) ? fallback : best[0]!;
 }
 
 function nearestModule(id: string, adj: Map<string, Set<string>>, byId: Map<string, KbNode>, moduleOf: (n: KbNode) => string | undefined): string | undefined {

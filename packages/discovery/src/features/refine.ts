@@ -70,6 +70,7 @@ const SYSTEMISH = /(^|\/)(webhooks?|cron|jobs?|queues?|workers?|callbacks?|hooks
 const ACCESS = /\b(auth|login|log ?in|logout|log ?out|sign ?in|sign ?up|signup|signin|register|registration|password|session|verify|verification|2fa|otp|mfa|sso|oauth)\b/i;
 const WORKFLOW_VERBS = new Set(["send", "sign", "approve", "reject", "complete", "submit", "publish", "cancel", "resend", "archive", "accept", "decline", "confirm", "assign", "close", "reopen", "start", "finish", "void", "refund"]);
 const NAV_TITLE = /^(navigate|go to|go back|redirect|display|show|open)\b/i;
+const LEADS_TITLE = /^(navigate|go to|go back|redirect)\b/i;
 const READ_TITLE = /^(view|see|browse|list|download|export|fetch|get|search|find|read|track|check)\b/i;
 const CODE_WRITE = /\bmethod\s*:\s*['"`](POST|PUT|PATCH|DELETE)\b|\.(post|put|patch|delete)\s*\(|\buseMutation\b|\.mutate(Async)?\s*\(|\bnew FormData\b|type=["']file["']|\.(create|update|upsert|delete)(Many)?\s*\(/i;
 const CODE_FORM = /\bonSubmit\b|\bhandleSubmit\b|<form\b/;
@@ -352,6 +353,9 @@ function kindOf(s: Shape, byId: Map<string, KbNode>): [FeatureKind, string] {
   const hasUi = members.some((n) => n.fm.type !== "Endpoint");
 
   if (routes.length && routes.every((r) => TECH.test(r))) return ["technical", `only ${routes.slice(0, 2).join(", ")}`];
+  // "Navigate to settings", "Redirect users based on session": the title and the code only lead somewhere, and no
+  // API is a part of it. What the pages it opens save belongs to their own features.
+  if (LEADS_TITLE.test(s.title) && s.signals.navigate && !members.some((n) => n.fm.type === "Endpoint")) return ["navigation", "its title and its code only lead to other pages"];
   if (!hasUi && eps.length && eps.every((n) => SYSTEMISH.test(routeOf(n)))) return ["system", `called by another system: ${eps.map(routeOf).slice(0, 2).join(", ")}`];
   const writes = writeEps.length > 0 || s.writes.size > 0 || s.signals.write || s.signals.form;
   const what = writeEps.length ? writeEps.map((n) => `${method(n)} ${routeOf(n)}`).slice(0, 2).join(", ") : s.signals.form ? "a form" : s.signals.write ? "its code saves data" : [...s.writes].join(", ");
@@ -561,6 +565,33 @@ export function strongTie(a: Shape, b: Shape, shapes: Map<string, Shape>, adjace
   const inter = [...A].filter((w) => B.has(w)).length;
   const t = inter / new Set([...A, ...B]).size >= 0.6 ? mergeTie(a, b, adjacency, near, byId) : undefined;
   return t ? `nearly the same title; ${t}` : undefined;
+}
+
+/**
+ * The pairs a rejected merge still points at: one of its features and another feature (in the merge or not) with
+ * nearly the same title and a strong tie in the code. "Sign documents" sat in a rejected "Edit and manage documents";
+ * "Sign a document" was not in it. A big merge being wrong says nothing against such a pair.
+ */
+export function pairsWithin(ids: string[], shapes: Map<string, Shape>, adjacency: Map<string, Set<string>>, near: Near, byId: Map<string, KbNode>): string[][] {
+  const out: string[][] = [];
+  const taken = new Set<string>();
+  const from = [...new Set(ids)].filter((i) => shapes.has(i)).sort();
+  const everyone = [...shapes.keys()].sort();
+  for (const a of from)
+    for (const b of everyone) {
+      if (a === b || taken.has(a) || taken.has(b)) continue;
+      const A = shapes.get(a)!;
+      const B = shapes.get(b)!;
+      if ((A.kind === "system") !== (B.kind === "system")) continue;
+      const wa = titleWords(A.title);
+      const wb = titleWords(B.title);
+      const close = [...wa].filter((w) => wb.has(w)).length / new Set([...wa, ...wb]).size >= 0.6;
+      if (!close || !strongTie(A, B, shapes, adjacency, near, byId)) continue;
+      out.push([a, b].sort());
+      taken.add(a);
+      taken.add(b);
+    }
+  return out;
 }
 
 export function suggestMerges(shapes: Map<string, Shape>, adjacency: Map<string, Set<string>>, near: Near, byId: Map<string, KbNode>): string[][] {
