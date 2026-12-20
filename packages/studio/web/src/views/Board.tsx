@@ -117,7 +117,7 @@ export function Board({ onNew }: { onNew: (type: string) => void }) {
                     <TypeTag type={n.type} /> <code className="muted">{n.id}</code>
                   </div>
                   <div className="card-title">{n.title}</div>
-                  {n.assignee && <div className="muted small">👤 {n.assignee}</div>}
+                  {n.assignee && <div className="muted small">{n.assignee}</div>}
                 </a>
               ))}
             </div>

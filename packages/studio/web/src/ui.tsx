@@ -1,10 +1,10 @@
 import type { NodeSummary } from "./api";
-import { STATUS_ICON, href, useKb } from "./store";
+import { href, useKb } from "./store";
 
 export function Status({ status }: { status: string }) {
   return (
     <span className={`status s-${status}`} title={status}>
-      {STATUS_ICON[status] ?? "•"} {status}
+      {status}
     </span>
   );
 }

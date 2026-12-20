@@ -40,7 +40,7 @@ export function TemplateEditor({ target, onDone }: { target: TemplateRef; onDone
   return (
     <div className="template-editor">
       <div className="crumbs">
-        <span className="type">📝 template</span>
+        <span className="type">template</span>
         <code>kb/{t.path}</code>
         <span className="muted">{t.overridden ? "the KB's own copy" : "built-in: saving makes the KB's own copy"}</span>
         <span className="grow" />

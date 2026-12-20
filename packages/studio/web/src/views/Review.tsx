@@ -102,7 +102,7 @@ export function Review() {
           </section>
         );
       })}
-      {total === 0 && !showDrafts && <p className="empty">Nothing waiting for review. 🎉</p>}
+      {total === 0 && !showDrafts && <p className="empty">Nothing waiting for review.</p>}
     </div>
   );
 }

@@ -109,8 +109,8 @@ export function NodeView({ id }: { id: string }) {
         <div className="crumbs">
           <TypeTag type={fm.type} /> <a href={href("type", fm.type)}>{fm.type}</a> · <code>{fm.id}</code>
           <span className="grow" />
-          {fm.type === "Diagram" && <a href={href("draw", fm.id)}>✏️ Open whiteboard</a>}
-          <a href={href("graph", fm.id)}>🕸️ Graph</a>
+          {fm.type === "Diagram" && <a href={href("draw", fm.id)}>Open whiteboard</a>}
+          <a href={href("graph", fm.id)}>Graph</a>
           <button className="primary" disabled={!dirty || busy} onClick={() => void save()} title="Ctrl+S">
             {busy ? "Saving…" : dirty ? "Save" : "Saved"}
           </button>
@@ -121,7 +121,7 @@ export function NodeView({ id }: { id: string }) {
           s.kind === "auto" ? (
             <section key={`${epoch}-${i}`} className="auto">
               <div className="auto-head">
-                <span title="Maintained by discovery. Re-running discovery updates it.">⚙️ Generated · {s.name}</span>
+                <span title="Maintained by discovery. Re-running discovery updates it.">Generated · {s.name}</span>
                 <button
                   className="link"
                   title="Turn this into normal text you can edit. Discovery will no longer update it."

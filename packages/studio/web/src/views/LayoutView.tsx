@@ -6,12 +6,12 @@ import { TemplateEditor } from "../TemplateEditor";
 import { go, href, useKb } from "../store";
 
 const KIND: Record<LayoutFileKind, { icon: string; label: string; hint: string }> = {
-  generated: { icon: "⚙️", label: "from the KB", hint: "Rebuilt from the knowledge base on every run. Change the KB pages it lists to change its content, or Edit layout to change the page itself." },
-  document: { icon: "📄", label: "document", hint: "A composed document (BRD, HLD…) rendered from the knowledge base. Change the KB pages it lists to change its content, or Edit template to change the document." },
-  people: { icon: "✍️", label: "written by people", hint: "kbx cannot find this in code. Add pages to this folder: they are listed here." },
-  template: { icon: "📋", label: "template", hint: "Copied once from the layout; yours to change. New pages in this folder start from it." },
-  sample: { icon: "💡", label: "sample", hint: "An example page, copied once from the layout; yours to change." },
-  page: { icon: "📝", label: "page", hint: "A page people added to this folder." },
+  generated: { icon: "", label: "from the KB", hint: "Rebuilt from the knowledge base on every run. Change the KB pages it lists to change its content, or Edit layout to change the page itself." },
+  document: { icon: "doc", label: "document", hint: "A composed document (BRD, HLD…) rendered from the knowledge base. Change the KB pages it lists to change its content, or Edit template to change the document." },
+  people: { icon: "people", label: "written by people", hint: "kbx cannot find this in code. Add pages to this folder: they are listed here." },
+  template: { icon: "template", label: "template", hint: "Copied once from the layout; yours to change. New pages in this folder start from it." },
+  sample: { icon: "sample", label: "sample", hint: "An example page, copied once from the layout; yours to change." },
+  page: { icon: "page", label: "page", hint: "A page people added to this folder." },
 };
 
 interface Folder {
@@ -114,7 +114,7 @@ function FolderItem({ name, folder, current, depth }: { name: string; folder: Fo
         <>
           {depth === 0 && readme && (
             <div className={`tree-row ${current === readme.path ? "active" : ""}`}>
-              <a href={href("tree", name, readme.path)}>📚 Overview</a>
+              <a href={href("tree", name, readme.path)}>Overview</a>
             </div>
           )}
           {folder.folders.map((f) => (
@@ -123,7 +123,7 @@ function FolderItem({ name, folder, current, depth }: { name: string; folder: Fo
           {folder.files.map((f) => (
             <div key={f.path} className={`tree-row ${current === f.path ? "active" : ""}`} style={{ paddingLeft: (depth + 1) * 12 + 4 }}>
               <a href={href("tree", name, f.path)} title={KIND[f.kind].hint}>
-                <span className="kind">{KIND[f.kind].icon}</span> {f.title}
+                {f.title} {KIND[f.kind].icon && <span className="kind">{KIND[f.kind].icon}</span>}
               </a>
             </div>
           ))}

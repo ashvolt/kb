@@ -76,17 +76,6 @@ export const go = (...parts: string[]) => {
 };
 export const href = (...parts: string[]) => "#/" + parts.map(encodeURIComponent).join("/");
 
-export const STATUS_ICON: Record<string, string> = {
-  proposed: "💡",
-  approved: "👍",
-  draft: "📝",
-  "needs-review": "👀",
-  verified: "✅",
-  changed: "🔄",
-  stale: "🕸️",
-  deprecated: "⛔",
-};
-
 export const SET_LABELS: Record<string, string> = {
   business: "Business",
   functional: "Functional",

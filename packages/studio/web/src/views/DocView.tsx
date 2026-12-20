@@ -29,7 +29,7 @@ export function DocView({ name }: { name: string }) {
   return (
     <article className="page">
       <div className="crumbs">
-        <span className="type">📄 document</span>
+        <span className="type">document</span>
         <code>kb/{doc.path}</code>
         <span className="grow" />
         <button onClick={() => setEditing(true)} title="Change the document's layout: headings, text, which tables and sections it has">
