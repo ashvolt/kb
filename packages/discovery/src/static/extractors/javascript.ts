@@ -366,6 +366,29 @@ export function extractJs(ctx: FileCtx): FileExtract {
         loc: loc(file, n),
       });
     }
+    // <label>Email</label><input {...register("email")} />: a field a person fills, with no handler of its own
+    // (react-hook-form, uncontrolled inputs). A test finds it by its label.
+    if (FIELD_TAGS.has(tag)) {
+      const type = attrs.get("type");
+      if (type && /^(hidden|submit|button|reset|image)$/.test(strLit(type) ?? "")) return;
+      const str = (name: string) => {
+        const a = attrs.get(name);
+        return a ? (strLit(a) ?? strLit(a.namedChildren[0])) : undefined;
+      };
+      const label = fieldLabel(n) || str("aria-label") || str("placeholder") || undefined;
+      const registered = n.namedChildren.find((c) => c.type === "jsx_expression" && /^\{\s*\.\.\./.test(c.text))?.text.match(/\bregister\(\s*(['"])([^'"]+)\1/)?.[2];
+      const control = registered ?? str("name");
+      if (!label && !control) return;
+      out.facts.push({
+        kind: "interaction",
+        component,
+        element: { tag, ...(label ? { label } : {}), ...(control ? { control } : {}) },
+        event: "input",
+        start: [],
+        framework: "react",
+        loc: loc(file, n),
+      });
+    }
   }
 
   function routeObject(n: Node) {
@@ -1201,6 +1224,32 @@ function jsxText(open: Node): string {
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+const FIELD_TAGS = new Set(["input", "select", "textarea"]);
+
+/**
+ * The label a person sees for a field: a <label> wrapping it, else the nearest <label> before it among the
+ * children of its parent elements (up to three levels: <div><label>Email</label><div><input/></div></div>).
+ */
+function fieldLabel(open: Node): string {
+  const own = open.type === "jsx_self_closing_element" ? open : open.parent?.type === "jsx_element" ? open.parent : open;
+  const tagOf = (el: Node) => (el.type === "jsx_element" ? el.namedChildren.find((c) => c.type === "jsx_opening_element") : el)?.childForFieldName("name")?.text;
+  const textOf = (el: Node) => {
+    const o = el.namedChildren.find((c) => c.type === "jsx_opening_element");
+    return o ? jsxText(o) : "";
+  };
+  let child: Node = own;
+  for (let up = 0; up < 3; up++) {
+    const parent = child.parent;
+    if (!parent || parent.type !== "jsx_element") break;
+    if (tagOf(parent) === "label") return textOf(parent);
+    const kids = parent.namedChildren.filter((c) => c.type === "jsx_element" || c.type === "jsx_self_closing_element");
+    const at = kids.findIndex((c) => c.startIndex === child.startIndex);
+    for (let i = at - 1; i >= 0; i--) if (tagOf(kids[i]!) === "label") return textOf(kids[i]!);
+    child = parent;
+  }
+  return "";
 }
 
 /** A form is named by its submit button: <button type="submit">Create order</button>. */

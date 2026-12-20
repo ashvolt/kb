@@ -380,3 +380,34 @@ export class OrderComponent { saveTheChangesToThisOrderAndSendAConfirmationEmail
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("react: fields with no handler (react-hook-form register, plain inputs) are actions found by their label", async () => {
+  const root = await repo({
+    "src/Recipients.jsx": `import React from "react";
+export function Recipients({ fields, register }) {
+  return <form>
+    {fields.map((f, index) => (
+      <div key={f.id}>
+        <label htmlFor="email" className="x">Email</label>
+        <input type="email" {...register(\`signers.\${index}.email\`)} />
+        <label>Name<input {...register("name")} /></label>
+      </div>
+    ))}
+    <input type="hidden" name="token" />
+    <textarea placeholder="Message to signers" />
+  </form>;
+}
+`,
+  });
+  try {
+    const drafts = deriveDrafts(await scanRepo({ repo: root, include: INCLUDE, exclude: EXCLUDE }));
+    const acts = [...drafts.values()].filter((d) => d.type === "Interaction").map((d) => d.attrs.element);
+    const by = new Map(acts.map((e) => [e.label, e]));
+    assert.deepEqual(by.get("Email"), { tag: "input", label: "Email" }, "a template-string name is no control a test can use");
+    assert.deepEqual(by.get("Name"), { tag: "input", label: "Name", control: "name" });
+    assert.ok(by.has("Message to signers"));
+    assert.ok(!acts.some((e) => e.control === "token"), "hidden inputs are not filled by people");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

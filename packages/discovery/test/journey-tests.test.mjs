@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, reconcile } from "@kbx/spec";
-import { checkTest, generateJourneyTests, journeyFacts, journeyRunCommand, journeysPlugin, readStamp, runDiscovery } from "../dist/index.js";
+import { checkTest, fixRoles, generateJourneyTests, journeyFacts, journeyRunCommand, journeysPlugin, readStamp, renderSpec, runDiscovery } from "../dist/index.js";
 
 const KB = [
   { id: "FEAT-create-project", type: "Feature", title: "Create a project" },
@@ -78,6 +78,8 @@ test("facts and checks: a plan may only use what the KB has seen", async () => {
     assert.match(f.text, /AC-name-required: A project needs a name/);
     assert.equal(journeyFacts(ns, ns.find((n) => n.fm.id === "FEAT-no-screens")), undefined);
     assert.deepEqual(checkTest(GOOD, f), []);
+    // the code says "Create project" is a <button>: a guessed "link" becomes the button
+    assert.deepEqual(fixRoles({ name: "x", steps: [{ goto: "/projects/new" }, { click: { role: "link", name: "Create project" } }] }, f).steps[1], { click: { role: "button", name: "Create project" } });
     assert.deepEqual(checkTest(EMPTY, f), []);
     assert.deepEqual(checkTest(INVENTED, f), ['"archives" step 2: no element named "Archive" in the KB', '"archives" step 3: DELETE /api/projects/:id is not an API these screens call']);
     assert.match(checkTest({ name: "x", steps: [{ goto: "/projects/new" }, { click: { role: "link", name: "Project name" } }, { expectText: "Name is required" }] }, f).join(" "), /"Project name" is a field, not a link/);
@@ -189,6 +191,10 @@ test("facts: a feature found through its API, entered the way a recording went",
     assert.doesNotMatch(f.text, /GET \/api\/me/);
     const plan = { name: "renames", steps: [{ goto: "/projects" }, { click: { text: "Demo" } }, { fill: { label: "Name" }, value: "New ${run}" }, { click: { role: "button", name: "Save" } }, { expectApi: { method: "PUT", path: "/api/projects/:id" } }] };
     assert.deepEqual(checkTest(plan, f), []);
+    // a role the model guessed for a recorded click is not trusted: the code never said "Demo" is a link (a table row)
+    const guessed = fixRoles({ ...plan, steps: [{ goto: "/projects" }, { click: { role: "link", name: "Demo" } }] }, f);
+    assert.deepEqual(guessed.steps[1], { click: { clickable: "Demo" } });
+    assert.match(renderSpec(nodes.find((n) => n.fm.id === "FEAT-rename"), [guessed], "x"), /getByRole\("link", \{ name: "Demo" \}\)\.or\(page\.getByRole\("button", \{ name: "Demo" \}\)\)\.or\(page\.getByText\("Demo", \{ exact: true \}\)\)\.first\(\)/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

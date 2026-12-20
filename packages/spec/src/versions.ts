@@ -13,7 +13,7 @@
  */
 export const STEP_VERSIONS = {
   /** discover: reading code (tree-sitter, worker + watchdog), routes, call graph, checks */
-  scan: "1.5.0",
+  scan: "1.6.0",
   /** discover: facts -> pages (drafts), ids, links */
   derive: "1.3.0",
   /** discover: writing pages into the KB (reconcile) */
@@ -47,7 +47,7 @@ export const STEP_VERSIONS = {
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */
   journeys: "1.3.2",
   /** kbx journeys generate: Playwright journey tests from the KB, every name checked against it */
-  "journeys-generate": "1.1.1",
+  "journeys-generate": "1.2.0",
   /** llm: providers, routing, concurrency, retries */
   llm: "1.2.0",
 } as const;

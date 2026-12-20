@@ -30,6 +30,8 @@ export interface JourneyFacts {
   testIds: Set<string>;
   /** Labels of fields (typed into, never clicked as a button or link). */
   fields: Set<string>;
+  /** The role an element's tag gives it (button, link), by label: only for elements the code shows. */
+  roles: Map<string, string>;
   /** Texts a test may expect to see: messages, labels, page titles and headings. */
   texts: Set<string>;
   pages: Routable[];
@@ -99,7 +101,7 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
     while (stack.length) for (const c of byId.get(stack.pop()!)?.fm.edges.renders ?? []) if (!set.has(c)) set.add(c), stack.push(c);
     return set;
   };
-  const f: JourneyFacts = { feature, text: "", labels: new Set(), controls: new Set(), testIds: new Set(), texts: new Set(), fields: new Set(), pages: [], endpoints: [], covers: new Set(),
+  const f: JourneyFacts = { feature, text: "", labels: new Set(), controls: new Set(), testIds: new Set(), texts: new Set(), fields: new Set(), roles: new Map(), pages: [], endpoints: [], covers: new Set(),
     routes: nodes.filter((n) => live(n) && n.fm.type === "Page" && typeof n.fm.attrs.route === "string").map((n) => ({ id: n.fm.id, template: n.fm.attrs.route as string })),
   };
   const addText = (s?: string) => s && f.texts.add(normLabel(s));
@@ -119,6 +121,8 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
       // an action a test cannot find (no label, control or test id) and that shows nothing is noise
       if (!el.label && !el.control && !el.testId && !(a.fm.edges.calls ?? []).length && !((a.fm.attrs.validations ?? []) as unknown[]).length && !((a.fm.attrs.reactions ?? []) as unknown[]).length) continue;
       if (el.label) f.labels.add(normLabel(el.label)), addText(el.label);
+      const role = el.label && el.tag ? TAG_ROLE[el.tag] : undefined;
+      if (role) f.roles.set(normLabel(el.label!), role);
       if (el.control) f.controls.add(el.control);
       if (el.testId) f.testIds.add(el.testId);
       const calls = (a.fm.edges.calls ?? []).map((e) => byId.get(e)).filter(live);
@@ -222,7 +226,8 @@ function recordedFlows(nodes: KbNode[], apis: Set<string>): RecordedFlow[] {
 
 // ---------------------------------------------------------------- the plan the model writes
 
-export type Locator = { testId: string } | { role: string; name: string } | { label: string } | { control: string } | { text: string };
+/** `clickable`: what a person clicks when the code gives it no role (a recorded click): a link, a button or its text. */
+export type Locator = { testId: string } | { role: string; name: string } | { label: string } | { control: string } | { text: string } | { clickable: string };
 export type PlanStep =
   | { goto: string }
   | { click: Locator }
@@ -236,6 +241,23 @@ export interface PlanTest {
   name: string;
   covers?: string[];
   steps: PlanStep[];
+}
+
+/** Roles a tag gives an element; any other tag (a clickable <tr> or <div>) has none a test can rely on. */
+const TAG_ROLE: Record<string, string> = { button: "button", a: "link", Link: "link", NextLink: "link" };
+
+/**
+ * A role the model guessed is replaced by what the code says: the tag's role, or the element's text when the code
+ * does not give one (a recorded click on a table row is not a link). Fields stay found by their label.
+ */
+export function fixRoles(t: PlanTest, f: JourneyFacts): PlanTest {
+  const fix = (l: unknown) => {
+    const x = l as Record<string, unknown> | undefined;
+    if (!x || typeof x.role !== "string" || typeof x.name !== "string" || !/^(button|link)$/.test(x.role)) return l;
+    const role = f.roles.get(normLabel(x.name));
+    return role ? { role, name: x.name } : { clickable: x.name };
+  };
+  return { ...t, steps: t.steps.map((s) => ("click" in s ? { ...s, click: fix(s.click) } : s) as PlanStep) };
 }
 
 const ROLES = new Set(["button", "link", "tab", "checkbox", "radio", "combobox", "textbox", "menuitem", "option", "switch", "searchbox"]);
@@ -316,6 +338,7 @@ function locator(l: Locator): string {
   if ("testId" in l) return `page.getByTestId(${js(l.testId)})`;
   if ("role" in l) return `page.getByRole(${js(l.role)}, { name: ${js(l.name)} })`;
   if ("label" in l) return `page.getByLabel(${js(l.label)})`;
+  if ("clickable" in l) return `page.getByRole("link", { name: ${js(l.clickable)} }).or(page.getByRole("button", { name: ${js(l.clickable)} })).or(page.getByText(${js(l.clickable)}, { exact: true })).first()`;
   if ("control" in l) return `page.locator(${js(`[formcontrolname="${l.control}"], [name="${l.control}"]`)}).first()`;
   return `page.getByText(${js(l.text)}, { exact: true })`;
 }
@@ -501,7 +524,7 @@ export async function generateJourneyTests(o: GenerateOptions): Promise<Generate
         if (p.length) {
           problems.push(...p);
           refusedTests.push(`${t?.name ?? "?"}: ${p[0]}`);
-        } else tests.push({ ...t, covers: (t.covers ?? []).filter((c) => facts.covers.has(c)) });
+        } else tests.push(fixRoles({ ...t, covers: (t.covers ?? []).filter((c) => facts.covers.has(c)) }, facts));
       }
       if (!problems.length) break;
     }
