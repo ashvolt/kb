@@ -13,6 +13,8 @@ export interface Target {
   testId?: string;
   /** Raw CSS selector when nothing better is known (#email, .save-btn). */
   selector?: string;
+  /** The element's tag, when a recording saw it (td, button). */
+  tag?: string;
 }
 
 /** Timing a recorded session or trace adds to a step (all optional: tests and HAR files have less). */
@@ -119,8 +121,29 @@ export function describeTarget(t: Target): string {
  * Playwright selector strings (from traces, `page.click("...")` or `locator("...")`) to a Target.
  * Chains (`a >> b`) use their last part.
  */
+/** `a >> b`, but not inside a quoted part (`internal:or="label >> xpath=…"`). */
+function chainParts(sel: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quote: string | undefined;
+  for (let i = 0; i < sel.length; i++) {
+    const c = sel[i]!;
+    if (quote) {
+      if (c === "\\") (cur += c + (sel[i + 1] ?? "")), i++;
+      else (cur += c), c === quote && (quote = undefined);
+    } else if (c === '"' || c === "'") (cur += c), (quote = c);
+    else if (sel.startsWith(">>", i)) (out.push(cur.trim()), (cur = ""), i++);
+    else cur += c;
+  }
+  out.push(cur.trim());
+  return out.filter(Boolean);
+}
+
 export function parseSelector(sel: string): Target {
-  const last = sel.split(/\s*>>\s*/).pop()!.trim();
+  // `a.or(b).first()` is recorded as `a >> internal:or="b" >> nth=0`: the alternatives and the pick say nothing
+  // about the element; the locator before them does
+  const parts = chainParts(sel).filter((p) => !/^(nth=|internal:(or|and)=|visible=)/.test(p));
+  const last = (parts.pop() ?? sel).trim();
   const unq = (s: string) => s.replace(/^["'](.*)["'][is]?$/, "$1");
   let m: RegExpMatchArray | null;
   if ((m = last.match(/^internal:role=(\w+)(?:\[name=(".*?"|'.*?')[is]?\])?/))) return { role: m[1], label: m[2] ? unq(m[2]) : undefined };

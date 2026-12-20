@@ -77,6 +77,9 @@ const E2E_MARK = /@playwright\/test|\bcy\s*\.\s*(visit|get|contains)\s*\(|\bpage
 interface Act {
   id: string;
   keys: Set<string>;
+  /** The element's tag in the code (tr, Button), and whether the code gives it a fixed label. */
+  tag?: string;
+  labelled: boolean;
   event: string;
   parents: string[];
   calls: string[];
@@ -239,10 +242,10 @@ function indexKb(nodes: KbNode[]) {
   const acts: Act[] = nodes
     .filter((n) => n.fm.type === "Interaction")
     .map((n) => {
-      const el = (n.fm.attrs.element ?? {}) as { label?: string; control?: string };
+      const el = (n.fm.attrs.element ?? {}) as { label?: string; control?: string; tag?: string };
       const handler = typeof n.fm.attrs.handler === "string" ? stripCall(n.fm.attrs.handler) : undefined;
       const keys = new Set([el.label, el.control, handler].filter((x): x is string => !!x).map(normLabel).filter(Boolean));
-      return { id: n.fm.id, keys, event: String(n.fm.attrs.event ?? ""), parents: n.fm.edges.part_of ?? [], calls: n.fm.edges.calls ?? [], navigates: n.fm.edges.navigates_to ?? [] };
+      return { id: n.fm.id, keys, tag: el.tag, labelled: !!el.label, event: String(n.fm.attrs.event ?? ""), parents: n.fm.edges.part_of ?? [], calls: n.fm.edges.calls ?? [], navigates: n.fm.edges.navigates_to ?? [] };
     });
   /** Components shown on a page (renders, transitively). */
   const shown = new Map<string, Set<string>>();
@@ -265,6 +268,23 @@ const INPUT_EVENTS = /input|change|model|blur|keyup|keydown/i;
 
 /** The one Interaction a test step acts on, preferring the current page's. */
 function findAct(kb: Kb, t: Target, kind: RawStep["kind"], page: string | undefined): Act | undefined {
+  return byLabel(kb, t, kind, page) ?? (kind === "click" ? byTag(kb, t, page) : undefined);
+}
+
+/**
+ * A click on something whose text is data (a table row showing a document's title): no label in the code can
+ * match it. The element's tags (its own, and those in its selector: `tbody > tr.cursor-pointer > td`) can, when
+ * exactly one click action on this page sits on such a tag and has no fixed label.
+ */
+function byTag(kb: Kb, t: Target, page: string | undefined): Act | undefined {
+  if (!page) return undefined;
+  const tags = new Set([t.tag, ...(t.selector ?? "").split(">").map((x) => x.trim().match(/^([a-z][a-z0-9]*)/i)?.[1])].filter((x): x is string => !!x).map((x) => x.toLowerCase()));
+  const here = kb.onPage(page);
+  const xs = kb.acts.filter((a) => !a.labelled && a.tag && tags.has(a.tag.toLowerCase()) && CLICK_EVENTS.test(a.event) && a.parents.some((p) => here.has(p)));
+  return xs.length === 1 ? xs[0] : undefined;
+}
+
+function byLabel(kb: Kb, t: Target, kind: RawStep["kind"], page: string | undefined): Act | undefined {
   const keys = [t.label, t.testId].filter((x): x is string => !!x).map(normLabel).filter(Boolean);
   if (!keys.length) return undefined;
   const events = kind === "click" ? CLICK_EVENTS : INPUT_EVENTS;

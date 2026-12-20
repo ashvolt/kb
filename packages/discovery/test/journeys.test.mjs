@@ -91,6 +91,9 @@ test("scrubbing: origins, queries, ids, emails and tokens never survive", () => 
   assert.deepEqual(parseSelector('internal:role=button[name="Save"i]'), { role: "button", label: "Save" });
   assert.deepEqual(parseSelector('form >> internal:label="Email"i'), { label: "Email" });
   assert.deepEqual(parseSelector('internal:testid=[data-testid="submit"s]'), { testId: "submit" });
+  // a.or(b).first() and getByLabel(..).or(..).last(): the locator before the alternatives names the element
+  assert.deepEqual(parseSelector('internal:role=link[name="Documents"i] >> internal:or="internal:role=button[name=\\"Documents\\"i]" >> nth=0'), { role: "link", label: "Documents" });
+  assert.deepEqual(parseSelector('internal:label="Email"i >> internal:or="label >> xpath=following::input[1]" >> nth=-1'), { label: "Email" });
 });
 
 const harEntry = (t, method, url, type, status = 200, extra = {}) => ({
@@ -108,6 +111,7 @@ test("HAR: pages and API calls in time order; headers, cookies, bodies, queries 
         harEntry(1, "GET", "https://app.test/orders?session=SECRET-Q", "document"),
         harEntry(2, "GET", "https://app.test/main.js", "script"),
         harEntry(2, "GET", "https://app.test/api/orders", "xhr"),
+        harEntry(2, "GET", "https://app.test/_next/data/build-1/orders.json", "fetch"), // the framework's page data, not the app's API
         harEntry(2, "GET", "https://analytics.example/collect?uid=SECRET-UID", "xhr"),
         harEntry(4, "GET", "https://app.test/orders/9f8e7d6c-1111-2222-3333-444455556666", "document"),
       ],

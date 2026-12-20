@@ -22,6 +22,8 @@ interface HarEntry {
 }
 
 const ASSET = /\.(m?js|css|map|png|jpe?g|gif|svg|ico|woff2?|ttf|otf|eot|webp|avif|mp4|webm|mp3|wasm|txt)$/i;
+/** The framework's own page-data and dev requests (Next.js /_next/data, Nuxt, Vite, webpack): not the app's API. */
+const FRAMEWORK = /^\/(_next|_nuxt|__nextjs|@vite|@fs|__vite|sockjs-node|__webpack_hmr)\b/;
 
 /** One request as a step, or undefined for assets, other origins and non-HTTP URLs. */
 function requestStep(e: HarEntry, origin: string | undefined): RawStep | undefined {
@@ -35,7 +37,7 @@ function requestStep(e: HarEntry, origin: string | undefined): RawStep | undefin
   }
   if (!/^https?:$/.test(u.protocol)) return undefined;
   if (origin && u.origin !== origin) return undefined;
-  if (ASSET.test(u.pathname)) return undefined;
+  if (ASSET.test(u.pathname) || FRAMEWORK.test(u.pathname)) return undefined;
   const method = (e.request?.method ?? "GET").toUpperCase();
   const mime = e.response?.content?.mimeType ?? "";
   const type = e._resourceType ?? "";
@@ -213,7 +215,7 @@ export function parseSession(json: string, file: string, absFile: string): RawJo
     else if (x.kind === "see") steps.push({ kind: "see", path: scrubPath(x.path ?? "/"), ...timed, ...(screen ? { screen } : {}) });
     else {
       const tg = x.target ?? {};
-      const target = { label: tg.label, role: tg.role, testId: tg.testId, selector: tg.control ?? tg.selector };
+      const target = { label: tg.label, role: tg.role, testId: tg.testId, selector: tg.control ?? tg.selector, tag: tg.tag };
       for (const k of Object.keys(target) as (keyof typeof target)[]) if (!target[k]) delete target[k];
       steps.push({ kind: x.kind, target, ...timed });
     }

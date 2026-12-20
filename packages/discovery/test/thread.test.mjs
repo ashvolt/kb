@@ -411,3 +411,35 @@ export function Recipients({ fields, register }) {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("react: links (literal and mapped from a const array), custom components' clicks and clickable rows are actions", async () => {
+  const root = await repo({
+    "src/Nav.jsx": `import React from "react";
+import Link from "next/link";
+const navigation = [
+  { name: "Dashboard", href: "/dashboard" },
+  { name: "Documents", href: "/documents" },
+];
+export function Nav({ docs, open, add }) {
+  return <div>
+    {navigation.map((item) => (<Link key={item.name} href={item.href}>{item.name}</Link>))}
+    <Link href="/settings/profile"><a>Settings</a></Link>
+    <Button onClick={() => add()}>Add Signer</Button>
+    <Dialog onClose={() => add()} />
+    <table><tbody>{docs.map((d) => (<tr key={d.id} onClick={() => open(d.id)}><td>{d.title}</td></tr>))}</tbody></table>
+  </div>;
+}
+`,
+  });
+  try {
+    const drafts = deriveDrafts(await scanRepo({ repo: root, include: INCLUDE, exclude: EXCLUDE }));
+    const acts = [...drafts.values()].filter((d) => d.type === "Interaction").map((d) => ({ ...d.attrs.element, event: d.attrs.event, to: (d.attrs.reactions ?? []).map((r) => r.text).join(",") }));
+    const by = (label) => acts.find((a) => a.label === label);
+    assert.deepEqual([by("Dashboard")?.to, by("Documents")?.to, by("Settings")?.to], ["/dashboard", "/documents", "/settings/profile"]);
+    assert.equal(by("Add Signer")?.tag, "Button", "a click handed to a component is the person's action");
+    assert.ok(!acts.some((a) => a.tag === "Dialog"), "other props of a component are its API");
+    assert.ok(acts.some((a) => a.tag === "tr" && !a.label && a.event === "click"), "a clickable row, its text is data");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

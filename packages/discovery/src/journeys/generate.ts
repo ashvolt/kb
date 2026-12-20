@@ -121,7 +121,7 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
       // an action a test cannot find (no label, control or test id) and that shows nothing is noise
       if (!el.label && !el.control && !el.testId && !(a.fm.edges.calls ?? []).length && !((a.fm.attrs.validations ?? []) as unknown[]).length && !((a.fm.attrs.reactions ?? []) as unknown[]).length) continue;
       if (el.label) f.labels.add(normLabel(el.label)), addText(el.label);
-      const role = el.label && el.tag ? TAG_ROLE[el.tag] : undefined;
+      const role = el.label && el.tag ? roleOfTag(el.tag) : undefined;
       if (role) f.roles.set(normLabel(el.label!), role);
       if (el.control) f.controls.add(el.control);
       if (el.testId) f.testIds.add(el.testId);
@@ -244,7 +244,9 @@ export interface PlanTest {
 }
 
 /** Roles a tag gives an element; any other tag (a clickable <tr> or <div>) has none a test can rely on. */
-const TAG_ROLE: Record<string, string> = { button: "button", a: "link", Link: "link", NextLink: "link" };
+const TAG_ROLE: Record<string, string> = { button: "button", a: "link", Link: "link", NextLink: "link", NavLink: "link" };
+/** A component named like a button or a link (Button, IconButton, NavLink) renders one: <Button onClick> is clicked as a button. */
+const roleOfTag = (tag: string) => TAG_ROLE[tag] ?? (/^[A-Z]\w*Button$|^Button$/.test(tag) ? "button" : /^[A-Z]\w*Link$/.test(tag) ? "link" : undefined);
 
 /**
  * A role the model guessed is replaced by what the code says: the tag's role, or the element's text when the code

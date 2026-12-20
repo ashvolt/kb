@@ -332,13 +332,29 @@ export function extractJs(ctx: FileCtx): FileExtract {
 
   /** <button onClick={save}>Save</button>, <form onSubmit={…}>: user actions on plain elements. */
   function reactEvents(n: Node, tag: string, component: string) {
-    if (isCapitalized(tag)) return; // props on child components are the child's API, not a user action here
     const attrs = jsxAttrs(n);
+    // a child component's props are its API, except a click or submit handed to it (<Button onClick={save}>Save</Button>,
+    // <Row onClick>): what the person clicks is that component
+    const custom = isCapitalized(tag);
+    // <Link href="/documents">Documents</Link>, <a href>: navigation with no handler
+    if ((tag === "a" || LINK_TAGS.has(tag)) && !attrs.has("onClick")) {
+      const href = attrs.get("href") ?? attrs.get("to");
+      const link = (target: string | undefined, label: string | undefined) => {
+        if (target?.startsWith("/") && label)
+          out.facts.push({ kind: "interaction", component, element: { tag, label }, event: "click", start: [], framework: "react", loc: loc(file, n), reactions: [{ kind: "navigate", text: target, branch: "success" }] });
+      };
+      const target = href ? (strLit(href) ?? strLit(href.namedChildren[0])) : undefined;
+      if (target !== undefined) link(target, deepText(n) || undefined);
+      // navigation.map((item) => <Link href={item.href}>{item.name}</Link>) over a const array in this file
+      else if (href) for (const entry of mappedEntries(n, href)) link(entry.href, entry.label);
+      return;
+    }
     for (const [k, v] of attrs) {
       const m = k.match(/^on([A-Z]\w*)$/);
       if (!m) continue;
       const event = m[1]!.toLowerCase();
       if (!ACTION_EVENTS.has(event)) continue;
+      if (custom && event !== "click" && event !== "submit") continue;
       const expr = v.type === "jsx_expression" ? v.namedChildren[0] : v;
       if (!expr) continue;
       // onSubmit={this.submitForm(email, password)}: a handler factory; the factory is what runs
@@ -1227,6 +1243,61 @@ function jsxText(open: Node): string {
 }
 
 const FIELD_TAGS = new Set(["input", "select", "textarea"]);
+/** Router link components (Next.js, react-router). */
+const LINK_TAGS = new Set(["Link", "NavLink", "NextLink"]);
+
+/** All static text inside an element, nested ones included (<Link><a>Documents</a></Link>). */
+function deepText(open: Node): string {
+  const el = open.parent?.type === "jsx_element" ? open.parent : undefined;
+  if (!el) return "";
+  return el
+    .descendantsOfType("jsx_text")
+    .map((c) => c.text)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * `navigation.map((item) => <Link href={item.href}>{item.name}</Link>)`: the entries of a const array of object
+ * literals in the same file, as (href, label) pairs. Anything less literal gives nothing.
+ */
+function mappedEntries(open: Node, href: Node): { href: string; label?: string }[] {
+  const member = (x: Node | null | undefined) => (x?.type === "jsx_expression" ? x.namedChildren[0] : x);
+  const h = member(href);
+  if (h?.type !== "member_expression") return [];
+  const item = h.childForFieldName("object")?.text;
+  const hrefKey = h.childForFieldName("property")?.text;
+  if (!item || !hrefKey) return [];
+  // the label: {item.name} among the element's children
+  const el = open.parent?.type === "jsx_element" ? open.parent : undefined;
+  const labelKey = el
+    ?.descendantsOfType("jsx_expression")
+    .map((e) => e.namedChildren[0])
+    .find((e) => e?.type === "member_expression" && e.childForFieldName("object")?.text === item)
+    ?.childForFieldName("property")?.text;
+  // the callback taking `item`, passed to ARR.map
+  let fn: Node | null = open.parent;
+  while (fn && !(FN_TYPES.has(fn.type) && (fn.childForFieldName("parameter")?.text === item || fn.childForFieldName("parameters")?.namedChildren.some((p) => p.text === item)))) fn = fn.parent;
+  const call = fn?.parent?.parent;
+  const callee = call?.type === "call_expression" ? call.childForFieldName("function") : undefined;
+  if (callee?.type !== "member_expression" || callee.childForFieldName("property")?.text !== "map") return [];
+  const arr = callee.childForFieldName("object")?.text;
+  let root: Node = open;
+  while (root.parent) root = root.parent;
+  const decl = root.descendantsOfType("variable_declarator").find((d) => d.childForFieldName("name")?.text === arr && d.childForFieldName("value")?.type === "array");
+  const out: { href: string; label?: string }[] = [];
+  for (const obj of decl?.childForFieldName("value")?.namedChildren ?? []) {
+    if (obj.type !== "object") continue;
+    const prop = (k: string) => {
+      const pair = obj.namedChildren.find((p) => p.type === "pair" && p.childForFieldName("key")?.text.replace(/['"]/g, "") === k);
+      return pair ? strLit(pair.childForFieldName("value")) : undefined;
+    };
+    const target = prop(hrefKey);
+    if (target) out.push({ href: target, label: labelKey ? prop(labelKey) : undefined });
+  }
+  return out;
+}
 
 /**
  * The label a person sees for a field: a <label> wrapping it, else the nearest <label> before it among the
