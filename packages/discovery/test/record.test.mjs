@@ -144,7 +144,7 @@ test("import: a session becomes a UserFlow with a step table, sequence and scree
     assert.match(body, /API-->>P\d: 201, 413 ms/);
     assert.match(body, /Note over U: Step 2: details/);
     assert.match(body, /```mermaid\nflowchart LR/);
-    assert.match(body, /S1 -->\|“Next”\| S2|S1 -->\|Next\| S2|S1 -->\|.*Next.*\| S2/);
+    assert.match(body, /S1 -->\|"[^"|]*Next[^"|]*"\| S2/, "edge labels are quoted: a label with ( ) parses");
     assert.match(body, /Background calls \(2\)/);
     assert.match(body, /kbx record --open 2027-01-15-create-project/);
     assert.doesNotMatch(flow.body, /SECRET-VALUE/);

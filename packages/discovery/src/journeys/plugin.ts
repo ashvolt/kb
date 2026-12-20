@@ -606,7 +606,7 @@ function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
     for (let i = 1; i < visits.length; i++) {
       const a = nodeOf.get(visits[i - 1]!.key)!;
       const b = nodeOf.get(visits[i]!.key)!;
-      fl.push(visits[i]!.via ? `  ${a} -->|${mm(visits[i]!.via!)}| ${b}` : `  ${a} --> ${b}`);
+      fl.push(visits[i]!.via ? `  ${a} -->|"${mm(visits[i]!.via!)}"| ${b}` : `  ${a} --> ${b}`);
     }
     lines.push("", "### Screen flow", "", "```mermaid", "flowchart LR", ...fl, "```");
   }
