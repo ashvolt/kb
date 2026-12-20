@@ -47,7 +47,7 @@ export const STEP_VERSIONS = {
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */
   journeys: "1.4.0",
   /** kbx journeys generate: Playwright journey tests from the KB, every name checked against it */
-  "journeys-generate": "1.2.2",
+  "journeys-generate": "1.3.0",
   /** llm: providers, routing, concurrency, retries */
   llm: "1.2.0",
 } as const;

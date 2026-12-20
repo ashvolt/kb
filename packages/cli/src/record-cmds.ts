@@ -255,7 +255,7 @@ function registerJourneyCommands(program: Command, importJourneys: Importer) {
       if (!llm) throw new Error("journeys generate needs a model: set llm.routes.generate in kbx.config.json (kbx doctor shows what is set up)");
       if (!(await llm.ping())) throw new Error(`LLM provider "${llm.name}" is not reachable. Run "kbx doctor".`);
       const { nodes } = await new KbStore(cfg.kbAbs).loadAll();
-      const r = await generateJourneyTests({ nodes, repo: cfg.repoAbs, outDir: o.out, llm, only: ids, force: o.force, baseUrl: rc.baseUrl, progress: (m) => process.stdout.isTTY && process.stdout.write(`\r\x1b[K${pc.dim(m)}`) });
+      const r = await generateJourneyTests({ nodes, repo: cfg.repoAbs, outDir: o.out, llm, only: ids, force: o.force, baseUrl: rc.baseUrl, cacheDir: path.join(cfg.workAbs, "journeys", "plans"), progress: (m) => process.stdout.isTTY && process.stdout.write(`\r\x1b[K${pc.dim(m)}`) });
       if (process.stdout.isTTY) process.stdout.write("\r\x1b[K");
       for (const w of r.written) {
         console.log(`${pc.green("✓")} ${w.file} ${pc.dim(`${w.tests} test(s) for ${w.feature}`)}`);

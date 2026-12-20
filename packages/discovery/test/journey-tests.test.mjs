@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, reconcile } from "@kbx/spec";
-import { checkTest, fixRoles, generateJourneyTests, journeyFacts, journeyRunCommand, journeysPlugin, readStamp, renderSpec, runDiscovery } from "../dist/index.js";
+import { checkTest, fixRoles, unknownRoles, generateJourneyTests, journeyFacts, journeyRunCommand, journeysPlugin, readStamp, renderSpec, runDiscovery } from "../dist/index.js";
 
 const KB = [
   { id: "FEAT-create-project", type: "Feature", title: "Create a project" },
@@ -195,6 +195,9 @@ test("facts: a feature found through its API, entered the way a recording went",
     // a role the model guessed for a recorded click is not trusted: the code never said "Demo" is a link (a table row)
     const guessed = fixRoles({ ...plan, steps: [{ goto: "/projects" }, { click: { role: "link", name: "Demo" } }] }, f);
     assert.deepEqual(guessed.steps[1], { click: { clickable: "Demo" } });
+    // a tag given as a role (the facts said "action on <tr>") is the element with that text
+    assert.deepEqual(unknownRoles({ name: "x", steps: [{ click: { role: "tr", name: "Demo" } }] }).steps[0], { click: { text: "Demo" } });
+    assert.deepEqual(checkTest(unknownRoles({ ...plan, steps: [plan.steps[0], { click: { role: "tr", name: "Demo" } }, ...plan.steps.slice(2)] }), f), []);
     // a field that saves when it loses focus: an API awaited right after typing blurs the field; typing before a click does not
     const blur = { name: "autosave", steps: [{ goto: "/projects" }, { fill: { label: "Name" }, value: "x" }, { expectApi: { method: "PUT", path: "/api/projects/:id" } }] };
     const rename = nodes.find((n) => n.fm.id === "FEAT-rename");
@@ -227,4 +230,43 @@ test("run: Playwright Test with the generated config, base URL, login and result
   assert.match(c.args[3], /e2e[\\/]kbx[\\/]playwright\.config\.ts$/);
   assert.deepEqual(c.args.slice(4), ["--headed", "--grep", "creates"]);
   assert.deepEqual(c.env, { KBX_BASE_URL: "http://localhost:4200", KBX_OUTPUT_DIR: "/app/.kbx/test-results", KBX_STORAGE_STATE: "/app/.kbx/auth/admin.json" });
+});
+
+test("generate: plans are kept by prompt; the same facts are rendered again without a model call, --force asks again", async () => {
+  const { root, nodes } = await setup();
+  try {
+    const cacheDir = path.join(root, ".kbx", "journeys", "plans");
+    const f = fakeLlm([{ tests: [GOOD] }]);
+    await generateJourneyTests({ nodes: await nodes(), repo: root, llm: f.llm, cacheDir });
+    assert.equal(f.prompts.length, 1);
+    const file = path.join(root, "e2e/kbx/create-project.spec.ts");
+    const first = await readFile(file, "utf8");
+    // the file is gone (or its rendering changed): written again from the kept plan
+    await rm(file);
+    const r = await generateJourneyTests({ nodes: await nodes(), repo: root, llm: f.llm, cacheDir });
+    assert.equal(f.prompts.length, 1, "no new model call");
+    assert.equal(r.written.length, 1);
+    assert.equal(await readFile(file, "utf8"), first);
+    await generateJourneyTests({ nodes: await nodes(), repo: root, llm: f.llm, cacheDir, force: true });
+    assert.equal(f.prompts.length, 2, "--force asks again");
+    // a plan that passed only when asked again is kept for the first question too
+    await rm(cacheDir, { recursive: true, force: true });
+    await rm(file);
+    const g = fakeLlm([{ tests: [INVENTED] }, { tests: [GOOD, INVENTED] }]);
+    await generateJourneyTests({ nodes: await nodes(), repo: root, llm: g.llm, cacheDir });
+    assert.equal(g.prompts.length, 2);
+    await rm(file);
+    const h = fakeLlm([]);
+    assert.equal((await generateJourneyTests({ nodes: await nodes(), repo: root, llm: h.llm, cacheDir })).written.length, 1);
+    assert.equal(h.prompts.length, 0, "the retried plan answers the first prompt");
+    // an answer asked again that is worse than the first does not undo the first one's tests
+    await rm(cacheDir, { recursive: true, force: true });
+    await rm(file);
+    const w = fakeLlm([{ tests: [GOOD, INVENTED] }, { tests: [INVENTED] }]);
+    const rw = await generateJourneyTests({ nodes: await nodes(), repo: root, llm: w.llm, cacheDir });
+    assert.equal(w.prompts.length, 2);
+    assert.equal(rw.written[0]?.tests, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

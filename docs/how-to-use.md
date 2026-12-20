@@ -337,13 +337,15 @@ kbx journeys run --role user                      # run them with tracing, then 
   - Generated tests carry a `// covers: AC-…` line per test.
   - They come back into the KB as TestCases that verify the feature and the criteria.
 - **Your edits are kept.** Each file has a stamp: unchanged KB facts skip the model, and a file you edited is never overwritten (`--force` asks again only for unedited files). Review every generated test before relying on it.
+- **Plans are kept** in `.kbx/journeys/plans/`, by prompt. When the facts are the same, a file that is missing (or written by an older kbx) is written again from the kept plan, with no model call (a plan that passed only on the second ask is kept for the first one too); `--force` asks the model again.
+- **How elements are found:** a role only where the code gives one (a `<button>`, a `<Button>` component, a link); a click known only from a recording (a table row showing a document's title) as a link, a button or its text; a field by its label, or by the field right after an untied `<label>`. A field that saves when it loses focus is left (blurred) before the test waits for the save.
 - **Running:**
   - needs `@playwright/test` in the app;
   - needs `"testEnvironment": true` in `discovery.options.record` (the tests create data).
   - It uses the role's saved login (or its `storageState`) and the browser kbx finds (Edge, Chrome).
   - Results and traces go to `.kbx/test-results/`, and the runs are imported as "Test run: …" flows.
   - Options: `--headed`, `--grep <text>`, `--url`, `--no-import`.
-- **Model:** the `generate` route. A 7B model on a CPU takes about 10 minutes per feature; a larger model writes better plans.
+- **Model:** the `generate` route. A 7B model on a CPU takes about 10 minutes per feature, and on Documenso its plans were refused by the checks; qwen2.5:14b (a `big` profile, `--llm big`) wrote plans that passed.
 
 ### 5.9 Verify (the discriminator)
 

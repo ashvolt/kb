@@ -12,12 +12,14 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { concurrencyOf, mapPool, type LlmProvider } from "@kbx/llm";
+import { cacheId, concurrencyOf, mapPool, type LlmProvider } from "@kbx/llm";
 import type { KbNode } from "@kbx/spec";
 import { matchRoute, templateRegex, type Routable } from "../runtime/routes.js";
 import { normLabel } from "./steps.js";
 
 export const JOURNEY_PROMPT_VERSION = "journeys-1";
+/** How plans become code. In the stamp too: a rendering change rewrites unedited files from the saved plans. */
+export const JOURNEY_RENDER_VERSION = "render-3";
 
 // ---------------------------------------------------------------- facts
 
@@ -127,7 +129,14 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
       if (el.testId) f.testIds.add(el.testId);
       const calls = (a.fm.edges.calls ?? []).map((e) => byId.get(e)).filter(live);
       for (const e of calls) if (typeof e.fm.attrs.path === "string") f.endpoints.push({ id: e.fm.id, template: e.fm.attrs.path, method: String(e.fm.attrs.method ?? "").toUpperCase() || undefined });
-      const parts = [`- action ${el.label ? `"${el.label}"` : el.control ? `on field ${el.control}` : `on <${el.tag ?? "element"}>`} (${el.tag ?? "element"}, ${a.fm.attrs.event ?? "click"})`];
+      // an element whose text is data (a table row showing a document's title): the model must click it by the text a
+      // recorded walk-through shows, never by its tag as a role
+      const dataEl = !el.label && !el.control && !el.testId && /^(tr|td|li|div|span|article|section|Row|Card)$/.test(el.tag ?? "");
+      const parts = [
+        dataEl
+          ? `- action on a ${el.tag === "tr" || el.tag === "Row" ? "table row" : `<${el.tag}>`} whose text is data (click, as {"click":{"text":"<the text a recorded walk-through clicked>"}})`
+          : `- action ${el.label ? `"${el.label}"` : el.control ? `on field ${el.control}` : `on <${el.tag ?? "element"}>`} (${el.tag ?? "element"}, ${a.fm.attrs.event ?? "click"})`,
+      ];
       if (el.control) parts.push(`form control "${el.control}"`);
       if (el.testId) parts.push(`test id "${el.testId}"`);
       if (calls.length) parts.push(`calls ${calls.map((e) => `${String(e.fm.attrs.method ?? "").toUpperCase()} ${e.fm.attrs.path}`).join(", ")}`);
@@ -263,6 +272,19 @@ export function fixRoles(t: PlanTest, f: JourneyFacts): PlanTest {
 }
 
 const ROLES = new Set(["button", "link", "tab", "checkbox", "radio", "combobox", "textbox", "menuitem", "option", "switch", "searchbox"]);
+
+/**
+ * A role that is a tag ({"role":"tr","name":"Open Source Waiver"}: the facts list an action "on <tr>") means the
+ * element with that text: it is checked and found as text. The name must still be a label the KB knows.
+ */
+export function unknownRoles(t: PlanTest): PlanTest {
+  if (!t || !Array.isArray(t.steps)) return t;
+  const fix = (l: unknown) => {
+    const x = l as Record<string, unknown> | undefined;
+    return x && typeof x.role === "string" && !ROLES.has(x.role) && typeof x.name === "string" ? { text: x.name } : l;
+  };
+  return { ...t, steps: t.steps.map((s) => ("click" in s ? { ...s, click: fix(s.click) } : s) as PlanStep) };
+}
 
 /** Problems with one planned test: anything it uses that the facts do not contain. */
 export function checkTest(t: PlanTest, f: JourneyFacts): string[] {
@@ -444,6 +466,8 @@ export interface GenerateOptions {
   /** Base URL the Playwright config defaults to. */
   baseUrl?: string;
   progress?: (m: string) => void;
+  /** Where the model's answers are kept, by prompt: the same facts are not asked again (`force` asks again). */
+  cacheDir?: string;
 }
 
 export interface GenerateReport {
@@ -473,6 +497,30 @@ export function targetFeatures(nodes: KbNode[], only?: string[]): KbNode[] {
   return [...out];
 }
 
+/** The model's answer to one prompt, from the cache when it was asked before (a fresh one with `force`). */
+const planFile = (o: GenerateOptions, prompt: string) =>
+  o.cacheDir && path.join(o.cacheDir, `${hash(`${JOURNEY_PROMPT_VERSION}\n${cacheId(o.llm)}\n${SYSTEM}\n${prompt}`)}.txt`);
+
+/** An answer that passed only when asked again is kept for the first prompt too: the same facts then go straight to it. */
+async function keepPlan(o: GenerateOptions, prompt: string, raw: string): Promise<void> {
+  const file = planFile(o, prompt);
+  if (file) await writeFile(file, raw, "utf8");
+}
+
+async function askPlan(o: GenerateOptions, prompt: string): Promise<string> {
+  const file = planFile(o, prompt);
+  if (file && !o.force) {
+    const hit = await readFile(file, "utf8").catch(() => undefined);
+    if (hit !== undefined) return hit;
+  }
+  const raw = await o.llm.complete({ system: SYSTEM, prompt, maxTokens: 4000 });
+  if (file) {
+    await mkdir(o.cacheDir!, { recursive: true });
+    await writeFile(file, raw, "utf8");
+  }
+  return raw;
+}
+
 export async function generateJourneyTests(o: GenerateOptions): Promise<GenerateReport> {
   const outRel = o.outDir ?? "e2e/kbx";
   const outAbs = path.resolve(o.repo, outRel);
@@ -485,7 +533,7 @@ export async function generateJourneyTests(o: GenerateOptions): Promise<Generate
     if (!facts) return void report.skipped.push(feature.fm.id);
     const file = path.join(outAbs, `${feature.fm.id.replace(/^FEAT-/, "")}.spec.ts`);
     const rel = path.relative(o.repo, file).split(path.sep).join("/");
-    const inputs = hash(`${JOURNEY_PROMPT_VERSION}\n${facts.text}`);
+    const inputs = hash(`${JOURNEY_PROMPT_VERSION}\n${JOURNEY_RENDER_VERSION}\n${facts.text}`);
     const cur = existsSync(file) ? await readFile(file, "utf8") : undefined;
     if (cur !== undefined) {
       const st = readStamp(cur);
@@ -493,20 +541,21 @@ export async function generateJourneyTests(o: GenerateOptions): Promise<Generate
       if (st.inputs === inputs && !o.force) return void report.current.push(rel);
     }
     const prompt = `${facts.text}\n\nWrite the test plan for "${feature.fm.title}".`;
-    let tests: PlanTest[] = [];
+    // the round with the most tests that pass wins: an answer asked again can be worse than the first
+    let best: { tests: PlanTest[]; refused: string[]; problems: string[] } = { tests: [], refused: [], problems: [] };
     let problems: string[] = [];
-    let refusedTests: string[] = [];
     for (let round = 0; round < 2; round++) {
       let raw: string;
       try {
-        raw = await o.llm.complete({ system: SYSTEM, prompt: round === 0 ? prompt : `${prompt}\n\nYour last plan used things the facts do not contain:\n${problems.map((p) => `- ${p}`).join("\n")}\nAnswer again with only what the facts contain.`, maxTokens: 4000 });
+        raw = await askPlan(o, round === 0 ? prompt : `${prompt}\n\nYour last plan used things the facts do not contain:\n${problems.map((p) => `- ${p}`).join("\n")}\nAnswer again with only what the facts contain.`);
       } catch (e) {
         // a broken answer (cut off, repeating itself) is asked once more
         if (round === 0) {
           problems = [`no usable answer (${(e as Error).message}); keep the plan short`];
           continue;
         }
-        return void report.refused.push({ feature: feature.fm.id, why: `no answer from the model (${(e as Error).message})` });
+        if (!best.tests.length) return void report.refused.push({ feature: feature.fm.id, why: `no answer from the model (${(e as Error).message})` });
+        break;
       }
       let plan: PlanTest[];
       try {
@@ -516,10 +565,10 @@ export async function generateJourneyTests(o: GenerateOptions): Promise<Generate
         continue;
       }
       problems = [];
-      refusedTests = [];
-      tests = [];
+      const refusedTests: string[] = [];
+      const tests: PlanTest[] = [];
       for (const t0 of plan) {
-        let t = t0;
+        let t = unknownRoles(t0);
         let p = checkTest(t, facts);
         // a message the KB has never seen is left out when the test still checks something else
         const unknownText = (s: PlanStep) => "expectText" in s && !facts.texts.has(normLabel(String(s.expectText)));
@@ -537,9 +586,14 @@ export async function generateJourneyTests(o: GenerateOptions): Promise<Generate
           refusedTests.push(`${t?.name ?? "?"}: ${p[0]}`);
         } else tests.push(fixRoles({ ...t, covers: (t.covers ?? []).filter((c) => facts.covers.has(c)) }, facts));
       }
+      if (round === 0 || tests.length > best.tests.length) {
+        if (round > 0) await keepPlan(o, prompt, raw);
+        best = { tests, refused: refusedTests, problems: [...problems] };
+      }
       if (!problems.length) break;
     }
-    if (!tests.length) return void report.refused.push({ feature: feature.fm.id, why: problems.slice(0, 3).join("; ") || "no test" });
+    const { tests, refused: refusedTests } = best;
+    if (!tests.length) return void report.refused.push({ feature: feature.fm.id, why: (best.problems.length ? best.problems : problems).slice(0, 3).join("; ") || "no test" });
     await mkdir(outAbs, { recursive: true });
     await writeFile(file, renderSpec(feature, tests, inputs), "utf8");
     report.written.push({ feature: feature.fm.id, file: rel, tests: tests.length, refused: refusedTests });
