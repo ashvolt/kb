@@ -14,6 +14,7 @@ import { Changes } from "./views/Changes";
 import { Interview } from "./views/Interview";
 import { LayoutView } from "./views/LayoutView";
 import { Runtime } from "./views/Runtime";
+import { Business, Technical } from "./views/Lens";
 
 // Heavy pieces load on demand.
 const GraphView = lazy(() => import("./views/GraphView"));
@@ -70,6 +71,12 @@ function App() {
       break;
     case "runtime":
       main = <Runtime />;
+      break;
+    case "business":
+      main = <Business />;
+      break;
+    case "technical":
+      main = <Technical />;
       break;
     default:
       main = <p className="empty">Unknown page “{route.join("/")}”.</p>;

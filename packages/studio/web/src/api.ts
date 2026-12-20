@@ -236,7 +236,43 @@ export interface RuntimeRun {
   pages: number;
 }
 
+/** The lenses (src/lens.ts on the server). */
+export interface LensItem {
+  id: string;
+  title: string;
+  type: string;
+  status: string;
+}
+export type Coverage = "test-passed" | "test-failed" | "recorded" | "walked" | "none";
+export interface LensFeature extends LensItem {
+  kind?: string;
+  module?: LensItem;
+  flows: (LensItem & { kind: "test" | "session" | "autopilot" | "other"; outcome?: string })[];
+  coverage: Coverage;
+  tests: { passed: number; failed: number };
+}
+export interface BusinessLens {
+  capabilities: (LensItem & { features: LensFeature[] })[];
+  unassigned: LensFeature[];
+  stale: number;
+}
+export interface LensModule extends LensItem {
+  areas: LensModule[];
+  pages: LensItem[];
+  components: LensItem[];
+  endpoints: LensItem[];
+  entities: LensItem[];
+  features: LensItem[];
+}
+export interface TechnicalLens {
+  services: (LensItem & { dependsOn: LensItem[]; path?: string })[];
+  modules: LensModule[];
+  stale: number;
+}
+
 export const api = {
+  business: () => call<BusinessLens>("GET", "/api/lens/business"),
+  technical: () => call<TechnicalLens>("GET", "/api/lens/technical"),
   meta: () => call<Meta>("GET", "/api/meta"),
   runtime: () => call<{ runs: RuntimeRun[]; report: boolean }>("GET", "/api/runtime"),
   nodes: () => call<{ nodes: NodeSummary[]; issues: { path: string; message: string }[] }>("GET", "/api/nodes"),

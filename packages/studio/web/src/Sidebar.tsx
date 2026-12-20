@@ -61,7 +61,11 @@ export function Sidebar({ onNew }: { onNew: () => void }) {
       <a className={cls("")} href={href()}>Home</a>
       <a className={cls("board")} href={href("board")}>Board</a>
       <a className={cls("graph")} href={href("graph")}>Graph</a>
-      <a className={cls("runtime")} href={href("runtime")}>Runtime</a>
+      <h4>Lenses</h4>
+      <a className={cls("business")} href={href("business")} title="Capabilities, features and the runs that show them">Business</a>
+      <a className={cls("technical")} href={href("technical")} title="Services and modules, and what each holds">Technical</a>
+      <a className={cls("runtime")} href={href("runtime")} title="Test runs, recorded sessions and autopilot walks">Runtime</a>
+      <h4>Work</h4>
       <a className={cls("draw")} href={href("draw")}>Whiteboards</a>
       {meta?.flow && (
         <a className={route[0] === "changes" ? "nav active" : "nav"} href={href("changes")}>

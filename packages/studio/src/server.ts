@@ -27,6 +27,7 @@ import {
 } from "@kbx/spec";
 import { Graph, editableTemplate, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, summaryOf, firstSentence } from "@kbx/docs";
 import type { StudioFlow } from "./flow.js";
+import { businessLens, technicalLens } from "./lens.js";
 import type { StudioInterview } from "./interview.js";
 
 export interface StudioOptions {
@@ -538,6 +539,15 @@ export function createApp(opts: StudioOptions & { token?: string }) {
   });
 
   // ---- runtime: recorded sessions and test runs ------------------------------
+  // two lenses on one graph: capabilities → features → runs, and services → modules → what they hold
+  app.get("/api/lens/:name", async (c) => {
+    const { nodes } = await store.loadAll();
+    const name = c.req.param("name");
+    if (name === "business") return c.json(businessLens(nodes));
+    if (name === "technical") return c.json(technicalLens(nodes));
+    return c.json({ error: `no lens "${name}": business or technical` }, 404);
+  });
+
   app.get("/api/runtime", async (c) => {
     const { nodes } = await store.loadAll();
     type Step = { kind?: string; status?: number; failed?: string };

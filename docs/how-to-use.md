@@ -446,6 +446,7 @@ Set `discovery.options.figma.files` to a Figma file URL and `FIGMA_TOKEN`, then 
 `kbx studio` (port 4321) opens the local editor:
 - WYSIWYG pages, composed documents with live Mermaid, templates editable in place;
 - the SDLC tree;
+- three lenses on the same KB: **Business** (capabilities, their features, and how well each feature is shown by runs: tested, test failing, recorded, walked, no runs), **Technical** (services and what they depend on; modules, their areas, and the features, screens, components, APIs and data in each), **Runtime** (test runs, recorded sessions and autopilot walks, with the Playwright report);
 - Excalidraw whiteboards, the graph, a Kanban board;
 - the review queue, change requests (diff, approve, planned work), the interview.
 

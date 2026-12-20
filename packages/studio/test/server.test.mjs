@@ -315,3 +315,38 @@ test("runtime: test runs with their outcome, sessions and walks; Playwright's re
   assert.equal((await req("/report/..%5ckb.yaml")).status, 404, "nothing outside the report folder");
   assert.doesNotMatch(await (await req("/report/../kb.yaml")).text(), /product: demo/);
 });
+
+test("lenses: capabilities → features with the runs that show them; services and modules with what they hold", async () => {
+  const { kb, req } = await setup();
+  const page = (dir, id, type, title, fm = "", status = "draft") =>
+    mkdir(path.join(kb, dir), { recursive: true }).then(() => writeFile(path.join(kb, dir, `${id}.md`), `---\nid: ${id}\ntype: ${type}\ntitle: '${title}'\nstatus: ${status}\nconfidence: 0.5\norigin: discovery.static\n${fm}---\n\n# ${title}\n`));
+  await page("business", "PRD-shop", "Product", "Shop");
+  await page("business", "CAP-ordering", "Capability", "Ordering", "edges:\n  part_of: [PRD-shop]\n");
+  await page("business", "MOD-orders", "Module", "Orders", "edges:\n  part_of: [PRD-shop]\n");
+  await page("business", "MOD-cart", "Module", "Cart", "edges:\n  part_of: [MOD-orders]\n");
+  await page("arch", "SVC-web", "Service", "web", "attrs:\n  repoPath: apps/web\nedges:\n  depends_on: [SVC-db]\n");
+  await page("arch", "SVC-db", "Service", "db");
+  await page("functional", "FEAT-place", "Feature", "Place an order", "attrs:\n  kind: workflow\nedges:\n  part_of: [MOD-orders]\n  realizes: [CAP-ordering]\n", "proposed");
+  await page("functional", "FEAT-list", "Feature", "List orders", "edges:\n  part_of: [MOD-orders]\n", "proposed");
+  await page("functional", "FEAT-old", "Feature", "Old idea", "edges:\n  realizes: [CAP-ordering]\n", "stale");
+  await page("api2", "API-post-orders", "Endpoint", "POST /orders", "edges:\n  part_of: [MOD-orders]\n  implements: [FEAT-place]\n");
+  await page("ux", "PAGE-orders", "Page", "Orders page", "edges:\n  part_of: [MOD-orders]\n  implements: [FEAT-list]\n");
+  await page("quality", "TC-place-ok", "TestCase", "Place › ok", "edges:\n  verifies: [FEAT-place]\n");
+  await page("flows", "FLOW-test-run-place-ok", "UserFlow", "Test run: Place › ok", "attrs:\n  source: trace\n  outcome: { status: passed }\nedges:\n  navigates_to: [PAGE-orders]\n");
+  await page("flows", "FLOW-walk", "UserFlow", "Walk", "attrs:\n  source: recording\n  mode: auto\nedges:\n  navigates_to: [PAGE-orders]\n");
+
+  const b = await (await req("/api/lens/business")).json();
+  assert.deepEqual(b.capabilities.map((c) => [c.title, c.features.map((f) => [f.title, f.coverage, f.tests, f.module?.id, f.flows.map((x) => x.id)])]), [
+    ["Ordering", [["Place an order", "test-passed", { passed: 1, failed: 0 }, "MOD-orders", ["FLOW-test-run-place-ok"]]]],
+  ]);
+  // opening a screen is not enough to show a feature: every flow passes the list
+  assert.deepEqual(b.unassigned.map((f) => [f.title, f.coverage]), [["List orders", "none"]]);
+  assert.equal(b.stale, 1);
+
+  const t = await (await req("/api/lens/technical")).json();
+  assert.deepEqual(t.services.map((s) => [s.title, s.path, s.dependsOn.map((d) => d.id)]), [["db", undefined, []], ["web", "apps/web", ["SVC-db"]]]);
+  assert.deepEqual(t.modules.map((m) => [m.title, m.areas.map((a) => a.title), m.pages.length, m.endpoints.length, m.features.map((f) => f.id)]), [
+    ["Orders", ["Cart"], 1, 1, ["FEAT-list", "FEAT-place"]],
+  ]);
+  assert.equal((await req("/api/lens/other")).status, 404);
+});

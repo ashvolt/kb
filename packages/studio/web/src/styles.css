@@ -261,3 +261,19 @@ table.grid td.check { width: 24px; }
 .nowrap { white-space: nowrap; }
 .runtime table { width: 100%; }
 .runtime th { text-align: left; }
+.lens-tree { list-style: none; padding-left: 0; margin: 4px 0; }
+.lens-tree .lens-tree { padding-left: 18px; }
+.lens-tree > li { padding: 3px 0; }
+.lens-flows { list-style: none; padding-left: 24px; margin: 4px 0; }
+.lens-module { padding-left: 24px; }
+.lens-parts { margin: 2px 0; line-height: 1.5; }
+.caret-btn { background: none; border: 0; padding: 0 4px; width: 18px; cursor: pointer; color: var(--muted); }
+.caret-btn:disabled { cursor: default; }
+.cov { font-size: 11px; padding: 1px 6px; border-radius: 8px; border: 1px solid currentColor; white-space: nowrap; }
+.cov-ok { color: #2e9d5b; }
+.cov-bad { color: #b44; }
+.cov-mid { color: #3b6fb6; }
+.cov-low { color: #d09a1c; }
+.cov-none { color: var(--muted); }
+.lens table { width: 100%; }
+.lens th { text-align: left; }
