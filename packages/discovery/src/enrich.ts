@@ -17,6 +17,13 @@ Rules:
 - Start directly with the summary: no preamble, no links.`;
 
 const MAX_SNIPPET_LINES = 120;
+/** 2 to 4 sentences fit well inside this; a model that rambles is cut off early (on a CPU a token is ~0.2 s). */
+const MAX_ANSWER_TOKENS = 320;
+/**
+ * Pages whose summary no document shows: a screen's actions are listed by name on its screen, tests by name in
+ * their run. Each would cost a model call (half a minute on a laptop) for text nobody reads; `only` still asks.
+ */
+export const NOT_SUMMARISED = new Set(["Interaction", "TestCase"]);
 
 export interface EnrichReport {
   enriched: string[];
@@ -44,6 +51,7 @@ export async function enrichSummaries(opts: {
     if (n.fm.type === "Source") return false;
     // the product's vision is the business's to write; from the code a model can only list modules
     if (n.fm.type === "Product") return false;
+    if (NOT_SUMMARISED.has(n.fm.type) && !opts.only?.includes(n.fm.id)) return false;
     const s = getAutoBlock(n.body, "summary");
     if (s === undefined) return false; // human owns it
     return opts.force || s === SUMMARY_PLACEHOLDER;
@@ -57,9 +65,15 @@ export async function enrichSummaries(opts: {
     opts.onProgress?.(n.fm.id, ++i, targets.length);
     try {
       const prompt = await buildPrompt(n, opts.repo);
-      const text = cleanSummary(await opts.llm.complete({ system: SYSTEM, prompt, maxTokens: 1024 }));
+      let text = cleanSummary(await opts.llm.complete({ system: SYSTEM, prompt, maxTokens: MAX_ANSWER_TOKENS }));
       if (!text) return { id: n.fm.id, skipped: true };
-      const problem = summaryProblem(text);
+      let problem = summaryProblem(text);
+      if (problem) {
+        // one repair round: the model sees why its answer was refused (else the same refusal comes back every run)
+        const retry = `${prompt}\n\nYour previous answer was refused (${problem}):\n${text.slice(0, 1500)}\n\nWrite the corrected summary now: state only what the code and facts show.`;
+        text = cleanSummary(await opts.llm.complete({ system: SYSTEM, prompt: retry, maxTokens: MAX_ANSWER_TOKENS }));
+        problem = text ? summaryProblem(text) : "an empty answer";
+      }
       if (problem) return { id: n.fm.id, error: `answer not used: ${problem}` };
       n.body = setAutoBlock(n.body, "summary", text);
       await opts.store.write(n);
@@ -96,6 +110,7 @@ export function summaryProblem(text: string): string | undefined {
   if (guess) return `guesses ("${guess[0]}") instead of stating what the code shows`;
   if (words < 8) return `too short (${words} words)`;
   if (words > 220) return `too long (${words} words)`;
+  if (!/[.!?)"'’”*_`]$/.test(text.trim())) return "cut off mid-sentence";
   return undefined;
 }
 

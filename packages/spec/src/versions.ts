@@ -27,9 +27,9 @@ export const STEP_VERSIONS = {
   /** services: the codebases a repo holds (any language or layout), their roles, deployment and connections */
   services: "1.2.0",
   /** discover --enrich / enrich: page summaries */
-  enrich: "1.1.0",
+  enrich: "1.2.0",
   /** enrich: use cases, overview, component "How it works" */
-  narratives: "1.1.0",
+  narratives: "1.1.1",
   /** intake: BRDs, PRDs, notes, PDFs -> business pages */
   intake: "1.4.0",
   /** verify: evidence checks, thread, probe */

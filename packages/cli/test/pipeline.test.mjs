@@ -128,6 +128,8 @@ test("pipeline: code + documents become a grounded spec; a second run changes no
     assert.match(getAutoBlock(byId.get("SRC-2026-11-30-planning").body, "extracted"), /Who approves refunds\?/);
     assert.ok(first.enrich.enriched.length > 10, "summaries written");
     assert.equal(first.enrich.failed.length, 0);
+    // a screen's actions and the tests are shown by name only: no model call for their summaries
+    assert.ok(first.enrich.enriched.every((id) => !/^(ACT|TC)-/.test(id)), "no summaries for actions or tests");
     assert.ok(first.docs.written.includes("brd.md") || first.docs.written.some((f) => /brd/.test(f)), JSON.stringify(first.docs.written));
     const doc = (name) => readFile(path.join(ctx.store.root, "_docs", name), "utf8");
     assert.match(await doc("functional-spec.md"), /Export orders to CSV/);
@@ -212,6 +214,28 @@ test("pipeline: a model that answers garbage breaks nothing and writes nothing i
   }
 });
 
+test("enrich: a refused summary is asked again once with the reason, so it does not fail every run", async () => {
+  const ctx = await setup();
+  try {
+    const base = scripted();
+    let retries = 0;
+    const guessing = {
+      ...base,
+      complete: async (req) => {
+        if (!req.system.startsWith("You write entries")) return base.complete(req);
+        if (/was refused \(guesses/.test(req.prompt)) return (retries++, base.complete(req));
+        return "This item probably handles the orders of the shop for its staff.";
+      },
+    };
+    const r = await pipeline(ctx, guessing);
+    assert.ok(r.enrich.enriched.length > 10);
+    assert.equal(r.enrich.failed.length, 0);
+    assert.equal(retries, r.enrich.enriched.length, "one repair call per summary");
+  } finally {
+    await ctx.done();
+  }
+});
+
 test("use case checks: invented roles dropped, unlinked paths and guesses rejected, must touch the feature", () => {
   const members = [{ fm: { title: "GET /api/orders/export/csv", attrs: {} } }];
   const facts = { members, rules: [], criteria: [], paths: new Set(["/api/orders/export/csv"]) };
@@ -255,6 +279,8 @@ test("component spec checks: prose only, names and paths from the facts", () => 
   const facts = 'Component: OrderForm\n- “Save order” (submit): checks quantity (at least 1); sends POST /api/orders; on success shows “Order saved”; _no message when it fails_.';
   assert.equal(componentSpecProblem("A person fills in the order and presses “Save order”. The quantity must be at least 1. On success the screen shows “Order saved”; no message is shown when it fails.", facts), undefined);
   assert.match(componentSpecProblem("A person presses “Submit order” and the order is saved to the server right away.", facts), /names "Submit order"/);
+  // punctuation inside the quotes belongs to the sentence
+  assert.equal(componentSpecProblem("A person fills in the order and presses “Save order,” then the screen shows “Order saved.” The quantity must be at least 1.", facts), undefined);
   assert.match(componentSpecProblem("Pressing “Save order” sends the order to /api/v2/orders for saving right away.", facts), /names \/api\/v2\/orders/);
   assert.match(componentSpecProblem("Pressing “Save order” sends the order; a 409 is returned when it already exists here.", facts), /status code 409/);
   assert.match(componentSpecProblem("- Save order\n- Cancel", facts), /list/);
@@ -267,6 +293,7 @@ test("summary shape check", () => {
   assert.match(summaryProblem("- does a thing\n- and another thing here now"), /list/);
   assert.match(summaryProblem("As an AI language model I cannot see the code here."), /refusal/);
   assert.match(summaryProblem("Too short."), /short/);
+  assert.match(summaryProblem("Lists the orders of the signed-in user and lets them open one, which then shows the"), /cut off/);
   assert.match(summaryProblem("This module is probably used for billing and appears to be incomplete."), /guesses/);
   assert.equal(
     cleanSummary("Here is a summary of the given endpoint: Lists users for the [Users page](../ux/pages/PAGE-users.md)."),

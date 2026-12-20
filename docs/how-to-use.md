@@ -220,12 +220,14 @@ The static scan cuts the code into **areas** by URL (`login`, `signup`, `session
 ### 5.3 Plain-language summaries (enrich)
 
 `kbx discover --enrich` has the `summarize` model write:
-- a short summary per page;
+- a short summary per page (not for a screen's actions or for tests, which documents show by name only);
 - a use case per feature;
 - the system overview;
 - a "How it works" per screen.
 
 All of it is written from facts kbx collected. An answer naming a button, message, path or status code the facts do not contain is refused. `--force-enrich` rewrites summaries kbx wrote before. A summary you edited is yours and is never rewritten.
+
+On a laptop with no GPU, a local model takes about half a minute a summary and a minute or two a use case; each line of the output says how long its part took. A refused summary (a guess, cut off mid-sentence) is asked again once, with the reason.
 
 ### 5.4 Crawl the running app (runtime discovery)
 

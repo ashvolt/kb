@@ -629,9 +629,11 @@ async function enrich(cfg: ResolvedConfig, store: KbStore, force: boolean) {
   }
   if (!llm) return warn("llm.routes.summarize is not set; skipping summaries.");
   if (!(await llm.ping())) return warn(`LLM provider "${llm.name}" is not reachable; skipping summaries. Run "kbx doctor".`);
+  const took = (t: number) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? `${s} s` : `${Math.round(s / 60)} min`; };
+  let t = Date.now();
   const er = await enrichSummaries({ store, repo: cfg.repoAbs, llm, force, onProgress: tty((id, i, n) => `summarising ${i}/${n} ${id}`) });
   clearLine();
-  ok(`summaries: ${er.enriched.length} written, ${er.failed.length} failed (${llm.name}${llm.isLocal ? ", local" : ", cloud"})`);
+  ok(`summaries: ${er.enriched.length} written, ${er.failed.length} failed in ${took(t)} (${llm.name}${llm.isLocal ? ", local" : ", cloud"})`);
   for (const f of er.failed.slice(0, 5)) console.log(pc.red(`  ✗ ${f.id}: ${f.error}`));
 
   // for the documents: a use case per feature and an overview of the system, from what the KB now holds
@@ -642,13 +644,16 @@ async function enrich(cfg: ResolvedConfig, store: KbStore, force: boolean) {
     return warn(`use cases skipped: ${(e as Error).message}`);
   }
   if (!gen) return warn("llm.routes.generate is not set; skipping use cases and the system overview.");
+  t = Date.now();
   const uc = await writeUseCases({ store, llm: gen, force, onProgress: tty((id, i, n) => `use case ${i}/${n} ${id}`) });
   clearLine();
   const ov = await writeOverview({ store, llm: gen, force });
+  const ucTook = took(t);
+  t = Date.now();
   const cs = await writeComponentSpecs({ store, llm: gen, force, onProgress: tty((id, i, n) => `component spec ${i}/${n} ${id}`) });
   clearLine();
-  ok(`use cases: ${uc.written.length} written, ${uc.current.length} current, ${uc.failed.length} failed · system overview: ${ov.written.length ? "written" : ov.current.length ? "current" : ov.failed.length ? "failed" : "skipped"} (${gen.name})`);
-  ok(`component specs: ${cs.written.length} written, ${cs.current.length} current, ${cs.failed.length} failed${cs.kept.length ? `, ${cs.kept.length} kept (edited by hand)` : ""}`);
+  ok(`use cases: ${uc.written.length} written, ${uc.current.length} current, ${uc.failed.length} failed · system overview: ${ov.written.length ? "written" : ov.current.length ? "current" : ov.failed.length ? "failed" : "skipped"} in ${ucTook} (${gen.name})`);
+  ok(`component specs: ${cs.written.length} written, ${cs.current.length} current, ${cs.failed.length} failed${cs.kept.length ? `, ${cs.kept.length} kept (edited by hand)` : ""} in ${took(t)}`);
   for (const f of [...uc.failed, ...ov.failed, ...cs.failed].slice(0, 5)) console.log(pc.red(`  ✗ ${f.id}: ${f.error}`));
   const noLinks = uc.kept.filter((k) => k.why.startsWith("no screens")).length;
   if (noLinks) console.log(pc.dim(`  ${noLinks} feature(s) have no linked screens or APIs yet, so no use case`));

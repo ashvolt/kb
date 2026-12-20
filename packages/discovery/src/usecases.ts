@@ -294,7 +294,8 @@ export function useCaseProblem(uc: UseCase | undefined, facts: UseCaseFacts, rol
     // quoted names ('Export to CSV' button, "Orders" section) must be names the facts contain
     const known = facts.text.toLowerCase();
     for (const m of text.matchAll(/['"‘“]([^'"’”\n]{3,60})['"’”]/g)) {
-      const q = m[1]!.trim();
+      // a comma or full stop inside the quotes is the sentence's, not the name's ("Name," for the Name field)
+    const q = m[1]!.trim().replace(/[,.;:!?]+$/, "");
       if (/[a-z]/i.test(q) && !known.includes(q.toLowerCase())) return `names "${q}", which is not in the facts (invented screen element?)`;
     }
   }
@@ -402,7 +403,8 @@ export function componentSpecProblem(text: string, facts: string): string | unde
   if (words > 220) return `too long (${words} words)`;
   const known = facts.toLowerCase();
   for (const m of text.matchAll(/['"‘“`]([^'"’”`\n]{2,80})['"’”`]/g)) {
-    const q = m[1]!.trim();
+    // a comma or full stop inside the quotes is the sentence's, not the name's ("Name," for the Name field)
+    const q = m[1]!.trim().replace(/[,.;:!?]+$/, "");
     if (/[a-z]/i.test(q) && !known.includes(q.toLowerCase())) return `names "${q}", which is not in the facts (invented screen element or message?)`;
   }
   for (const m of text.matchAll(/(?:^|[\s"'(])(\/[A-Za-z0-9_\-/:{}[\].]+)/g)) {
