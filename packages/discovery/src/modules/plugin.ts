@@ -18,6 +18,7 @@
  * area's own name ("Documents" for documents, signatures and dashboard), that area is the module. Modules a
  * person approved or wrote stay as they are; new areas may be added to them.
  */
+import { groundedVerdict } from "../critic.js";
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -560,7 +561,7 @@ function askCritic(llm: LlmProvider, c: ModuleCandidate, ids: string[], ties: st
     `Its areas:\n${ids.map((i) => `- ${describeArea(areas.get(i)!, [], () => undefined, byId)}`).join("\n")}`,
     `Shared in the code: ${ties.join("; ") || "nothing"}`,
   ].join("\n\n");
-  return ask(llm, CRITIC, prompt, dir, "modc", (raw) => {
+  return groundedVerdict(prompt, (p) => ask(llm, CRITIC, p, dir, "modc", (raw) => {
     const m = raw.replace(/<think>[\s\S]*?<\/think>/g, "").match(/\{[\s\S]*\}/);
     try {
       const j = JSON.parse(m?.[0] ?? "{}") as { verdict?: string; why?: string };
@@ -568,7 +569,7 @@ function askCritic(llm: LlmProvider, c: ModuleCandidate, ids: string[], ties: st
     } catch {
       return { verdict: /"?verdict"?\s*:\s*"?reject/i.test(raw) ? "reject" : "accept", why: "" };
     }
-  });
+  }));
 }
 
 /** The module a node belongs to at the top: an area's module, or the area itself when it stands alone. */

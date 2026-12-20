@@ -13,6 +13,7 @@
  * point out features that are the same thing twice; a pair is reported only when their code overlaps.
  * Accepted capabilities are `proposed` (the review queue), with `realizes` links from their features.
  */
+import { groundedVerdict } from "../critic.js";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -448,14 +449,19 @@ async function askCritic(
 ): Promise<{ verdict: string; why: string }> {
   const lines = v.features.map((f) => {
     const fp = prints.get(f)!;
-    return `- "${fp.title}"${fp.summary ? `: ${fp.summary}` : ""} (data: ${[...fp.entities].map((e) => byId.get(e)?.fm.title ?? e).join(", ") || "none"}; recorded journeys: ${fp.journeys.size})`;
+    return `- "${fp.title}"${fp.summary ? `: ${fp.summary}` : ""} (data: ${[...fp.entities].map((e) => byId.get(e)?.fm.title ?? e).join(", ") || "none"}; ${fp.journeys.size ? "in recorded journeys" : "in no recorded journey yet"})`;
   });
   const prompt = [
     `Proposed capability: "${c.title}"${c.description ? ` — ${c.description}` : ""}`,
     `Features:\n${lines.join("\n")}`,
     `Code evidence: ${Math.round(v.code * 100)}% of feature pairs share data, APIs, screens or a module.`,
-    `Runtime evidence: ${v.runtime === undefined ? "no recorded journeys for these features" : `${Math.round(v.runtime * 100)}% of feature pairs appear together in recorded journeys`}.`,
+    // in bands, not percentages: one more recorded journey must not re-ask the critic (and move the verdict)
+    `Runtime evidence: ${v.runtime === undefined ? "no recorded journeys for these features" : v.runtime === 0 ? "recorded journeys never use these features together" : v.runtime < 0.5 ? "recorded journeys use some of these features together" : "recorded journeys use most of these features together"}.`,
   ].join("\n\n");
+  return groundedVerdict(prompt, (p) => askCriticOnce(llm, p, dir));
+}
+
+async function askCriticOnce(llm: LlmProvider, prompt: string, dir: string): Promise<{ verdict: string; why: string }> {
   const key = createHash("sha1").update(`${CAPABILITIES_PROMPT_VERSION}\n${cacheId(llm)}\ncritic\n${prompt}`).digest("hex").slice(0, 20);
   const file = path.join(dir, `capc-${key}.json`);
   const hit = await readFile(file, "utf8").catch(() => undefined);

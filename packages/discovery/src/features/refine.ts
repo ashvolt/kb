@@ -12,6 +12,7 @@
  *      model may reject it as well. Sessions are not in the prompt: a new recording rechecks the cached
  *      proposals without a model call.
  */
+import { groundedVerdict } from "../critic.js";
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -618,9 +619,10 @@ export function askMergeCritic(llm: LlmProvider, m: MergeCandidate, v: MergeVerd
     `Proposed feature: "${m.title}" - ${m.description}`,
     `Its parts:\n${v.features.map((f) => `- ${describeShape(shapes.get(f)!, byId)}`).join("\n")}`,
     `Shared in the code: ${v.ties.join("; ") || "nothing"}`,
-    `Recorded sessions: ${v.sessions.any ? `${v.sessions.together} of ${v.sessions.any} that used one part used another` : "none use them yet"}`,
+    // the kind of evidence, not the counts: one more recorded session must not re-ask the critic (and move the verdict)
+    `Recorded sessions: ${!v.sessions.any ? "none use them yet" : v.sessions.together ? "sessions use them together" : "sessions use them, never together"}`,
   ].join("\n\n");
-  return cachedAsk(llm, MERGE_CRITIC, prompt, dir, "mergec", (raw) => {
+  return groundedVerdict(prompt, (p) => cachedAsk(llm, MERGE_CRITIC, p, dir, "mergec", (raw) => {
     const m = raw.replace(/<think>[\s\S]*?<\/think>/g, "").match(/\{[\s\S]*\}/);
     try {
       const j = JSON.parse(m?.[0] ?? "{}") as { verdict?: string; why?: string };
@@ -628,7 +630,7 @@ export function askMergeCritic(llm: LlmProvider, m: MergeCandidate, v: MergeVerd
     } catch {
       return { verdict: /"?verdict"?\s*:\s*"?reject/i.test(raw) ? "reject" : "accept", why: "" };
     }
-  });
+  }));
 }
 
 export function summaryText(n: KbNode | undefined): string {

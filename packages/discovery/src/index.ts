@@ -13,6 +13,7 @@ export { renderDetails, componentSpecLines, ruleWords } from "./static/render.js
 export type { Fact, ScanResult, Loc } from "./static/facts.js";
 export * from "./enrich.js";
 export * from "./usecases.js";
+export { groundedVerdict, ungroundedWords, type CriticVerdict } from "./critic.js";
 export { intakePlugin, INTAKE_PLUGIN_ID, SOURCES_DIR, type IntakeOptions } from "./intake/plugin.js";
 export { quoteSupport, parseExtraction, isOpenDecision, questionGrounded, cleanQuestion, jsonList, INTAKE_TYPES, type ExtractedItem, type Extraction } from "./intake/extract.js";
 export { cleanTranscript, docxText, chunkText, kindOf, extractText } from "./intake/text.js";

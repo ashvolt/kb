@@ -75,10 +75,12 @@ milestones); with no BRD or interview answers given, kbx writes TBD with a quest
 
 - **The 7B model as the writer of journey tests.** It ignores "start on a page without an id" and invents messages;
   the 14B model passes the checks. The profile used: `llm.profiles.big` routing every task to qwen2.5:14b.
-- **Session recheck moved modules.** After `kbx journeys run`, the recheck asked the critic again (the session
-  counts in its prompt changed). It rejected "Documents" (Dashboard, Documents, Signatures) as mixing "document
-  handling with subscription management", which no part of that group does, and 4 modules became 2. kbx does not
-  check a critic's reason against the group it judges.
+- **Session recheck moved modules.** After `kbx journeys run`, the recheck asked the module critic again (the
+  feature lists in its facts had changed). It rejected "Documents" (Dashboard, Documents, Signatures) as mixing
+  "document handling with subscription management", and 4 modules became 2. The reason is grounded (the dashboard
+  gates uploads on `useSubscription()`), but it weighs one shared check over the code's strong ties. Since then a
+  critic's rejection must name things its facts hold, or it is asked again (see the changelog); that does not change
+  this case.
 - **The recheck is slow:** 29 min after a 5-second test run, mostly critic calls on merges and groupings.
 - **Overlapping sign-up features:** "Sign up and display signup form" and "Sign up and manage user profile" are both
   model merges the critic accepted.

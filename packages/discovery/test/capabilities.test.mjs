@@ -82,7 +82,7 @@ test("a grouping the code and the journeys support is proposed; a mixed one is r
     assert.match(gen.prompts[0].prompt, /\[FEAT-upload-a-document\] "Upload a document".*data: Document.*used together with FEAT-add-signers/);
     assert.match(gen.prompts[1].prompt, /Platform operations: the title's words do not appear/);
     assert.equal(critic.prompts.length, 2);
-    assert.match(critic.prompts[0].prompt, /Runtime evidence: \d+% of feature pairs appear together/);
+    assert.match(critic.prompts[0].prompt, /Runtime evidence: recorded journeys use (some|most) of these features together/);
     const { nodes } = await store.loadAll();
     const by = new Map(nodes.map((n) => [n.fm.id, n]));
     const cap = by.get("CAP-document-signing");
@@ -96,6 +96,11 @@ test("a grouping the code and the journeys support is proposed; a mixed one is r
     assert.equal(getAutoBlock(by.get("FEAT-change-plan").body, "duplicate"), undefined);
     assert.match(getAutoBlock(by.get("PRD-app").body, "capability-proposals"), /Document signing[\s\S]*Not proposed[\s\S]*Platform operations/);
     assert.equal(run.result.stats.duplicates, 1);
+    // one more recording of the same journey: the evidence is the same kind, so no model is asked again
+    await reconcile(store, "discovery.journeys", [FLOW, { ...FLOW, id: "FLOW-send-again", title: "Send for signing again" }]);
+    const asked = [gen.prompts.length, critic.prompts.length];
+    await runDiscovery({ plugins: [capabilitiesPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), llm: router(gen.llm, critic.llm) });
+    assert.deepEqual([gen.prompts.length, critic.prompts.length], asked, "cached: the prompts did not change");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -108,13 +113,13 @@ test("the critic can reject a grouping; a feature tied to nothing in its group i
       capabilities: [{ title: "Document signing", description: "", features: ["FEAT-upload-a-document", "FEAT-add-signers", "FEAT-change-plan"] }],
       duplicates: [],
     }));
-    const critic = fake(() => ({ verdict: "reject", why: "mixes billing into signing" }));
+    const critic = fake(() => ({ verdict: "reject", why: "uploading a document and adding signers are separate goals" }));
     await runDiscovery({ plugins: [capabilitiesPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), options: { capabilities: { repair: false } }, llm: router(gen.llm, critic.llm) });
     assert.match(critic.prompts[0].prompt, /"Add signers" \(data: Document, Recipient[\s\S]*"Upload a document"/);
     assert.doesNotMatch(critic.prompts[0].prompt, /Change subscription plan/, "the untied feature was left out before the critic");
     const { nodes } = await store.loadAll();
     assert.equal(nodes.find((n) => n.fm.type === "Capability"), undefined);
-    assert.match(getAutoBlock(nodes.find((n) => n.fm.id === "PRD-app").body, "capability-proposals"), /critic: mixes billing into signing/);
+    assert.match(getAutoBlock(nodes.find((n) => n.fm.id === "PRD-app").body, "capability-proposals"), /critic: uploading a document and adding signers are separate goals/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
