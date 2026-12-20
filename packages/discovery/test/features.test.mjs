@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { KbStore, getAutoBlock, reconcile } from "@kbx/spec";
+import { KbStore, getAutoBlock, reconcile, setAutoBlock } from "@kbx/spec";
 import { featuresPlugin, judge, parseFeatures, partsGraph, runDiscovery } from "../dist/index.js";
 
 const ORDERS_PAGE = `export function OrdersPage() {
@@ -134,6 +134,12 @@ test("features plugin: grounded proposals, links to existing features, rejects w
     const [r2] = await run();
     assert.equal(prompts.length, calls);
     assert.deepEqual([r2.report.created.length, r2.report.updated.length, r2.report.stale.length], [0, 0, 0]);
+    // a summary written later (enrich) is model text: it changes no prompt, so the answers stay cached
+    const page = await get(store, "PAGE-orders");
+    await store.write({ ...page, body: setAutoBlock(page.body, "summary", "Shows the orders and lets managers refund them.") });
+    assert.match(getAutoBlock((await get(store, "PAGE-orders")).body, "summary"), /refund them/);
+    await run();
+    assert.equal(prompts.length, calls, "no new model call after enrich");
 
     // once approved, a feature keeps its links even when the model no longer suggests it
     await store.write({ ...feat, fm: { ...feat.fm, status: "approved", title: "Download orders as CSV" } });

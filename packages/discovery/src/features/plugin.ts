@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { getAutoBlock, makeId, nodePath, slugify, stableHash, SUMMARY_PLACEHOLDER, type EdgeType, type KbNode, type NodeDraft } from "@kbx/spec";
+import { makeId, nodePath, slugify, stableHash, type EdgeType, type KbNode, type NodeDraft } from "@kbx/spec";
 import { cacheId, concurrencyOf, mapPool, type LlmProvider } from "@kbx/llm";
 import { definePlugin } from "../plugin.js";
 import { findByTitle } from "../titles.js";
@@ -523,7 +523,7 @@ export function near(a: string, b: string, adj: Map<string, Set<string>>, depth:
 
 // ---------------------------------------------------------------------------- facts
 
-/** What the model (and the discriminator) know about a node: title, attributes, links, summary, a little code. */
+/** What the model (and the discriminator) know about a node: title, attributes, links, a little code. */
 async function factsOf(n: KbNode, byId: Map<string, KbNode>, repo: string, codeLines: number): Promise<string> {
   const lines = [`[${n.fm.id}] ${n.fm.type} "${n.fm.title}"`];
   for (const [k, v] of Object.entries(n.fm.attrs)) {
@@ -534,8 +534,8 @@ async function factsOf(n: KbNode, byId: Map<string, KbNode>, repo: string, codeL
     if (rel === "part_of" || rel === "implements") continue;
     lines.push(`  ${rel}: ${ids.map((id) => `${id}${byId.get(id) ? ` (${byId.get(id)!.fm.title})` : ""}`).join(", ")}`);
   }
-  const summary = getAutoBlock(n.body, "summary");
-  if (summary && summary !== SUMMARY_PLACEHOLDER) lines.push(`  summary: ${summary.replace(/\s+/g, " ")}`);
+  // No page summary: it is model-written (enrich), so it would ground the checks in a model's words, and a
+  // rerun after enrich would change every prompt, missing the cache and proposing a different set.
   if (codeLines > 0 && (n.fm.type === "Page" || n.fm.type === "Component" || n.fm.type === "Form")) {
     // a page found through a route declaration points at the router: its component carries the code
     const code = await excerpt(repo, n.fm.evidence.code[0], codeLines);

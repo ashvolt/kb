@@ -68,7 +68,7 @@ You have code (and maybe a running test environment). kbx describes what is ther
 | # | Step | Command | You get |
 |---|---|---|---|
 | 1 | Scan the code | `kbx discover` | Pages, components, user actions, form checks, API endpoints, data entities and the database, linked; the documents in `kb/_docs` |
-| 2 | Name the features | `kbx discover -p features` | Proposed features grouped from the code, each linked to what implements it |
+| 2 | Services, modules, features, capabilities | `kbx discover -p services`, then `-p modules`, `-p features`, `-p capabilities` (in this order) | The codebases and what calls what (no model), then modules, proposed features each linked to what implements it, and capabilities. Run them before `--enrich`: their prompts hold code facts only, so a rerun reuses the model's answers |
 | 3 | Plain-language text | `kbx discover --enrich` | Summaries, a use case per feature, a system overview, a "How it works" per screen (all checked against the code facts) |
 | 4 | See it running | `kbx record --auto --role <role>` | One recorded walk per module: timed flows with screenshots, the pages it could not reach |
 | 5 | Record the real workflows | `kbx record "Create project" --role <role>` | A UserFlow page per workflow: steps, API calls with timings, messages shown, screenshots, diagrams |
@@ -127,7 +127,7 @@ Once the first code exists, the project is an existing application. Add `"static
 - **Result:**
   - accepted features are `proposed`, with `implements` links;
   - rejected suggestions are listed with the reason on the module page.
-- **Reruns:** answers are cached, so unchanged code costs nothing. A feature you rejected is not proposed again.
+- **Reruns:** answers are cached, so unchanged code costs nothing. The prompt holds code facts only (no model-written summaries), so `--enrich` does not change it; new links (`-p services` run for the first time) do, so run services first. A feature you rejected is not proposed again.
 - Add `"features"` to `discovery.plugins` to run it on every discover.
 
 **Tidying (on by default):** small models split one goal into pieces and call screens that only lead somewhere features. kbx then tidies the list:
