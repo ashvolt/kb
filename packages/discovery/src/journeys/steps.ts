@@ -51,6 +51,8 @@ export interface RawJourney {
   steps: RawStep[];
   /** A trace of a Playwright Test run (its title is the test's). */
   testRun?: boolean;
+  /** How that test run ended, from Playwright's JSON results: passed, failed, timedOut… with the error's first line. */
+  outcome?: { status: string; error?: string; durationMs?: number; ranAt?: string };
   /** Extra nodes the test verifies (a generated test's feature, the criteria it covers). */
   verifies?: string[];
   /** A kbx recorded session: actions were observed, not inferred from requests. */

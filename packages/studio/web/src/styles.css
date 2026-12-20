@@ -256,3 +256,8 @@ table.grid td.check { width: 24px; }
 .nav-row { display: flex; align-items: center; }
 .nav-row .nav.group { width: auto; flex: none; padding-right: 0; }
 .nav-row .grow { flex: 1; min-width: 0; }
+
+.bad { color: #b44; }
+.nowrap { white-space: nowrap; }
+.runtime table { width: 100%; }
+.runtime th { text-align: left; }

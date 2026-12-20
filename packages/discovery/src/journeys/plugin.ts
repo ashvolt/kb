@@ -7,6 +7,7 @@ import { matchRoute, type Routable } from "../runtime/routes.js";
 import { describeTarget, normLabel, type RawJourney, type RawStep, type Target } from "./steps.js";
 import { parseE2e } from "./tests.js";
 import { parseHar, parseSession, parseTrace, unzip } from "./recordings.js";
+import { RESULTS_FILE } from "./run.js";
 import { SESSION_SUFFIX } from "../record/session.js";
 
 export const JOURNEYS_PLUGIN_ID = "discovery.journeys";
@@ -131,13 +132,15 @@ export const journeysPlugin = definePlugin({
     // ---- test runs (kbx journeys run): traces with timings
     for (const dir of [...new Set((o.traces ?? [path.resolve(ctx.workDir, "..", "test-results")]).map((d) => path.resolve(ctx.repo, d)))]) {
       const files = (await fg("**/trace.zip", { cwd: dir, absolute: true, suppressErrors: true }).catch(() => [])).sort();
+      const outcomes = await runOutcomes(path.join(dir, RESULTS_FILE));
       for (const abs of files) {
         const shown = path.relative(ctx.repo, abs).split(path.sep).join("/");
         try {
           const j = await readRecording(abs, shown);
           if (!j) continue;
           recordingCount++;
-          journeys.push({ ...j, title: j.testRun ? `Test run: ${j.title}` : `Test run: ${path.basename(path.dirname(abs)).replace(/-(chromium|firefox|webkit|msedge|chrome)(-retry\d+)?$/, "").replace(/-[0-9a-f]{5}-/, "-").replace(/[-_]+/g, " ")}` });
+          const outcome = outcomes.get(path.resolve(abs).toLowerCase());
+          journeys.push({ ...j, ...(outcome ? { outcome } : {}), title: j.testRun ? `Test run: ${j.title}` : `Test run: ${path.basename(path.dirname(abs)).replace(/-(chromium|firefox|webkit|msedge|chrome)(-retry\d+)?$/, "").replace(/-[0-9a-f]{5}-/, "-").replace(/[-_]+/g, " ")}` });
         } catch (e) {
           warnings.push(`${shown}: could not read the trace (${(e as Error).message})`);
         }
@@ -432,6 +435,7 @@ export function toDrafts(
     }
     if (j.line) attrs.line = j.line;
     if (j.role) attrs.role = j.role;
+    if (j.outcome) attrs.outcome = j.outcome;
     const evidence = j.test ? { code: [where] } : { runtime: [`recorded in ${j.file}`] };
     drafts.push({
       id,
@@ -532,6 +536,8 @@ function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
     slow?.ms !== undefined ? `slowest ${escapeMd(slow.text.replace(/ \(\d+\)$/, ""))} ${slow.ms} ms` : "",
   ].filter(Boolean);
   lines.push(`${head.join(", ")}. ${facts.join(" · ")}.`, "");
+  // a test run: how it ended, from Playwright's results
+  if (j.outcome) lines.push(`**Outcome:** ${j.outcome.status}${j.outcome.ranAt ? ` on ${j.outcome.ranAt.slice(0, 16).replace("T", " ")}` : ""}${j.outcome.durationMs !== undefined ? ` in ${clock(j.outcome.durationMs)}` : ""}${j.outcome.error ? `: ${escapeMd(j.outcome.error)}` : ""}`, "");
 
   // ---- step table
   lines.push("| # | When | Step | Screen | Action | API | Status | ms | Shot |", "|---|---|---|---|---|---|---|---|---|");
@@ -623,4 +629,29 @@ function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
     lines.push("", `_Raw ${what} kept on the machine that recorded it (not in the KB): \`kbx record --open ${path.basename(ses.dir)}\` replays it in the Playwright trace viewer._`);
   }
   return lines.join("\n");
+}
+
+/**
+ * Each test's outcome in Playwright's JSON results, by the absolute path of its trace (lower case: Windows paths).
+ * No results file (an older run, another runner): no outcomes, the traces are still read.
+ */
+export async function runOutcomes(file: string): Promise<Map<string, NonNullable<RawJourney["outcome"]>>> {
+  const out = new Map<string, NonNullable<RawJourney["outcome"]>>();
+  const j = await readFile(file, "utf8").then((t) => JSON.parse(t) as { suites?: unknown[] }, () => undefined);
+  type Result = { status?: string; duration?: number; startTime?: string; error?: { message?: string }; errors?: { message?: string }[]; attachments?: { name?: string; path?: string }[] };
+  type Suite = { suites?: Suite[]; specs?: { tests?: { results?: Result[] }[] }[] };
+  const visit = (s: Suite) => {
+    for (const spec of s.specs ?? [])
+      for (const t of spec.tests ?? [])
+        for (const r of t.results ?? []) {
+          const trace = r.attachments?.find((a) => a.name === "trace" && a.path)?.path;
+          if (!trace || !r.status) continue;
+          // the error's first line, without the terminal's colours
+          const msg = (r.error?.message ?? r.errors?.[0]?.message)?.replace(/\x1b\[[0-9;]*m/g, "").split("\n").find((l) => l.trim())?.trim();
+          out.set(path.resolve(trace).toLowerCase(), { status: r.status, ...(msg ? { error: msg.slice(0, 300) } : {}), ...(r.duration !== undefined ? { durationMs: r.duration } : {}), ...(r.startTime ? { ranAt: r.startTime } : {}) });
+        }
+    for (const c of s.suites ?? []) visit(c);
+  };
+  for (const s of (j?.suites ?? []) as Suite[]) visit(s);
+  return out;
 }

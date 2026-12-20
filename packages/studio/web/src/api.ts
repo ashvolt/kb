@@ -217,8 +217,28 @@ async function call<T>(method: string, url: string, body?: unknown, raw = false)
   return res.json() as Promise<T>;
 }
 
+export interface RuntimeRun {
+  id: string;
+  title: string;
+  /** test: a journey test run; session: recorded by a person; autopilot: walked by kbx. */
+  kind: "test" | "session" | "autopilot";
+  source: string;
+  file?: string;
+  role?: string;
+  at?: string;
+  durationMs?: number;
+  /** A test run's outcome from Playwright: passed, failed, timedOut, skipped… */
+  outcome?: string;
+  error?: string;
+  steps: number;
+  calls: number;
+  failedCalls: number;
+  pages: number;
+}
+
 export const api = {
   meta: () => call<Meta>("GET", "/api/meta"),
+  runtime: () => call<{ runs: RuntimeRun[]; report: boolean }>("GET", "/api/runtime"),
   nodes: () => call<{ nodes: NodeSummary[]; issues: { path: string; message: string }[] }>("GET", "/api/nodes"),
   node: (id: string) => call<NodeDetail>("GET", `/api/nodes/${encodeURIComponent(id)}`),
   save: (id: string, fm: Frontmatter, body: string, rev: string) => call<{ rev: string }>("PUT", `/api/nodes/${encodeURIComponent(id)}`, { fm, body, rev }),

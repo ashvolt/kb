@@ -347,7 +347,8 @@ kbx journeys run --role user                      # run them with tracing, then 
   - needs `@playwright/test` in the app;
   - needs `"testEnvironment": true` in `discovery.options.record` (the tests create data).
   - It uses the role's saved login (or its `storageState`) and the browser kbx finds (Edge, Chrome).
-  - Results and traces go to `.kbx/test-results/`, and the runs are imported as "Test run: …" flows.
+  - Results and traces go to `.kbx/test-results/`, and the runs are imported as "Test run: …" flows, each with its outcome (passed, failed, timed out, with the error).
+  - Playwright's own HTML report is written to `.kbx/playwright-report/index.html` (open it with `npx playwright show-report .kbx/playwright-report`). In `kbx studio`, **Runtime** lists test runs, recorded sessions and autopilot walks with their outcome, steps and calls, and links the report.
   - Options: `--headed`, `--grep <text>`, `--url`, `--no-import`.
 - **Model:** the `generate` route. A 7B model on a CPU takes about 10 minutes per feature, and on Documenso its plans were refused by the checks; qwen2.5:14b (a `big` profile, `--llm big`) wrote plans that passed.
 

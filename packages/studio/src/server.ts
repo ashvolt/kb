@@ -42,6 +42,8 @@ export interface StudioOptions {
   flow?: StudioFlow;
   /** Guided interview (kbx interview in the browser); hidden when absent. */
   interview?: StudioInterview;
+  /** Playwright's HTML report of the last `kbx journeys run`, served at /report/ (the Runtime view links to it). */
+  reportDir?: string;
 }
 
 export interface StudioHandle {
@@ -72,6 +74,10 @@ const MIME: Record<string, string> = {
   ".json": "application/json",
   ".excalidraw": "application/json",
   ".wasm": "application/wasm",
+  ".zip": "application/zip",
+  ".webm": "video/webm",
+  ".txt": "text/plain; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
 };
 
 /** In-memory snapshot of the KB, refreshed when files change on disk. */
@@ -529,6 +535,53 @@ export function createApp(opts: StudioOptions & { token?: string }) {
     await mkdir(path.dirname(abs), { recursive: true });
     await writeFile(abs, buf);
     return c.json({ ok: true, path: rel });
+  });
+
+  // ---- runtime: recorded sessions and test runs ------------------------------
+  app.get("/api/runtime", async (c) => {
+    const { nodes } = await store.loadAll();
+    type Step = { kind?: string; status?: number; failed?: string };
+    const runs = nodes
+      .filter((n) => n.fm.type === "UserFlow" && ["trace", "recording", "har"].includes(String(n.fm.attrs.source ?? "")) && n.fm.status !== "stale")
+      .map((n) => {
+        const a = n.fm.attrs as Record<string, unknown>;
+        const steps = (Array.isArray(a.steps) ? a.steps : []) as Step[];
+        const calls = steps.filter((x) => x.kind === "call");
+        const outcome = a.outcome as { status: string; error?: string; durationMs?: number; ranAt?: string } | undefined;
+        const testRun = a.source === "trace" && (a.mode === "test" || /^Test run:/.test(n.fm.title));
+        return {
+          id: n.fm.id,
+          title: n.fm.title,
+          kind: testRun ? "test" : a.mode === "auto" ? "autopilot" : "session",
+          source: a.source,
+          file: a.file,
+          role: a.role,
+          at: outcome?.ranAt ?? (a.recordedAt as string | undefined) ?? n.fm.updated,
+          durationMs: outcome?.durationMs ?? (a.durationMs as number | undefined),
+          outcome: outcome?.status,
+          error: outcome?.error,
+          steps: steps.length - calls.length,
+          calls: calls.length,
+          failedCalls: calls.filter((x) => x.failed || (x.status ?? 0) >= 400).length,
+          pages: (n.fm.edges.navigates_to ?? []).length,
+        };
+      })
+      .sort((x, y) => String(y.at ?? "").localeCompare(String(x.at ?? "")));
+    const report = !!opts.reportDir && existsSync(path.join(opts.reportDir, "index.html"));
+    return c.json({ runs, report });
+  });
+
+  // Playwright's HTML report (and its trace viewer), as files under the report folder only
+  app.get("/report/*", async (c) => {
+    if (!opts.reportDir) return c.text("no report folder", 404);
+    const rel = decodeURIComponent(new URL(c.req.url).pathname).replace(/^\/report\/?/, "") || "index.html";
+    const root = path.resolve(opts.reportDir);
+    const file = path.resolve(root, rel);
+    if (!file.startsWith(root + path.sep) || !existsSync(file)) return c.text("not found", 404);
+    return c.body(new Uint8Array(await readFile(file)), 200, {
+      "content-type": MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream",
+      "cache-control": "no-cache",
+    });
   });
 
   // ---- live updates ---------------------------------------------------------

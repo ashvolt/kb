@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, reconcile } from "@kbx/spec";
-import { checkTest, fixRoles, fixDialogs, unknownRoles, generateJourneyTests, journeyFacts, journeyRunCommand, journeysPlugin, readStamp, renderSpec, runDiscovery } from "../dist/index.js";
+import { checkTest, fixRoles, fixDialogs, unknownRoles, generateJourneyTests, journeyFacts, journeyRunCommand, journeysPlugin, runOutcomes, readStamp, renderSpec, runDiscovery } from "../dist/index.js";
 
 const KB = [
   { id: "FEAT-create-project", type: "Feature", title: "Create a project" },
@@ -257,8 +257,28 @@ test("run: Playwright Test with the generated config, base URL, login and result
   assert.equal(c.cmd, "npx");
   assert.deepEqual(c.args.slice(0, 3), ["playwright", "test", "--config"]);
   assert.match(c.args[3], /e2e[\\/]kbx[\\/]playwright\.config\.ts$/);
-  assert.deepEqual(c.args.slice(4), ["--headed", "--grep", "creates"]);
-  assert.deepEqual(c.env, { KBX_BASE_URL: "http://localhost:4200", KBX_OUTPUT_DIR: "/app/.kbx/test-results", KBX_STORAGE_STATE: "/app/.kbx/auth/admin.json" });
+  assert.deepEqual(c.args.slice(4), ["--reporter=list,html,json", "--headed", "--grep", "creates"]);
+  const p = (x) => x.split("\\").join("/");
+  assert.equal(c.env.KBX_BASE_URL, "http://localhost:4200");
+  assert.equal(c.env.KBX_OUTPUT_DIR, "/app/.kbx/test-results");
+  assert.equal(c.env.KBX_STORAGE_STATE, "/app/.kbx/auth/admin.json");
+  // people get the HTML report beside the results; kbx reads each test's outcome from the JSON next to the traces
+  assert.match(p(c.env.PLAYWRIGHT_HTML_OUTPUT_DIR), /\/app\/\.kbx\/playwright-report$/);
+  assert.equal(c.env.PLAYWRIGHT_HTML_OPEN, "never");
+  assert.match(p(c.env.PLAYWRIGHT_JSON_OUTPUT_FILE), /\/app\/\.kbx\/test-results\/results\.json$/);
+});
+
+test("run outcomes: each test's status, error and time from Playwright's JSON results, by trace path", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "kbx-out-"));
+  try {
+    const trace = path.join(dir, "t1", "trace.zip");
+    await writeFile(path.join(dir, "results.json"), JSON.stringify({ suites: [{ suites: [{ specs: [{ tests: [{ results: [{ status: "failed", duration: 1500, startTime: "2026-12-20T10:00:00.000Z", error: { message: "\u001b[31mError: expect(received).toBeTruthy()\u001b[39m\n\nmore" }, attachments: [{ name: "trace", path: trace }] }] }] }] }] }] }));
+    const m = await runOutcomes(path.join(dir, "results.json"));
+    assert.deepEqual(m.get(path.resolve(trace).toLowerCase()), { status: "failed", error: "Error: expect(received).toBeTruthy()", durationMs: 1500, ranAt: "2026-12-20T10:00:00.000Z" });
+    assert.equal((await runOutcomes(path.join(dir, "none.json"))).size, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("generate: plans are kept by prompt; the same facts are rendered again without a model call, --force asks again", async () => {

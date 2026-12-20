@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import type { Command } from "commander";
 import pc from "picocolors";
-import { autopilot, pickBrowser, generateJourneyTests, journeyRunCommand, listSessions, recordSession, runJourneyTests, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
+import { autopilot, pickBrowser, generateJourneyTests, journeyRunCommand, listSessions, recordSession, reportDirOf, runJourneyTests, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
 import { KbStore } from "@kbx/spec";
 import { loadConfig, type ResolvedConfig } from "./config.js";
 import { KBX_VERSION } from "./runinfo.js";
@@ -304,8 +304,10 @@ function registerJourneyCommands(program: Command, importJourneys: Importer) {
       if (o.import) {
         await importJourneys(cfg, store(cfg), ["journeys"], withRecordings(cfg));
         await recheck(cfg, store(cfg), importJourneys);
-        console.log(pc.dim(`open a run in the trace viewer: npx playwright show-trace ${rel(path.join(resultsDir, "<test>", "trace.zip"))}`));
       }
+      // where people read the results: Playwright's HTML report (with each test's trace), or the studio's Runtime view
+      const report = reportDirOf(resultsDir);
+      if (existsSync(path.join(report, "index.html"))) console.log(pc.dim(`report: ${rel(path.join(report, "index.html"))} (npx playwright show-report ${rel(report)}, or Runtime in kbx studio)`));
     });
 }
 

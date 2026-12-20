@@ -22,13 +22,29 @@ export interface RunJourneysOptions {
   browser?: string;
 }
 
+/** Playwright's JSON results of the last run, beside its traces: the journeys plugin reads each test's outcome there. */
+export const RESULTS_FILE = "results.json";
+/** Playwright's HTML report of the last run (with its trace viewer): next to the results folder. */
+export const reportDirOf = (resultsDir: string) => path.join(path.dirname(resultsDir), "playwright-report");
+
 /** The command line (for printing and for tests). */
 export function journeyRunCommand(o: RunJourneysOptions): { cmd: string; args: string[]; env: Record<string, string> } {
   const config = path.join(path.resolve(o.repo, o.outDir ?? "e2e/kbx"), "playwright.config.ts");
-  const args = ["playwright", "test", "--config", config];
+  // list for the terminal; html for people (with its trace viewer); json for kbx (each test's outcome)
+  const args = ["playwright", "test", "--config", config, "--reporter=list,html,json"];
   if (o.headed) args.push("--headed");
   if (o.grep) args.push("--grep", o.grep);
-  const env: Record<string, string> = { KBX_BASE_URL: o.baseUrl, KBX_OUTPUT_DIR: o.resultsDir };
+  const report = reportDirOf(o.resultsDir);
+  const results = path.join(o.resultsDir, RESULTS_FILE);
+  const env: Record<string, string> = {
+    KBX_BASE_URL: o.baseUrl,
+    KBX_OUTPUT_DIR: o.resultsDir,
+    PLAYWRIGHT_HTML_OUTPUT_DIR: report,
+    PLAYWRIGHT_HTML_REPORT: report,
+    PLAYWRIGHT_HTML_OPEN: "never",
+    PLAYWRIGHT_JSON_OUTPUT_FILE: results,
+    PLAYWRIGHT_JSON_OUTPUT_NAME: results,
+  };
   if (o.storageState) env.KBX_STORAGE_STATE = o.storageState;
   if (o.browser && o.browser !== "chromium") env.KBX_BROWSER_CHANNEL = o.browser;
   return { cmd: "npx", args, env };

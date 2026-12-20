@@ -296,3 +296,22 @@ test("documentation trees: live READMEs, why a page is empty, editable templates
   r = await req("/api/layouts/sdlc/pages", { method: "POST", headers: W, body: JSON.stringify({ folder: "../x", title: "t" }) });
   assert.equal(r.status, 422);
 });
+
+test("runtime: test runs with their outcome, sessions and walks; Playwright's report served from its folder only", async () => {
+  const report = await mkdtemp(path.join(os.tmpdir(), "kbx-report-"));
+  await writeFile(path.join(report, "index.html"), "<html>report</html>");
+  const { kb, req } = await setup({ reportDir: report });
+  await mkdir(path.join(kb, "functional/flows"), { recursive: true });
+  const flow = (id, title, attrs) => `---\nid: ${id}\ntype: UserFlow\ntitle: '${title}'\nstatus: draft\nconfidence: 0.5\norigin: discovery.journeys\nattrs:\n${attrs}\nedges:\n  navigates_to: [PAGE-a, PAGE-b]\n---\n\n# ${title}\n`;
+  await writeFile(path.join(kb, "functional/flows/FLOW-test-run-x.md"), flow("FLOW-test-run-x", "Test run: Send › x", "  source: trace\n  file: .kbx/test-results/x/trace.zip\n  outcome: { status: failed, error: 'Error: boom', durationMs: 1200, ranAt: '2026-12-20T10:00:00Z' }\n  steps:\n    - { kind: click, text: click }\n    - { kind: call, text: POST /a (500), status: 500 }"));
+  await writeFile(path.join(kb, "functional/flows/FLOW-walk.md"), flow("FLOW-walk", "Walk: Home", "  source: recording\n  mode: auto\n  recordedAt: '2026-12-19T10:00:00Z'\n  steps: []"));
+  const r = await (await req("/api/runtime")).json();
+  assert.equal(r.report, true);
+  assert.deepEqual(r.runs.map((x) => [x.id, x.kind, x.outcome, x.steps, x.calls, x.failedCalls, x.pages]), [
+    ["FLOW-test-run-x", "test", "failed", 1, 1, 1, 2],
+    ["FLOW-walk", "autopilot", undefined, 0, 0, 0, 2],
+  ]);
+  assert.equal(await (await req("/report/index.html")).text(), "<html>report</html>");
+  assert.equal((await req("/report/..%5ckb.yaml")).status, 404, "nothing outside the report folder");
+  assert.doesNotMatch(await (await req("/report/../kb.yaml")).text(), /product: demo/);
+});
