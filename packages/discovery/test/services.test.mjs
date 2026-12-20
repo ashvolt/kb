@@ -94,6 +94,39 @@ test("services plugin: Service nodes, what each holds, and the web calling the A
   }
 });
 
+test("services plugin: an action calls what its own lines reach through an imported helper, not all the screen calls", async () => {
+  const root = await repo({
+    ...MONO,
+    "packages/shared/index.ts": "export { sendOrder } from './send';\nexport const money = (n) => `$${n}`;\n",
+    "packages/shared/send.ts": "export const sendOrder = async (o) => fetch(`/api/orders/${o.id}/send`, { method: 'POST' });\n",
+    "apps/web/src/orders.tsx": `import { sendOrder } from "@shop/shared";
+export default function Orders({ o }) {
+  const load = () => fetch("/api/orders");
+  return <div onClick={load}>
+    <Button onClick={() => sendOrder(o)}>Send</Button>
+    <Button onClick={() => close()}>Cancel</Button>
+  </div>;
+}
+`,
+  });
+  try {
+    const store = new KbStore(path.join(root, "kb"));
+    await reconcile(store, "discovery.static", [
+      { id: "PAGE-orders", type: "Page", title: "Orders", attrs: { route: "/orders" }, evidence: { code: ["apps/web/src/orders.tsx"] } },
+      { id: "ACT-send", type: "Interaction", title: "Orders: Send (click)", evidence: { code: ["apps/web/src/orders.tsx#L5-L5"] } },
+      { id: "ACT-cancel", type: "Interaction", title: "Orders: Cancel (click)", evidence: { code: ["apps/web/src/orders.tsx#L6-L6"] } },
+      { id: "API-orders", type: "Endpoint", title: "GET /api/orders", attrs: { method: "GET", path: "/api/orders" }, evidence: { code: ["services/api/src/orders.js#L1-L1"] } },
+      { id: "API-send", type: "Endpoint", title: "POST /api/orders/:id/send", attrs: { method: "POST", path: "/api/orders/:param/send" }, evidence: { code: ["services/api/src/orders.js#L1-L1"] } },
+    ]);
+    await runDiscovery({ plugins: [servicesPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx") });
+    const by = new Map((await store.loadAll()).nodes.map((n) => [n.fm.id, n]));
+    assert.deepEqual(by.get("ACT-send").fm.edges.calls, ["API-send"]);
+    assert.equal(by.get("ACT-cancel").fm.edges.calls, undefined);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("findUnits: one package over client/ and server/ folders is split by folder", async () => {
   const root = await repo({
     "package.json": pkg("todo", { react: "18", express: "4", vite: "5" }, { dev: "vite", start: "node server/index.js" }),

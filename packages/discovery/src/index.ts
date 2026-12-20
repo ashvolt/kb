@@ -33,5 +33,5 @@ export { buildSession, canonicalJson, listSessions, readSession, writeSession, n
 export { injectScript } from "./record/inject.js";
 export { parseSession } from "./journeys/recordings.js";
 export { autopilot, planWalk, fillRoute, routeFromLists, idsOfList, ensureLogin, DEFAULT_AVOID as AUTOPILOT_AVOID, type AutopilotOptions, type AutopilotResult, type ModuleWalk } from "./record/autopilot.js";
-export { generateJourneyTests, journeyFacts, checkTest, fixRoles, unknownRoles, parsePlan, renderSpec, readStamp, targetFeatures, JOURNEY_PROMPT_VERSION, type GenerateReport as JourneyGenerateReport, type PlanTest } from "./journeys/generate.js";
+export { generateJourneyTests, journeyFacts, checkTest, fixRoles, fixDialogs, unknownRoles, parsePlan, renderSpec, readStamp, targetFeatures, JOURNEY_PROMPT_VERSION, type GenerateReport as JourneyGenerateReport, type PlanTest } from "./journeys/generate.js";
 export { runJourneyTests, journeyRunCommand, type RunJourneysOptions } from "./journeys/run.js";

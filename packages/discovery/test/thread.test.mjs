@@ -412,6 +412,37 @@ export function Recipients({ fields, register }) {
   }
 });
 
+test("react: register rules with the error text the form shows, and what an inline handler shows, belong to the action", async () => {
+  const root = await repo({
+    "src/Signers.jsx": `import React from "react";
+import { toast } from "react-hot-toast";
+export function Signers({ fields, register, errors, bad, setOpen, open }) {
+  return <form>
+    <button onClick={() => { bad() ? toast.error("Please enter a valid email address.") : setOpen(true); }}>Send</button>
+    {fields.map((f, index) => (
+      <div key={f.id}>
+        <label>Email</label>
+        <input type="email" {...register(\`signers.\${index}.email\`, { pattern: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+$/i })} />
+        {errors?.signers?.[index] ? (<p className="error"><Icon /> Invalid Email</p>) : ""}
+      </div>
+    ))}
+    <label>Title<input {...register("title", { required: "A title is needed", maxLength: { value: 80, message: "Too long" } })} /></label>
+    <Dialog open={open} title="Ready to send" />
+  </form>;
+}
+`,
+  });
+  try {
+    const acts = [...deriveDrafts(await scanRepo({ repo: root, include: INCLUDE, exclude: EXCLUDE })).values()].filter((d) => d.type === "Interaction");
+    const by = new Map(acts.map((d) => [d.attrs.element.label, d.attrs]));
+    assert.deepEqual(by.get("Email").validations, [{ field: "Email", rule: "pattern", value: "^[A-Z0-9._%+-]+@[A-Z0-9.-]+$", message: "Invalid Email" }]);
+    assert.deepEqual(by.get("Title").validations, [{ field: "title", rule: "required", message: "A title is needed" }, { field: "title", rule: "maxLength", value: "80", message: "Too long" }]);
+    assert.deepEqual(by.get("Send").reactions, [{ kind: "message", text: "Please enter a valid email address.", branch: "error" }, { kind: "open", text: "Ready to send", branch: "success" }]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("react: links (literal and mapped from a const array), custom components' clicks and clickable rows are actions", async () => {
   const root = await repo({
     "src/Nav.jsx": `import React from "react";

@@ -19,7 +19,7 @@ import { normLabel } from "./steps.js";
 
 export const JOURNEY_PROMPT_VERSION = "journeys-1";
 /** How plans become code. In the stamp too: a rendering change rewrites unedited files from the saved plans. */
-export const JOURNEY_RENDER_VERSION = "render-3";
+export const JOURNEY_RENDER_VERSION = "render-5";
 
 // ---------------------------------------------------------------- facts
 
@@ -42,6 +42,27 @@ export interface JourneyFacts {
   endpoints: Routable[];
   /** AC and rule ids a test may say it covers. */
   covers: Set<string>;
+  /** Which elements each page shows (by route template; keys from `elementKey`): a test must be on the page to use one. */
+  placed?: Map<string, Set<string>>;
+  /** Where clicking an element leads (route templates): from the code's navigation and from recorded walk-throughs. */
+  leads?: Map<string, Set<string>>;
+  /** Where a click on a page's data rows leads (a table of documents opens one). */
+  rows?: Map<string, Set<string>>;
+  /** The label each lead was written with, by key: to name the click in a refusal. */
+  names?: Map<string, string>;
+  /** Elements whose click opens a dialog, by key: the dialog's name. */
+  opens?: Map<string, string>;
+  /** The buttons in each dialog and the APIs they call. */
+  dialogs?: Map<string, { label: string; role: string; calls: Routable[] }[]>;
+}
+
+/** The key a page's element is known by: its label (role name, label or text alike), form control or test id. */
+export function elementKey(l: unknown): string | undefined {
+  const x = (l ?? {}) as Record<string, unknown>;
+  if (typeof x.testId === "string") return `t:${x.testId}`;
+  if (typeof x.control === "string") return `c:${x.control}`;
+  const name = x.name ?? x.label ?? x.text ?? x.clickable;
+  return typeof name === "string" ? `l:${normLabel(name)}` : undefined;
 }
 
 type Rule = { field: string; rule: string; value?: string; message?: string };
@@ -107,6 +128,17 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
     routes: nodes.filter((n) => live(n) && n.fm.type === "Page" && typeof n.fm.attrs.route === "string").map((n) => ({ id: n.fm.id, template: n.fm.attrs.route as string })),
   };
   const addText = (s?: string) => s && f.texts.add(normLabel(s));
+  // an action inside a dialog component (Dialog, Modal, Drawer): shown only once something opens it
+  const inDialog = (a: KbNode) => (a.fm.edges.part_of ?? []).map((id) => byId.get(id)).find((c) => c?.fm.type === "Component" && /(Dialog|Modal|Drawer|Popup|Sheet)$/.test(c.fm.title))?.fm.title;
+  f.placed = new Map();
+  f.leads = new Map();
+  f.rows = new Map();
+  f.names = new Map();
+  f.opens = new Map();
+  f.dialogs = new Map();
+  const add = (m: Map<string, Set<string>>, k: string, v: string) => m.set(k, (m.get(k) ?? new Set()).add(v));
+  // a route the code builds (/documents/${id}/recipients) or a recorded one, as the page's template
+  const templateOf = (to: string) => matchRoute(to.replace(/\$\{[^}]*\}/g, ":param").replace(/[?#].*$/, "") || "/", f.routes)?.template;
   const lines: string[] = [`Feature: ${feature.fm.title} (${fid})`];
   const summary = feature.body.match(/<!-- kbx:auto:summary -->\n([\s\S]*?)<!-- \/kbx:auto:summary -->/)?.[1]?.trim();
   if (summary && !/^_Not summarised/.test(summary)) lines.push(`Summary: ${words(summary)}`);
@@ -118,11 +150,28 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
     lines.push("", `Page "${p.fm.title}" at route ${route}${/[:*{]/.test(route) ? " (needs an id: only reachable by following a link or after creating something)" : ""}`);
     const here = shown(p);
     const acts = nodes.filter((n) => live(n) && n.fm.type === "Interaction" && (n.fm.edges.part_of ?? []).some((x) => here.has(x))).sort((a, b) => a.fm.id.localeCompare(b.fm.id));
+    // the dialogs this page's actions open: one alone names the dialog its buttons sit in
+    const opened = [...new Set(acts.flatMap((a) => ((a.fm.attrs.reactions ?? []) as Reaction[]).filter((r) => r.kind === "open").map((r) => r.text)))];
     for (const a of acts) {
       const el = (a.fm.attrs.element ?? {}) as { label?: string; control?: string; tag?: string; testId?: string };
       // an action a test cannot find (no label, control or test id) and that shows nothing is noise
       if (!el.label && !el.control && !el.testId && !(a.fm.edges.calls ?? []).length && !((a.fm.attrs.validations ?? []) as unknown[]).length && !((a.fm.attrs.reactions ?? []) as unknown[]).length) continue;
       if (el.label) f.labels.add(normLabel(el.label)), addText(el.label);
+      const keys = [el.label && `l:${normLabel(el.label)}`, el.control && `c:${el.control}`, el.testId && `t:${el.testId}`].filter((k): k is string => !!k);
+      for (const k of keys) add(f.placed, route, k);
+      const goes = [
+        ...((a.fm.attrs.reactions ?? []) as Reaction[]).filter((r) => r.kind === "navigate").map((r) => templateOf(r.text)),
+        ...(a.fm.edges.navigates_to ?? []).map((id) => byId.get(id)?.fm.attrs.route as string | undefined),
+      ].filter((r): r is string => !!r);
+      for (const g of goes) for (const k of keys) add(f.leads, k, g);
+      if (el.label) f.names.set(`l:${normLabel(el.label)}`, el.label);
+      const opensIt = ((a.fm.attrs.reactions ?? []) as Reaction[]).find((r) => r.kind === "open");
+      if (opensIt) for (const k of keys) f.opens.set(k, opensIt.text);
+      const dialog = inDialog(a) && (opened.length === 1 ? opened[0]! : inDialog(a)!);
+      if (dialog && el.label) {
+        const calls = (a.fm.edges.calls ?? []).map((e) => byId.get(e)).filter(live).filter((e) => typeof e.fm.attrs.path === "string").map((e) => ({ id: e.fm.id, template: e.fm.attrs.path as string, method: String(e.fm.attrs.method ?? "").toUpperCase() || undefined }));
+        f.dialogs.set(dialog, [...(f.dialogs.get(dialog) ?? []), { label: el.label, role: (el.tag && roleOfTag(el.tag)) || "button", calls }]);
+      }
       const role = el.label && el.tag ? roleOfTag(el.tag) : undefined;
       if (role) f.roles.set(normLabel(el.label!), role);
       if (el.control) f.controls.add(el.control);
@@ -132,10 +181,11 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
       // an element whose text is data (a table row showing a document's title): the model must click it by the text a
       // recorded walk-through shows, never by its tag as a role
       const dataEl = !el.label && !el.control && !el.testId && /^(tr|td|li|div|span|article|section|Row|Card)$/.test(el.tag ?? "");
+      if (dataEl) for (const g of goes) add(f.rows, route, g);
       const parts = [
         dataEl
           ? `- action on a ${el.tag === "tr" || el.tag === "Row" ? "table row" : `<${el.tag}>`} whose text is data (click, as {"click":{"text":"<the text a recorded walk-through clicked>"}})`
-          : `- action ${el.label ? `"${el.label}"` : el.control ? `on field ${el.control}` : `on <${el.tag ?? "element"}>`} (${el.tag ?? "element"}, ${a.fm.attrs.event ?? "click"})`,
+          : `- action ${el.label ? `"${el.label}"` : el.control ? `on field ${el.control}` : `on <${el.tag ?? "element"}>`} (${el.tag ?? "element"}, ${a.fm.attrs.event ?? "click"})${inDialog(a) ? `, in the dialog ${opened.length === 1 ? `"${opened[0]}"` : inDialog(a)}` : ""}`,
       ];
       if (el.control) parts.push(`form control "${el.control}"`);
       if (el.testId) parts.push(`test id "${el.testId}"`);
@@ -148,7 +198,8 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
       }
       for (const r of (a.fm.attrs.reactions ?? []) as Reaction[]) {
         if (r.kind === "message" && !/[()[\]]|\bthis\.|=>/.test(r.text)) addText(r.text);
-        lines.push(`  - on ${r.branch}: ${r.kind === "navigate" ? `goes to ${r.text}` : r.kind === "message" ? `shows "${r.text}"` : `emits ${r.text}`}`);
+        lines.push(`  - on ${r.branch}: ${r.kind === "navigate" ? `goes to ${r.text}` : r.kind === "message" ? `shows "${r.text}"` : r.kind === "open" ? `opens the dialog "${r.text}"` : `emits ${r.text}`}`);
+        if (r.kind === "open") addText(r.text);
       }
     }
     for (const fm of nodes.filter((n) => live(n) && n.fm.type === "Form" && (n.fm.edges.part_of ?? []).some((x) => here.has(x)))) {
@@ -156,17 +207,29 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
       lines.push(`- form "${fm.fm.title}": ${fields.map((x) => `${x.label ?? x.name} (name ${x.name}, ${x.type ?? "text"}${x.required ? ", required" : ""})`).join("; ")}${fm.fm.attrs.submit ? `; submit button "${fm.fm.attrs.submit}"` : ""}`);
       for (const x of fields) {
         f.controls.add(x.name);
+        add(f.placed, route, `c:${x.name}`);
+        if (x.label) add(f.placed, route, `l:${normLabel(x.label)}`);
         if (x.label) f.labels.add(normLabel(x.label)), f.fields.add(normLabel(x.label)), addText(x.label);
       }
-      if (typeof fm.fm.attrs.submit === "string") f.labels.add(normLabel(fm.fm.attrs.submit)), addText(fm.fm.attrs.submit);
+      if (typeof fm.fm.attrs.submit === "string") f.labels.add(normLabel(fm.fm.attrs.submit)), addText(fm.fm.attrs.submit), add(f.placed, route, `l:${normLabel(fm.fm.attrs.submit)}`);
     }
   }
   if (walks.length) lines.push("", "Recorded walk-throughs (what a person did in the running app; their labels and routes may be used):");
   for (const w of walks) {
     lines.push(`- ${w.title}:`);
+    let clicked: string | undefined;
     for (const st of w.steps) {
       lines.push(`  - ${st.text}`);
+      // a recorded click and the page it arrived at: where that click leads
+      const arrive = st.text.match(/^(?:arrive at|open) (\/\S*)/);
+      if (arrive) {
+        const t = templateOf(arrive[1]!);
+        if (clicked && t) add(f.leads, clicked, t);
+        clicked = undefined;
+      }
       const click = st.text.match(/^(?:click|submit|select) “(.+)”/);
+      if (click) (clicked = `l:${normLabel(click[1]!)}`), f.names.set(clicked, click[1]!);
+      else if (!arrive && !st.text.startsWith(" ")) clicked = undefined;
       if (click) f.labels.add(normLabel(click[1]!)), addText(click[1]);
       const ctrl = st.text.match(/^fill `(.+)`/);
       if (ctrl) f.controls.add(ctrl[1]!.replace(/\\_/g, "_"));
@@ -261,6 +324,28 @@ const roleOfTag = (tag: string) => TAG_ROLE[tag] ?? (/^[A-Z]\w*Button$|^Button$/
  * A role the model guessed is replaced by what the code says: the tag's role, or the element's text when the code
  * does not give one (a recorded click on a table row is not a link). Fields stay found by their label.
  */
+/**
+ * A click that opens a dialog, then an API the dialog's button calls: the person also clicks that button. Small
+ * models write one click when both are named "Send"; the facts say which one calls the API.
+ */
+export function fixDialogs(t: PlanTest, f: JourneyFacts): PlanTest {
+  if (!f.opens?.size || !Array.isArray(t.steps)) return t;
+  const steps: PlanStep[] = [];
+  t.steps.forEach((s, i) => {
+    steps.push(s);
+    const x = s as Record<string, unknown>;
+    const k = "click" in x ? elementKey(x.click) : undefined;
+    const dialog = k && f.opens!.get(k);
+    const next = t.steps[i + 1] as Record<string, unknown> | undefined;
+    if (!dialog || !next || !("expectApi" in next)) return;
+    const a = next.expectApi as { method?: string; path?: string };
+    if (!a.path) return;
+    const button = (f.dialogs?.get(dialog) ?? []).find((b) => matchRoute(a.path!, b.calls, a.method?.toUpperCase()));
+    if (button) steps.push({ click: { role: button.role, name: button.label } } as PlanStep);
+  });
+  return steps.length === t.steps.length ? t : { ...t, steps };
+}
+
 export function fixRoles(t: PlanTest, f: JourneyFacts): PlanTest {
   const fix = (l: unknown) => {
     const x = l as Record<string, unknown> | undefined;
@@ -310,6 +395,33 @@ export function checkTest(t: PlanTest, f: JourneyFacts): string[] {
   };
   let acts = 0;
   let expects = 0;
+  // the page the test is on, as far as the facts tell: an element another page shows must be reached first
+  let cur: string | undefined;
+  const placedSomewhere = (k: string) => [...(f.placed?.values() ?? [])].some((ks) => ks.has(k));
+  let offPage = false;
+  const onPage = (l: unknown, where: string) => {
+    const k = elementKey(l);
+    if (offPage || !k || !cur || !f.placed || !placedSomewhere(k) || f.placed.get(cur)?.has(k)) return;
+    const at = [...f.placed].filter(([, ks]) => ks.has(k)).map(([r]) => r);
+    const x = (l ?? {}) as Record<string, unknown>;
+    const name = String(x.name ?? x.label ?? x.text ?? x.clickable ?? x.control ?? x.testId);
+    // once a test is off the path, the later steps say nothing new
+    offPage = true;
+    // the clicks that lead there: by name, so a model asked again knows what to do
+    const ways = [
+      ...[...(f.leads ?? [])].filter(([, to]) => at.some((p) => to.has(p))).map(([lk]) => `click ${JSON.stringify(f.names?.get(lk) ?? lk.slice(2))}${lk.startsWith("l:") && !placedSomewhere(lk) ? ` as {"click":{"text":${JSON.stringify(f.names?.get(lk) ?? lk.slice(2))}}}` : ""}`),
+      ...[...(f.rows ?? [])].filter(([, to]) => at.some((p) => to.has(p))).map(([p]) => `on ${p}, click a table row by the text a recorded walk-through clicked`),
+    ];
+    out.push(`${where}: "${name}" is on ${at.join(", ")}, but the test is on ${cur} there: get there first${ways.length ? ` (${ways.join("; or ")})` : ", by the click a recorded walk-through or a \"goes to\" in the facts shows"}`);
+  };
+  const moved = (l: unknown) => {
+    const k = elementKey(l);
+    if (!k) return;
+    let to = f.leads?.get(k);
+    // a click on data (a document's title in a table) opens what that page's rows open
+    if (!to?.size && "text" in ((l ?? {}) as object) && !placedSomewhere(k) && cur) to = f.rows?.get(cur);
+    if (to?.size) cur = to.size === 1 ? [...to][0] : undefined;
+  };
   t.steps.forEach((s, i) => {
     const where = `"${t.name}" step ${i + 1}`;
     const x = s as Record<string, unknown>;
@@ -317,16 +429,22 @@ export function checkTest(t: PlanTest, f: JourneyFacts): string[] {
       const p = matchRoute(x.goto, f.pages);
       if (!p) out.push(`${where}: no page at ${x.goto}`);
       else if (/[:*{]/.test(p.template)) out.push(`${where}: ${p.template} needs an id; start on a page without one and follow a link`);
+      cur = p?.template;
     } else if ("click" in x || "check" in x) {
       acts++;
       loc(x.click ?? x.check, where);
+      onPage(x.click ?? x.check, where);
+      moved(x.click ?? x.check);
     } else if ("fill" in x || "select" in x) {
       acts++;
       loc(x.fill ?? x.select, where);
+      onPage(x.fill ?? x.select, where);
       if (typeof x.value !== "string" || x.value.length > 200) out.push(`${where}: a value (text, at most 200 characters) is needed`);
     } else if (typeof x.expectUrl === "string") {
       expects++;
-      if (!matchRoute(x.expectUrl, f.routes)) out.push(`${where}: no page at ${x.expectUrl}`);
+      const u = matchRoute(x.expectUrl, f.routes);
+      if (!u) out.push(`${where}: no page at ${x.expectUrl}`);
+      else cur = u.template;
     } else if (x.expectApi && typeof x.expectApi === "object") {
       expects++;
       const a = x.expectApi as { method?: string; path?: string; status?: unknown };
@@ -362,7 +480,8 @@ const tpl = (s: string) => "`" + s.replace(/[`\\]/g, (c) => `\\${c}`).replace(/\
 
 function locator(l: Locator): string {
   if ("testId" in l) return `page.getByTestId(${js(l.testId)})`;
-  if ("role" in l) return `page.getByRole(${js(l.role)}, { name: ${js(l.name)} })`;
+  // the newest of same-named elements is last in the page: a dialog's "Send" over the screen's own "Send"
+  if ("role" in l) return `page.getByRole(${js(l.role)}, { name: ${js(l.name)} }).last()`;
   // a <label> not tied to its input (htmlFor pointing elsewhere, as in Documenso) gives the field no accessible
   // name: fall back to the first field after a label with exactly that text. The last match is the newest row
   // of a list a test has just added to ("Add Signer").
@@ -399,7 +518,9 @@ function renderTest(t: PlanTest): string[] {
     else if ("fill" in s) {
       out.push(`    await ${locator(s.fill as Locator)}.fill(${tpl(String(s.value))});`);
       // an API answer awaited right after typing: the field saves when it loses focus (onBlur), which fill does not do
-      if (waits.length) out.push(`    await ${locator(s.fill as Locator)}.blur();`);
+      // a field's check message shows when it loses focus too (react-hook-form onBlur, Angular touched)
+      const next = steps[i + 1] as Record<string, unknown> | undefined;
+      if (waits.length || (next && "expectText" in next)) out.push(`    await ${locator(s.fill as Locator)}.blur();`);
     }
     else if ("select" in s) out.push(`    await ${locator(s.select as Locator)}.selectOption(${tpl(String(s.value))});`);
     else if ("expectUrl" in s) out.push(`    await expect(page).toHaveURL(new RegExp(${js(urlRe(String(s.expectUrl)))}));`);
@@ -445,12 +566,12 @@ export function readStamp(text: string): { feature: string; inputs: string; edit
 // ---------------------------------------------------------------- generating
 
 const SYSTEM = `You write end-to-end tests for a web app, as a JSON test plan. You get the facts kbx knows about one feature: its pages and routes, the actions on them (with their labels, form controls and test ids), the checks on form fields and the messages they show, the APIs each action calls, and what must hold (acceptance criteria and rules).
-Write the happy path first: the user completes the feature and the app confirms it. Then one test per field check or rule a user can break in the UI (for example a required field left empty), expecting its message.
+Write the happy path first: the user completes the feature and the app confirms it. Then one test per field check or rule a user can break in the UI, expecting the message the facts give for it: leave a required field empty, or type a value that does not fit its pattern (for example "not-an-email" for an email pattern). A check with no message in the facts gets no test.
 Use only names, routes, APIs and messages that appear in the facts, exactly as written. Never invent a label, test id, route, API or message. If the facts are not enough for a test, leave the test out.
 Start each test with goto to a page whose route has no id. Values typed into fields are yours to choose; add \${run} to names that must be unique, e.g. "Demo \${run}".
 Answer with JSON only:
 {"tests":[{"name":"<what the user achieves>","covers":["<AC id from the facts>"],"steps":[{"goto":"<route without an id, from the facts>"},{"click":{"role":"link","name":"<label from the facts>"}},{"fill":{"label":"<field label from the facts>"},"value":"<your value>"},{"click":{"role":"button","name":"<button label from the facts>"}},{"expectApi":{"method":"<METHOD>","path":"<API path from the facts>"}},{"expectText":"<message from the facts>"}]}]}
-Every <…> above is a placeholder: replace it with a name from the facts. A recorded walk-through shows a way into a page whose route has an id: start where it starts and click what it clicked.
+Every <…> above is a placeholder: replace it with a name from the facts. A recorded walk-through shows a way into a page whose route has an id: start where it starts and click what it clicked. An action "in the dialog X" is there only after the action that opens X: click that one first.
 Locators: {"testId":…}, {"role":"button|link|tab|checkbox|radio|combobox|textbox|menuitem","name":…}, {"label":…}, {"control":…} (a form control name), {"text":…}.
 Steps: goto, click, fill (+value), check, select (+value), expectUrl (a route), expectApi ({method, path, status?}), expectText.`;
 
@@ -584,7 +705,7 @@ export async function generateJourneyTests(o: GenerateOptions): Promise<Generate
         if (p.length) {
           problems.push(...p);
           refusedTests.push(`${t?.name ?? "?"}: ${p[0]}`);
-        } else tests.push(fixRoles({ ...t, covers: (t.covers ?? []).filter((c) => facts.covers.has(c)) }, facts));
+        } else tests.push(fixRoles(fixDialogs({ ...t, covers: (t.covers ?? []).filter((c) => facts.covers.has(c)) }, facts), facts));
       }
       if (round === 0 || tests.length > best.tests.length) {
         if (round > 0) await keepPlan(o, prompt, raw);

@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, reconcile } from "@kbx/spec";
-import { checkTest, fixRoles, unknownRoles, generateJourneyTests, journeyFacts, journeyRunCommand, journeysPlugin, readStamp, renderSpec, runDiscovery } from "../dist/index.js";
+import { checkTest, fixRoles, fixDialogs, unknownRoles, generateJourneyTests, journeyFacts, journeyRunCommand, journeysPlugin, readStamp, renderSpec, runDiscovery } from "../dist/index.js";
 
 const KB = [
   { id: "FEAT-create-project", type: "Feature", title: "Create a project" },
@@ -89,6 +89,32 @@ test("facts and checks: a plan may only use what the KB has seen", async () => {
   }
 });
 
+test("checks: an element another page shows must be reached first, by a link, a recorded click or a data row", () => {
+  const set = (...xs) => new Set(xs);
+  const f = {
+    labels: set("open", "save", "row title", "saved"), texts: set("saved"), controls: set(), testIds: set(), fields: set(), roles: new Map(), covers: set(),
+    pages: [{ id: "PAGE-a", template: "/a" }, { id: "PAGE-b", template: "/b/:id" }],
+    routes: [{ id: "PAGE-a", template: "/a" }, { id: "PAGE-b", template: "/b/:id" }],
+    endpoints: [],
+    placed: new Map([["/a", set("l:open")], ["/b/:id", set("l:save")]]),
+    leads: new Map([["l:open", set("/b/:id")]]),
+    rows: new Map([["/a", set("/b/:id")]]),
+  };
+  const t = (...steps) => checkTest({ name: "t", steps: [{ goto: "/a" }, ...steps, { expectText: "Saved" }] }, f);
+  const save = { click: { role: "button", name: "Save" } };
+  assert.deepEqual(t({ click: { role: "button", name: "Open" } }, save), []);
+  assert.deepEqual(t({ click: { text: "Row title" } }, save), [], "a data row opens what the page's rows open");
+  // a click that opens a dialog, then the API the dialog's button calls: that button is clicked too
+  const d = { ...f, opens: new Map([["l:send", "Ready to send"]]), dialogs: new Map([["Ready to send", [{ label: "Send", role: "button", calls: [{ id: "API-send", template: "/api/docs/:id/send", method: "POST" }] }]]]) };
+  const fixed = fixDialogs({ name: "s", steps: [{ goto: "/a" }, { click: { role: "button", name: "Send" } }, { expectApi: { method: "POST", path: "/api/docs/:id/send" } }] }, d);
+  assert.deepEqual(fixed.steps.map((x) => Object.keys(x)[0]), ["goto", "click", "click", "expectApi"]);
+  const plain = { name: "p", steps: [{ goto: "/a" }, { click: { role: "button", name: "Open" } }, { expectText: "Saved" }] };
+  assert.equal(fixDialogs(plain, d), plain, "nothing to add");
+  const off = t(save, { click: { role: "button", name: "Save" } });
+  assert.equal(off.length, 1, "said once");
+  assert.match(off[0], /step 2: "Save" is on \/b\/:id, but the test is on \/a there/);
+});
+
 test("generate: refused tests are asked again once, the rest written as Playwright code; stamps keep edits", async () => {
   const { root, store, nodes } = await setup();
   try {
@@ -106,7 +132,7 @@ test("generate: refused tests are asked again once, the rest written as Playwrig
     // by its label, or (a label not tied to its input) the first field after it; the newest row wins
     assert.match(code, /await page\.getByLabel\("Project name"\)\.or\(page\.locator\("label", \{ hasText: \/\^Project name\$\/ \}\)\.locator\("xpath=following::\*\[self::input or self::textarea or self::select\]\[1\]"\)\)\.last\(\)\.fill\(`Demo \$\{run\}`\);/);
     const has = (t) => assert.ok(code.includes(t), t);
-    has('const r1 = page.waitForResponse((r) => r.request().method() === "POST" && new RegExp("^\\\\/api\\\\/projects\\\\/?$").test(new URL(r.url()).pathname));\n    await page.getByRole("button", { name: "Create project" }).click();\n    expect((await r1).status()).toBe(201);');
+    has('const r1 = page.waitForResponse((r) => r.request().method() === "POST" && new RegExp("^\\\\/api\\\\/projects\\\\/?$").test(new URL(r.url()).pathname));\n    await page.getByRole("button", { name: "Create project" }).last().click();\n    expect((await r1).status()).toBe(201);');
     has('await expect(page).toHaveURL(new RegExp("\\\\/projects\\\\/[^/]+\\\\/?(?:[?#]|$)"));');
     assert.match(code, /\/\/ covers: AC-name-required\n/);
     assert.doesNotMatch(code, /AC-made-up/);
@@ -203,6 +229,9 @@ test("facts: a feature found through its API, entered the way a recording went",
     const rename = nodes.find((n) => n.fm.id === "FEAT-rename");
     assert.match(renderSpec(rename, [blur], "x"), /\.fill\(`x`\);\n\s+await page\.getByLabel\("Name"\)[^\n]*\.blur\(\);\n\s+expect\(\(await r1\)\.ok\(\)\)/);
     assert.doesNotMatch(renderSpec(rename, [plan], "x"), /\.blur\(\)/);
+    // a field's check message shows when the field loses focus
+    const invalid = { name: "invalid", steps: [{ goto: "/projects" }, { fill: { label: "Name" }, value: "x" }, { expectText: "Too short" }] };
+    assert.match(renderSpec(rename, [invalid], "x"), /\.fill\(`x`\);\n\s+await page\.getByLabel\("Name"\)[^\n]*\.blur\(\);\n\s+await expect\(page\.getByText\("Too short"\)\)/);
     assert.match(renderSpec(nodes.find((n) => n.fm.id === "FEAT-rename"), [guessed], "x"), /getByRole\("link", \{ name: "Demo" \}\)\.or\(page\.getByRole\("button", \{ name: "Demo" \}\)\)\.or\(page\.getByText\("Demo", \{ exact: true \}\)\)\.first\(\)/);
   } finally {
     await rm(root, { recursive: true, force: true });

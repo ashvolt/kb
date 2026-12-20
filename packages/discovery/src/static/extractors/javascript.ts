@@ -371,6 +371,16 @@ export function extractJs(ctx: FileCtx): FileExtract {
         return a ? (strLit(a) ?? strLit(a.namedChildren[0])) : undefined;
       };
       const label = jsxText(n) || strAttr("aria-label") || strAttr("title") || strAttr("placeholder") || strAttr("name") || strAttr("value") || (tag === "form" ? submitText(n) : "") || undefined;
+      // onClick={() => { bad ? toast.error("Please enter a valid email address.") : setOpen(true) }}: what an inline
+      // handler shows is this action's, not the whole component's
+      const inline = FN_TYPES.has(expr.type)
+        ? expr.descendantsOfType("call_expression").flatMap((c) => {
+            const fn = c.childForFieldName("function");
+            const r = fn ? reactionOf(c, fn) : undefined;
+            const o = fn ? opensDialog(n, c, fn) : undefined;
+            return [r, o].filter((x): x is Reaction => !!x);
+          })
+        : [];
       out.facts.push({
         kind: "interaction",
         component,
@@ -380,6 +390,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
         start: start.filter((r): r is CallRef => !!r),
         framework: "react",
         loc: loc(file, n),
+        ...(inline.length ? { reactions: inline } : {}),
       });
     }
     // <label>Email</label><input {...register("email")} />: a field a person fills, with no handler of its own
@@ -392,9 +403,13 @@ export function extractJs(ctx: FileCtx): FileExtract {
         return a ? (strLit(a) ?? strLit(a.namedChildren[0])) : undefined;
       };
       const label = fieldLabel(n) || str("aria-label") || str("placeholder") || undefined;
-      const registered = n.namedChildren.find((c) => c.type === "jsx_expression" && /^\{\s*\.\.\./.test(c.text))?.text.match(/\bregister\(\s*(['"])([^'"]+)\1/)?.[2];
-      const control = registered ?? str("name");
+      const spread = n.namedChildren.find((c) => c.type === "jsx_expression" && /^\{\s*\.\.\./.test(c.text));
+      const registered = spread?.text.match(/\bregister\(\s*(['"`])([^'"`]+)\1/)?.[2];
+      // a template name (`signers.${index}.email`) is not a control a test can name
+      const control = (registered && !registered.includes("${") ? registered : undefined) ?? str("name");
       if (!label && !control) return;
+      const field = control ?? label ?? registered!;
+      const validations = registerRules(spread, field, fieldErrorText(n), str("type"));
       out.facts.push({
         kind: "interaction",
         component,
@@ -403,6 +418,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
         start: [],
         framework: "react",
         loc: loc(file, n),
+        ...(validations.length ? { validations } : {}),
       });
     }
   }
@@ -1113,6 +1129,74 @@ function paramNames(fn: Node): string[] {
 }
 
 /** Calls written directly in a function body (an inline handler), in source order. */
+/**
+ * setOpen(true) where the same component renders <Dialog open={open} title="Ready to send">: the click opens that dialog.
+ */
+function opensDialog(el: Node, call: Node, fn: Node): Reaction | undefined {
+  const setter = fn.type === "identifier" ? fn.text.match(/^set([A-Z]\w*)$/)?.[1] : undefined;
+  if (!setter || call.childForFieldName("arguments")?.namedChildren[0]?.text !== "true") return undefined;
+  const state = setter.charAt(0).toLowerCase() + setter.slice(1);
+  let body: Node | null = el;
+  while (body && !FN_TYPES.has(body.type)) body = body.parent;
+  // the component's own function: the outermost one around the element
+  for (let up: Node | null = body?.parent ?? null; up; up = up.parent) if (FN_TYPES.has(up.type)) body = up;
+  if (!body) return undefined;
+  for (const tag of [...body.descendantsOfType("jsx_self_closing_element"), ...body.descendantsOfType("jsx_opening_element")]) {
+    const name = tag.childForFieldName("name")?.text ?? "";
+    if (!isCapitalized(name)) continue;
+    const attrs = jsxAttrs(tag);
+    const shown = ["open", "isOpen", "show", "opened", "visible"].some((k) => attrs.get(k)?.namedChildren[0]?.text === state);
+    if (!shown) continue;
+    const title = attrs.get("title");
+    return { kind: "open", text: (title ? (strLit(title) ?? strLit(title.namedChildren[0])) : undefined) ?? name, branch: "success" };
+  }
+  return undefined;
+}
+
+/**
+ * react-hook-form rules: register("email", { required: "Email is required", pattern: { value: /…/, message: "…" } }).
+ * A rule with no message of its own takes the text the form shows under the field when it has an error.
+ */
+function registerRules(spread: Node | undefined, field: string, errorText: string | undefined, type: string | undefined): FieldRule[] {
+  const call = spread?.descendantsOfType("call_expression").find((c) => c.childForFieldName("function")?.text === "register");
+  const opts = call?.childForFieldName("arguments")?.namedChildren[1];
+  const out: FieldRule[] = [];
+  if (opts?.type === "object") {
+    for (const p of opts.namedChildren) {
+      if (p.type !== "pair") continue;
+      const rule = p.childForFieldName("key")?.text.replace(/['"]/g, "");
+      const v = p.childForFieldName("value");
+      if (!rule || !v || !/^(required|pattern|minLength|maxLength|min|max)$/.test(rule)) continue;
+      if (v.text === "false") continue;
+      const inner = v.type === "object" ? objectPropNode(v, "value") : v;
+      const message = (v.type === "object" ? objectProp(v, "message") : strLit(v)) ?? errorText;
+      const value = rule === "required" ? undefined : inner?.type === "regex" ? inner.childForFieldName("pattern")?.text : inner?.text;
+      out.push({ field, rule, ...(value !== undefined ? { value } : {}), ...(message ? { message } : {}) });
+    }
+  }
+  // <input type="email"> shows the form's error too when the browser does not stop it first
+  if (!out.length && errorText && type === "email") out.push({ field, rule: "email", message: errorText });
+  return out;
+}
+
+/** The text a form shows next to a field when it has an error: {errors.x ? <p>Invalid Email</p> : ""} near the field. */
+function fieldErrorText(open: Node): string | undefined {
+  // <input/> is its own element; <select>…</select> is the element around its opening tag
+  let el: Node | null = open.type === "jsx_opening_element" && open.parent ? open.parent : open;
+  for (let up = 0; up < 3 && el?.parent; up++) {
+    el = el.parent;
+    for (const x of el.namedChildren) {
+      if (x.type !== "jsx_expression") continue;
+      const cond = x.namedChildren[0];
+      if (!cond || !/\berrors\b|\berror\b/.test(cond.type === "ternary_expression" ? (cond.childForFieldName("condition")?.text ?? "") : cond.type === "binary_expression" ? (cond.childForFieldName("left")?.text ?? "") : "")) continue;
+      const shown = cond.type === "ternary_expression" ? cond.childForFieldName("consequence") : cond.childForFieldName("right");
+      const text = shown?.descendantsOfType("jsx_text").map((t) => t.text).join(" ").replace(/\s+/g, " ").trim();
+      if (text) return text;
+    }
+  }
+  return undefined;
+}
+
 function callRefsIn(fn: Node): CallRef[] {
   const refs: CallRef[] = [];
   for (const c of fn.descendantsOfType("call_expression")) {

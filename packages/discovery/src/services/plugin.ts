@@ -190,6 +190,15 @@ export const servicesPlugin = definePlugin({
         }
       }
 
+    // each action on its own: the APIs its lines reach through the helpers it calls (an inline onClick that calls
+    // sendSigningRequests(doc) from another package, which the code scan cannot follow)
+    if (endpoints.length)
+      for (const n of live) {
+        if (n.fm.type !== "Interaction" || n.fm.origin !== "discovery.static") continue;
+        const found = callsIn(await src.tracedRange(n), endpoints);
+        if (found.size) callLinks.push({ id: n.fm.id, type: n.fm.type, title: n.fm.title, edges: { calls: [...found].sort() }, fingerprint: "services.calls" });
+      }
+
     const idOf = new Map(services.map((u) => [u.dir, makeId("Service", u.name)]));
     const drafts: NodeDraft[] = [];
     for (const u of services) {

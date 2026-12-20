@@ -112,6 +112,29 @@ export class SourceCache {
     return this.traceFile(path.resolve(this.repo, ref), 2, new Set(), o.components !== false);
   }
 
+  /**
+   * One element's code (an action's lines: <Button onClick={() => send(doc)}>) plus the bodies of the helpers it
+   * calls from the file's imports: what that action alone runs, not the whole screen.
+   */
+  async tracedRange(n: KbNode | undefined): Promise<string> {
+    const m = n?.fm.evidence.code[0]?.match(/^(.*)#L(\d+)-L(\d+)$/);
+    if (!m) return "";
+    const file = path.resolve(this.repo, m[1]!);
+    const all = await this.read(file);
+    const code = all.split(/\r?\n/).slice(Number(m[2]) - 1, Number(m[3])).join("\n");
+    if (!code) return "";
+    const out = [code];
+    for (const { names, spec, defaultName } of importsOf(all)) {
+      const called = names.filter((x) => new RegExp(`\\b${x}\\s*\\(`).test(code));
+      if (!called.length) continue;
+      const target = await this.resolve(spec, file);
+      if (!target) continue;
+      if (defaultName && called.includes(defaultName)) out.push(await this.traceFile(target, 1, new Set([file]), false));
+      for (const name of called.filter((x) => x !== defaultName).slice(0, 12)) out.push(await this.body(target, name, 3));
+    }
+    return out.join("\n");
+  }
+
   /** components: false follows only the helpers the code calls, not the components it renders (what the code itself calls). */
   private async traceFile(file: string, depth: number, seen: Set<string>, components = true): Promise<string> {
     seen.add(file);

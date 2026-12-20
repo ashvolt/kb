@@ -32,8 +32,8 @@ export interface CallRef {
 
 /** What the UI does after an action: go to a route, show a message, or send an event to the parent component. */
 export interface Reaction {
-  kind: "navigate" | "message" | "emit";
-  /** Route for navigate; message text (or the expression that holds it) for message; output name for emit. */
+  kind: "navigate" | "message" | "emit" | "open";
+  /** Route for navigate; message text (or the expression that holds it) for message; output name for emit; the dialog's title (or component) for open. */
   text: string;
   /** Where the code does it: in the success path, or in an error handler (catchError, error callback, catch). */
   branch: "success" | "error";
