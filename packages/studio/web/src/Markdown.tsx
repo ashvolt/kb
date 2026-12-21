@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { Marked } from "marked";
 import { useKb, go } from "./store";
 import { assetUrl, resolve } from "./assets";
+import { zoomable } from "./zoom";
 
 /** Path of the file being rendered; marked renders synchronously, so a module variable is safe. */
 let currentBase = "";
@@ -18,8 +19,9 @@ marked.use({
       return `<img src="${escapeHtml(assetUrl(currentBase, href))}" alt="${escapeHtml(text)}"${t} loading="lazy">`;
     },
     html({ text }) {
-      // Hide kbx markers and other HTML comments; drop raw HTML except <details>/<summary>.
+      // Hide kbx markers and other HTML comments; drop raw HTML except <br> and <details>/<summary>.
       if (/^\s*<!--/.test(text)) return "";
+      if (/^\s*<br\s*\/?>\s*$/i.test(text)) return "<br>";
       if (/^\s*<\/?(details|summary)\b/i.test(text)) return text;
       return escapeHtml(text);
     },
@@ -62,7 +64,8 @@ export function Markdown({ md, basePath }: { md: string; basePath: string }) {
         const src = decodeURIComponent(b.dataset.src!);
         try {
           const { svg } = await mermaid.render(`mmd-${++seq}`, src);
-          b.innerHTML = svg;
+          if (cancelled) return;
+          zoomable(b, svg);
         } catch (e) {
           b.innerHTML = `<pre class="diagram-error">Diagram error: ${escapeHtml((e as Error).message)}</pre>`;
         }
