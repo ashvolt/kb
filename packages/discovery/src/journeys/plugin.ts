@@ -7,7 +7,9 @@ import { matchRoute, type Routable } from "../runtime/routes.js";
 import { describeScreenStep, describeTarget, describeUi, normLabel, SCREEN_STEP, type RawJourney, type RawStep, type Target } from "./steps.js";
 import { parseE2e } from "./tests.js";
 import { parseHar, parseSession, parseTrace, unzip } from "./recordings.js";
-import { RESULTS_FILE } from "./run.js";
+import { mergeWalks } from "./merge.js";
+import { walkedAttrs } from "../record/coverage.js";
+import { CODE_FILE, RESULTS_FILE } from "./run.js";
 import { SESSION_SUFFIX, type UiChange } from "../record/session.js";
 
 export const JOURNEYS_PLUGIN_ID = "discovery.journeys";
@@ -83,6 +85,8 @@ export interface FlowStep {
   ui?: UiChange[];
   /** The browser tab, when the recording used more than one. */
   tab?: number;
+  /** Merged walks: which one it is from (attrs.parts), and its number there. */
+  from?: { part: number; n: number };
   /** call: query parameter names, and the fields sent and returned with their types. */
   query?: string[];
   sends?: string[];
@@ -153,6 +157,7 @@ export const journeysPlugin = definePlugin({
     for (const dir of [...new Set((o.traces ?? [path.resolve(ctx.workDir, "..", "test-results")]).map((d) => path.resolve(ctx.repo, d)))]) {
       const files = (await fg("**/trace.zip", { cwd: dir, absolute: true, suppressErrors: true }).catch(() => [])).sort();
       const outcomes = await runOutcomes(path.join(dir, RESULTS_FILE));
+      const code = await readFile(path.join(dir, CODE_FILE), "utf8").then((t) => JSON.parse(t) as Record<string, string>, () => undefined);
       for (const abs of files) {
         const shown = path.relative(ctx.repo, abs).split(path.sep).join("/");
         try {
@@ -160,7 +165,7 @@ export const journeysPlugin = definePlugin({
           if (!j) continue;
           recordingCount++;
           const outcome = outcomes.get(path.resolve(abs).toLowerCase());
-          journeys.push({ ...j, ...(outcome ? { outcome } : {}), title: j.testRun ? `Test run: ${j.title}` : `Test run: ${path.basename(path.dirname(abs)).replace(/-(chromium|firefox|webkit|msedge|chrome)(-retry\d+)?$/, "").replace(/-[0-9a-f]{5}-/, "-").replace(/[-_]+/g, " ")}` });
+          journeys.push({ ...j, ...(outcome ? { outcome } : {}), ...(code ? { code } : {}), title: j.testRun ? `Test run: ${j.title}` : `Test run: ${path.basename(path.dirname(abs)).replace(/-(chromium|firefox|webkit|msedge|chrome)(-retry\d+)?$/, "").replace(/-[0-9a-f]{5}-/, "-").replace(/[-_]+/g, " ")}` });
         } catch (e) {
           warnings.push(`${shown}: could not read the trace (${(e as Error).message})`);
         }
@@ -183,20 +188,19 @@ export const journeysPlugin = definePlugin({
       }
     }
 
-    // the same workflow recorded again (same title and role): the newest session is the flow
-    const newest = new Map<string, RawJourney>();
+    const { nodes } = await ctx.kb.loadAll();
+    // the same workflow recorded again (same title and role): the newest session is the flow. The autopilot's
+    // walks of a module are merged instead: each walked only what the earlier ones had not
+    const pages = new Set(nodes.filter((n) => n.fm.type === "Page" && n.fm.status !== "stale" && n.fm.status !== "deprecated").map((n) => n.fm.id));
+    const same = new Map<string, RawJourney[]>();
     for (const j of journeys) {
       if (!j.session) continue;
-      const k = `${j.title.toLowerCase()}|${j.role ?? ""}`;
-      const cur = newest.get(k);
-      if (!cur || cur.session!.recordedAt < j.session.recordedAt) newest.set(k, j);
+      const k = `${j.title.toLowerCase()}|${j.role ?? ""}|${j.session.mode === "auto"}`;
+      same.set(k, [...(same.get(k) ?? []), j]);
     }
-    for (let i = journeys.length - 1; i >= 0; i--) {
-      const j = journeys[i]!;
-      if (j.session && newest.get(`${j.title.toLowerCase()}|${j.role ?? ""}`) !== j) journeys.splice(i, 1);
-    }
+    const flows = [...same.values()].map((js) => (js[0]!.session!.mode === "auto" ? mergeWalks(js, (p) => pages.has(p)) : js.reduce((a, b) => (b.session!.recordedAt > a.session!.recordedAt ? b : a))));
+    journeys.splice(0, journeys.length, ...journeys.filter((j) => !j.session), ...flows);
 
-    const { nodes } = await ctx.kb.loadAll();
     const shots: { path: string; from: string }[] = [];
     const drafts = toDrafts(journeys, nodes, warnings, { shots, screenshotsInKb: o.screenshotsInKb ?? o.valuesInKb === "real" });
     const assets: { path: string; data: Uint8Array }[] = [];
@@ -208,13 +212,13 @@ export const journeysPlugin = definePlugin({
       }
     }
     ctx.log(`${journeys.length} journeys from ${testFileCount} test files, ${recordingCount} recordings and ${sessionCount} recorded sessions`);
-    const flows = drafts.filter((d) => d.type === "UserFlow");
-    const steps = flows.flatMap((f) => (f.attrs?.steps ?? []) as FlowStep[]);
+    const made = drafts.filter((d) => d.type === "UserFlow");
+    const steps = made.flatMap((f) => (f.attrs?.steps ?? []) as FlowStep[]);
     return {
       drafts,
       warnings,
       assets,
-      stats: { testFiles: testFileCount, recordings: recordingCount, sessions: sessionCount, flows: flows.length, steps: steps.length, matched: steps.filter((s) => !s.unmatched).length },
+      stats: { testFiles: testFileCount, recordings: recordingCount, sessions: sessionCount, flows: made.length, steps: steps.length, matched: steps.filter((s) => !s.unmatched).length },
     };
   },
 });
@@ -340,6 +344,7 @@ function linkSteps(j: RawJourney, kb: Kb): FlowStep[] {
     ...(s.key ? { key: s.key } : {}),
     ...(s.ui?.length ? { ui: s.ui } : {}),
     ...(s.tab ? { tab: s.tab } : {}),
+    ...(s.part !== undefined && s.n ? { from: { part: s.part, n: s.n } } : {}),
   });
   // each tab is on a page of its own
   const pageIn = new Map<number, string | undefined>();
@@ -442,7 +447,7 @@ export function toDrafts(
           continue;
         }
         const rel = `flows/${id}/${String(shown).padStart(3, "0")}${path.extname(s.shot) || ".jpg"}`;
-        out.shots.push({ path: rel, from: path.join(j.session.dir, s.shot) });
+        out.shots.push({ path: rel, from: path.resolve(j.session.dir, s.shot) });
         s.shot = pluginAssetPath(JOURNEYS_PLUGIN_ID, rel);
       }
     }
@@ -461,6 +466,14 @@ export function toDrafts(
     const unmatched = steps.filter((s) => s.unmatched).length;
     if (unmatched === steps.length) warnings.push(`${where}: “${j.title}” matches nothing in the KB (run static discovery first?)`);
     const attrs: Record<string, unknown> = { source: j.source, file: j.file, steps };
+    // the code it was recorded against, for the pages it is about
+    const code = j.session?.code ?? j.code;
+    if (code) {
+      const about = [...new Set([...steps.map((s) => s.page), ...(j.session?.walk ?? []).map((w) => w.page)])].filter((p): p is string => !!p && !!code[p]).sort();
+      if (about.length) attrs.code = Object.fromEntries(about.map((p) => [p, code[p]!]));
+    }
+    if (j.session?.walk?.length) attrs.walk = walkedAttrs(j.session.walk);
+    if (j.session?.parts) attrs.parts = j.session.parts;
     if (j.session) {
       attrs.recordedAt = j.session.recordedAt;
       attrs.durationMs = j.session.durationMs;
@@ -472,7 +485,7 @@ export function toDrafts(
     if (j.line) attrs.line = j.line;
     if (j.role) attrs.role = j.role;
     if (j.outcome) attrs.outcome = j.outcome;
-    const evidence = j.test ? { code: [where] } : { runtime: [`recorded in ${j.file}`] };
+    const evidence = j.test ? { code: [where] } : { runtime: (j.session?.parts?.map((p) => p.file) ?? [j.file]).map((f) => `recorded in ${f}`) };
     drafts.push({
       id,
       type: "UserFlow",
@@ -567,6 +580,7 @@ function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
     `${ses?.mode === "auto" ? "Autopilot walk" : ses?.mode === "test" ? "Journey test run" : SOURCE_NAME[j.source]} \`${j.file}\``,
     j.role ? `as **${escapeMd(j.role)}**` : "",
     ses?.recordedAt ? `on ${ses.recordedAt.slice(0, 10)}` : "",
+    ses?.parts ? `with ${ses.parts.length - 1} earlier walk${ses.parts.length === 2 ? "" : "s"} (each page as last walked)` : "",
   ].filter(Boolean);
   const facts = [
     ses ? clock(ses.durationMs) : "",

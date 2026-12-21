@@ -9,14 +9,16 @@
  * `avoid` are never clicked, and forms are never submitted.
  */
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import type { Browser, Page } from "playwright-core";
 import type { KbNode } from "@kbx/spec";
 import { launch, loadPlaywright, login, NEEDS_PLAYWRIGHT, type RoleLogin } from "../runtime/plugin.js";
 import { globMatch, matchRoute, templateRegex, type Routable } from "../runtime/routes.js";
 import { CONTINUE_BINDING, loginPromptScript } from "./inject.js";
+import { codePrints, gapsOf, shownOn, type CoveredPage, type GapPage, type GapWalk } from "./coverage.js";
 import { appLabels } from "./mask.js";
+import type { WalkedPage } from "./session.js";
 import { recordSession, type RecordOptions, type RecordResult } from "./recorder.js";
 
 // ---------------------------------------------------------------- planning the walk (pure)
@@ -52,13 +54,6 @@ export function planWalk(nodes: KbNode[], o: { only?: string[]; avoid?: string; 
   const avoid = new RegExp(o.avoid ?? DEFAULT_AVOID, "i");
   const live = (n: KbNode) => n.fm.status !== "deprecated" && n.fm.status !== "stale";
   const pages = nodes.filter((n) => n.fm.type === "Page" && typeof n.fm.attrs.route === "string" && live(n));
-  // components shown on a page (renders, transitively), and the actions in them
-  const shown = (page: KbNode) => {
-    const set = new Set([page.fm.id]);
-    const stack = [page.fm.id];
-    while (stack.length) for (const c of byId.get(stack.pop()!)?.fm.edges.renders ?? []) if (!set.has(c)) set.add(c), stack.push(c);
-    return set;
-  };
   const acts = nodes.filter((n) => n.fm.type === "Interaction" && live(n));
   const safeAction = (a: KbNode): WalkAction | undefined => {
     const label = ((a.fm.attrs.element ?? {}) as { label?: string }).label?.trim();
@@ -72,7 +67,7 @@ export function planWalk(nodes: KbNode[], o: { only?: string[]; avoid?: string; 
     return changes ? undefined : { id: a.fm.id, label };
   };
   const walkPage = (p: KbNode): WalkPage => {
-    const here = shown(p);
+    const here = shownOn(p, byId);
     const actions = acts
       .filter((a) => (a.fm.edges.part_of ?? []).some((x) => here.has(x)))
       .map(safeAction)
@@ -159,6 +154,12 @@ export interface AutopilotOptions extends Omit<RecordOptions, "title" | "drive" 
   testEnvironment?: boolean;
   /** Tests: log in for the person (the prompt is shown all the same). */
   onLogin?: (page: Page) => Promise<void>;
+  /** Walk everything again, also what is already recorded. */
+  full?: boolean;
+  /** The app has at most one role: recordings that name none count for it. */
+  soleRole?: boolean;
+  /** Is a recording's file on this machine? Default: looked for in `dir`. */
+  hasSession?: (file: string) => boolean;
   /** How long to wait for the person to log in (default 10 minutes). */
   loginTimeoutMs?: number;
 }
@@ -168,7 +169,20 @@ export interface AutopilotResult {
   /** Saved login used (or written) for the role. */
   auth?: string;
   stoppedBy: RecordResult["stoppedBy"];
-  plan: ModuleWalk[];
+  /** What was (to be) walked, and why. */
+  plan: GapWalk[];
+  /** Pages left out: recorded already. */
+  covered: CoveredPage[];
+}
+
+/** What a walk would do now: pages to walk with the reason for each, and pages recorded already. */
+export async function planGaps(o: Pick<AutopilotOptions, "nodes" | "modules" | "repo" | "dir" | "avoid" | "maxPagesPerModule" | "maxActionsPerPage" | "full" | "soleRole" | "hasSession" | "sampleIds" | "code"> & { role?: { name: string } }) {
+  const plan = planWalk(o.nodes, { only: o.modules, avoid: o.avoid, maxPagesPerModule: o.maxPagesPerModule, maxActionsPerPage: o.maxActionsPerPage });
+  if (!plan.length) throw new Error(o.modules?.length ? `no module named ${o.modules.join(", ")} with pages in the KB` : "the KB has no pages with routes to walk: run kbx discover first");
+  const code = o.code ?? (await codePrints(o.nodes, o.repo));
+  if (o.full) return { code, todo: plan.map((m): GapWalk => ({ ...m, pages: m.pages.map((p) => ({ ...p, how: "all", why: "everything is walked again" })) })), covered: [], actionsDone: new Set<string>() };
+  const hasSession = o.hasSession ?? ((file: string) => existsSync(path.join(o.dir, ...file.replace(/\\/g, "/").split("/").slice(-2))));
+  return { code, ...gapsOf(plan, o.nodes, { prints: code, role: o.role?.name, soleRole: o.soleRole, hasSession, sampleIds: o.sampleIds }) };
 }
 
 const DEFAULT_LOGIN_PATHS = ["/login", "/signin", "/sign-in", "/auth/**", "/account/login", "/users/sign_in"];
@@ -272,11 +286,14 @@ export async function ensureLogin(browser: Browser, o: AutopilotOptions, log: (m
 
 // ---------------------------------------------------------------- walking
 
+type Misses = NonNullable<NonNullable<RecordOptions["extra"]>["unreached"]>;
+
 export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
   const log = o.log ?? (() => {});
   if (o.allowMutations && o.testEnvironment !== true) throw new Error('allowMutations lets the autopilot change data; it is only accepted together with "testEnvironment": true');
-  const plan = planWalk(o.nodes, { only: o.modules, avoid: o.avoid, maxPagesPerModule: o.maxPagesPerModule, maxActionsPerPage: o.maxActionsPerPage });
-  if (!plan.length) throw new Error(o.modules?.length ? `no module named ${o.modules.join(", ")} with pages in the KB` : "the KB has no pages with routes to walk: run kbx discover first");
+  const { todo: plan, covered, actionsDone, code } = await planGaps(o);
+  if (covered.length) log(`${covered.length} page(s) recorded already and unchanged: left out`);
+  if (!plan.length) return { sessions: [], stoppedBy: "done", plan, covered };
   if (!(await loadPlaywright([o.repo]))) throw new Error(NEEDS_PLAYWRIGHT);
   const browser = await launch({ browser: o.browser, headless: o.headless ?? false }, log, o.repo);
   const base = new URL(o.baseUrl);
@@ -286,12 +303,24 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
   const lists = new Map<string, string[]>();
   const labels = appLabels(o.nodes);
   const allRoutes: Routable[] = o.nodes.filter((n) => n.fm.type === "Page" && typeof n.fm.attrs.route === "string").map((n) => ({ id: n.fm.id, template: n.fm.attrs.route as string }));
+  // pages that may link to a page with an id: visited for the id even when they are recorded already
+  const everyPage = planWalk(o.nodes, { avoid: o.avoid }).flatMap((m) => m.pages.map((p) => ({ ...p, module: m.id })));
+  const byId = new Map(o.nodes.map((n) => [n.fm.id, n]));
+  const helpersOf = (p: WalkPage, module: string) => {
+    const plain = everyPage.filter((x) => !x.params && x.id !== p.id);
+    const near = plain.filter((x) => x.route.length > 1 && p.route.startsWith(`${x.route}/`)).sort((a, b) => b.route.length - a.route.length);
+    const links = plain.filter((x) => (byId.get(x.id)?.fm.edges.navigates_to ?? []).includes(p.id));
+    return [...new Set([...near, ...links, ...plain.filter((x) => x.module === module)])].slice(0, 6);
+  };
+  const visited = new Set<string>();
+  const idFor = (route: string) => fillRoute(route, samples, o.sampleIds) ?? routeFromLists(route, lists);
   try {
     const auth = await ensureLogin(browser, o, log);
     for (const [i, mod] of plan.entries()) {
       if (o.signal?.aborted) break;
       log(`module ${i + 1}/${plan.length}: ${mod.title} (${mod.pages.length} pages)`);
-      const extra: NonNullable<RecordOptions["extra"]> = { module: mod.id, unreached: [] };
+      const walk: WalkedPage[] = [];
+      const extra: NonNullable<RecordOptions["extra"]> = { module: mod.id, unreached: [], walk };
       const r = await recordSession({
         ...o,
         title: `Walk: ${mod.title}`,
@@ -301,6 +330,7 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
         role: auth ? { name: o.role?.name ?? "default", storageState: auth } : o.role ? { name: o.role.name } : undefined,
         blockMutations: !o.allowMutations,
         extra,
+        code,
         async drive(c) {
           c.page.on("response", (res) => {
             const req = res.request();
@@ -317,56 +347,73 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
           });
           await c.start();
           const unreached = extra.unreached!;
-          for (const [k, p] of mod.pages.entries()) {
+          const visit = async (p: WalkPage, how: WalkedPage["how"]) => {
+            const miss = (why: string) => void unreached.push({ path: p.route, why, page: p.id, ...(code[p.id] ? { code: code[p.id] } : {}) });
+            const target = idFor(p.route);
+            if (!target) return miss("needs an id: no earlier page linked to one or listed one; set record.sampleIds");
+            const entry: WalkedPage = { page: p.id, how: "miss", from: c.elapsed, done: false, clicked: [], absent: [] };
+            walk.push(entry);
+            const res = await c.page.goto(new URL(target, base).href, { waitUntil: "domcontentloaded", timeout: o.pageTimeoutMs ?? 20_000 }).catch((e: Error) => e);
+            if (res instanceof Error) return miss(`did not load (${res.message.split("\n")[0]})`);
+            // an error page answers with its own status (/404, /500): reached
+            if (res && res.status() >= 400 && !p.route.split("/").includes(String(res.status()))) return miss(`HTTP ${res.status()}`);
+            await c.settle();
+            const now = new URL(c.page.url()).pathname;
+            if (now !== new URL(target, base).pathname && (o.loginPaths ?? DEFAULT_LOGIN_PATHS).some((g) => globMatch(g, now))) return miss(`turned away (sent to ${now})`);
+            if (!templateRegex(p.route).test(now) && matchRoute(now, allRoutes)?.id !== p.id) miss(`redirected to ${now}`);
+            entry.how = how;
+            visited.add(p.id);
+            await scrollThrough(c.page, () => c.settle());
+            await harvest(c.page, base, allRoutes, samples);
+            if (how !== "helper")
+              for (const a of p.actions) {
+                if (!c.recording || c.takeSkip()) break;
+                while (c.paused && c.recording) await c.page.waitForTimeout(300);
+                // a menu every page has is opened on the first one only
+                if (!o.full && actionsDone.has(a.id)) continue;
+                const clicked = await openOnce(c.page, a.label, target, base, () => c.settle());
+                if (!c.recording) break;
+                (clicked ? entry.clicked : entry.absent).push(a.id);
+                if (clicked) actionsDone.add(a.id);
+              }
+            entry.done = c.recording;
+          };
+          for (const [k, p] of (mod.pages as GapPage[]).entries()) {
             if (!c.recording) return;
             while (c.paused && c.recording) await c.page.waitForTimeout(300);
             c.takeSkip();
-            const target = fillRoute(p.route, samples, o.sampleIds) ?? routeFromLists(p.route, lists);
-            if (!target) {
-              unreached.push({ path: p.route, why: "needs an id: no earlier page linked to one or listed one; set record.sampleIds" });
-              continue;
-            }
             c.say(`page ${k + 1}/${mod.pages.length}`);
-            const res = await c.page.goto(new URL(target, base).href, { waitUntil: "domcontentloaded", timeout: o.pageTimeoutMs ?? 20_000 }).catch((e: Error) => e);
-            if (res instanceof Error) {
-              unreached.push({ path: p.route, why: `did not load (${res.message.split("\n")[0]})` });
-              continue;
+            for (const h of idFor(p.route) ? [] : helpersOf(p, mod.id)) {
+              if (visited.has(h.id)) continue;
+              if (!c.recording) return;
+              await visit(h, "helper");
+              if (idFor(p.route)) break;
             }
-            // an error page answers with its own status (/404, /500): reached
-            if (res && res.status() >= 400 && !p.route.split("/").includes(String(res.status()))) {
-              unreached.push({ path: p.route, why: `HTTP ${res.status()}` });
-              continue;
-            }
-            await c.settle();
-            const now = new URL(c.page.url()).pathname;
-            if (now !== new URL(target, base).pathname && (o.loginPaths ?? DEFAULT_LOGIN_PATHS).some((g) => globMatch(g, now))) {
-              unreached.push({ path: p.route, why: `turned away (sent to ${now})` });
-              continue;
-            }
-            if (!templateRegex(p.route).test(now) && matchRoute(now, allRoutes)?.id !== p.id) {
-              unreached.push({ path: p.route, why: `redirected to ${now}` });
-            }
-            await scrollThrough(c.page, () => c.settle());
-            await harvest(c.page, base, allRoutes, samples);
-            for (const a of p.actions) {
-              if (!c.recording || c.takeSkip()) break;
-              while (c.paused && c.recording) await c.page.waitForTimeout(300);
-              await openOnce(c.page, a.label, target, base, () => c.settle());
-            }
+            await visit(p, p.how);
           }
           c.say(undefined);
         },
       });
-      sessions.push(r);
+      // tried again what failed before, and it failed the same way: nothing new to keep
+      if (!o.full && r.stoppedBy === "done" && !walk.some((w) => w.how === "all" || w.how === "rest") && sameMisses(o.nodes, mod.id, o.role?.name, extra.unreached!)) await rm(r.dir, { recursive: true, force: true });
+      else sessions.push(r);
       if (r.stoppedBy !== "done") {
         stoppedBy = r.stoppedBy;
         break;
       }
     }
-    return { sessions, auth, stoppedBy, plan };
+    return { sessions, auth, stoppedBy, plan, covered };
   } finally {
     await browser.close().catch(() => {});
   }
+}
+
+/** Does the module's flow in this role already say these pages, with this code, could not be reached for these reasons? */
+function sameMisses(nodes: KbNode[], module: string, role: string | undefined, now: Misses): boolean {
+  const had = nodes
+    .filter((n) => n.fm.type === "UserFlow" && n.fm.attrs.mode === "auto" && n.fm.attrs.module === module && (n.fm.attrs.role ?? "default") === (role ?? "default"))
+    .flatMap((n) => (n.fm.attrs.unreached ?? []) as Misses);
+  return now.every((u) => had.some((x) => x.path === u.path && x.why === u.why && x.code === u.code));
 }
 
 /** Scroll to the bottom in steps (lazy lists, charts below the fold), then back to the top. */
@@ -402,8 +449,8 @@ async function harvest(page: Page, base: URL, routes: Routable[], samples: Map<s
   }
 }
 
-/** Open a tab, menu or dialog once by its label, then close it again (Escape, or back to the page). */
-async function openOnce(page: Page, label: string, pagePath: string, base: URL, settle: () => Promise<void>) {
+/** Open a tab, menu or dialog once by its label, then close it again (Escape, or back to the page). False: not on the page, or not to be pressed. */
+async function openOnce(page: Page, label: string, pagePath: string, base: URL, settle: () => Promise<void>): Promise<boolean> {
   const exact = { name: label, exact: true };
   const candidates = [page.getByRole("tab", exact), page.getByRole("button", exact), page.getByRole("menuitem", exact), page.getByRole("link", exact), page.getByText(label, { exact: true })];
   for (const loc of candidates) {
@@ -413,13 +460,14 @@ async function openOnce(page: Page, label: string, pagePath: string, base: URL, 
     const submits = await el
       .evaluate((n) => !!n.closest("form") && (n.tagName === "BUTTON" || n.tagName === "INPUT") && (n as HTMLButtonElement).type === "submit")
       .catch(() => true);
-    if (submits) return;
+    if (submits) return false;
     const before = page.url();
     await el.click({ timeout: 3_000 }).catch(() => {});
     await settle();
     if (page.url() !== before) await page.goto(new URL(pagePath, base).href, { waitUntil: "domcontentloaded" }).catch(() => {});
     else await page.keyboard.press("Escape").catch(() => {});
     await settle();
-    return;
+    return true;
   }
+  return false;
 }

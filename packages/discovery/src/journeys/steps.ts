@@ -3,7 +3,7 @@
  * Typed values in tests, HAR files and traces, headers, cookies and query strings are never kept: a
  * step records *where* the user acted. Sessions from `kbx record` add what was entered, masked.
  */
-import type { UiChange } from "../record/session.js";
+import type { UiChange, WalkedPage } from "../record/session.js";
 
 export interface Target {
   /** Accessible name / visible text / label, e.g. "Save". */
@@ -38,6 +38,9 @@ export interface Timed {
   ui?: UiChange[];
   /** The browser tab, when a recording used more than one. */
   tab?: number;
+  /** Its number in the recording, and which of the merged walks it is from (RawJourney.session.parts). */
+  n?: number;
+  part?: number;
 }
 
 export type RawStep = Timed &
@@ -64,6 +67,8 @@ export interface RawJourney {
   outcome?: { status: string; error?: string; durationMs?: number; ranAt?: string };
   /** Extra nodes the test verifies (a generated test's feature, the criteria it covers). */
   verifies?: string[];
+  /** Fingerprints of the code behind the pages when it was recorded (codePrints). */
+  code?: Record<string, string>;
   /** A kbx recorded session: actions were observed, not inferred from requests. */
   session?: {
     /** Absolute folder of the session (screenshots are relative to it). */
@@ -73,8 +78,13 @@ export interface RawJourney {
     durationMs: number;
     baseUrl?: string;
     background: { method: string; path: string; status?: number; count: number; p95Ms?: number }[];
-    unreached?: { path: string; why: string }[];
+    unreached?: { path: string; why: string; page?: string; code?: string }[];
     module?: string;
+    /** Autopilot: the pages walked. Merged walks: of all of them. */
+    walk?: WalkedPage[];
+    code?: Record<string, string>;
+    /** The walks this one was merged from, oldest first. */
+    parts?: { file: string; recordedAt: string }[];
     raw: { trace: boolean; har: boolean; video: boolean };
   };
 }

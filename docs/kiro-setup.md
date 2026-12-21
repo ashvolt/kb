@@ -474,6 +474,14 @@ At the end it lists the pages it could not reach, and why:
 
 To walk one module only: `kbx record --auto MOD-orders --role user`.
 
+**Running it again.** The same command walks only what is missing: pages never recorded, pages whose code changed, pages that failed last time. Your own recordings (Step 19) count too. To see the list first:
+
+```powershell
+kbx record --auto --dry-run --role user
+```
+
+After a change in data, settings or server code, which kbx cannot see in a page's code, add `--full` to walk everything. Keep the `.kbx\recordings` folder: the flow pages are built from it.
+
 ### Step 19. Record your main workflows
 
 The walk in Step 18 shows which screens open. It does not show how people work, so its walks don't count as evidence when kbx groups features. Record the 3 to 5 workflows that matter most:

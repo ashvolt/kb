@@ -30,9 +30,11 @@ export { readRepoFacts, stackTable, type RepoFacts, type StackItem } from "./doc
 export { debugLog, debugOn } from "@kbx/llm";
 export { recordSession, sessionSummary, showTrace, type RecordOptions, type RecorderControl, type RecordResult } from "./record/recorder.js";
 export { appLabels, maskValue } from "./record/mask.js";
-export { buildRecording, DETAILS_FILE, type SessionDetails, type UiChange, buildSession, canonicalJson, listSessions, readSession, writeSession, newSessionDir, slugOf, SESSION_SUFFIX, type RecordedSession, type SessionStep, type CallInfo, type RawEvent, type RawCall, type SessionListing } from "./record/session.js";
+export { buildRecording, DETAILS_FILE, type SessionDetails, type UiChange, buildSession, canonicalJson, listSessions, readSession, writeSession, newSessionDir, slugOf, SESSION_SUFFIX, type RecordedSession, type SessionStep, type WalkedPage, type CallInfo, type RawEvent, type RawCall, type SessionListing } from "./record/session.js";
 export { injectScript } from "./record/inject.js";
 export { parseSession } from "./journeys/recordings.js";
-export { autopilot, planWalk, fillRoute, routeFromLists, idsOfList, ensureLogin, DEFAULT_AVOID as AUTOPILOT_AVOID, type AutopilotOptions, type AutopilotResult, type ModuleWalk } from "./record/autopilot.js";
+export { codePrints, gapsOf, type Gaps, type GapPage, type GapWalk, type CoveredPage, type CoverageOptions } from "./record/coverage.js";
+export { mergeWalks } from "./journeys/merge.js";
+export { autopilot, planGaps, planWalk, fillRoute, routeFromLists, idsOfList, ensureLogin, DEFAULT_AVOID as AUTOPILOT_AVOID, type AutopilotOptions, type AutopilotResult, type ModuleWalk } from "./record/autopilot.js";
 export { generateJourneyTests, journeyFacts, checkTest, fixRoles, fixDialogs, unknownRoles, parsePlan, renderSpec, readStamp, targetFeatures, JOURNEY_PROMPT_VERSION, type GenerateReport as JourneyGenerateReport, type PlanTest } from "./journeys/generate.js";
-export { runJourneyTests, journeyRunCommand, reportDirOf, RESULTS_FILE, type RunJourneysOptions } from "./journeys/run.js";
+export { runJourneyTests, journeyRunCommand, reportDirOf, CODE_FILE, RESULTS_FILE, type RunJourneysOptions } from "./journeys/run.js";

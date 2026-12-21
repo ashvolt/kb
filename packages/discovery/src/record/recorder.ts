@@ -60,7 +60,9 @@ export interface RecordOptions {
   /** Stop when aborted (Ctrl+C): what was recorded so far is written. */
   signal?: AbortSignal;
   /** Extra fields for the session (autopilot: module, unreached). Read when the session is written. */
-  extra?: Pick<RecordedSession, "module" | "unreached">;
+  extra?: Pick<RecordedSession, "module" | "unreached" | "walk">;
+  /** Fingerprints of the code behind the pages (codePrints): tells later whether this recording is still current. */
+  code?: Record<string, string>;
   /** A browser that is already running (the autopilot walks several modules in one window). Not closed. */
   launched?: Browser;
   /** Block POST/PUT/PATCH/DELETE (recorded as failed "blocked"): the autopilot never changes data. */
@@ -86,6 +88,8 @@ export interface RecorderControl {
   /** Paused from the panel: the autopilot waits. */
   readonly paused: boolean;
   readonly recording: boolean;
+  /** ms since Start. */
+  readonly elapsed: number;
 }
 
 export interface RecordResult {
@@ -265,13 +269,16 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       }, 3000).unref();
     };
 
+    let starting = false;
     const start = async () => {
-      if (recording) return;
+      if (recording || starting) return;
+      starting = true;
+      // before the clock: on a busy machine this takes seconds, and the first screen would seem to come late
+      if (keepRaw.trace) await context!.tracing.start({ screenshots: true, snapshots: true }).catch(() => {});
       recording = true;
       paused = false;
       startedAt = Date.now();
       message = undefined;
-      if (keepRaw.trace) await context!.tracing.start({ screenshots: true, snapshots: true }).catch(() => {});
       // the screen the session starts on, in the tab the person is in
       const page = active;
       const at = page.isClosed() ? undefined : whereIs(page);
@@ -461,6 +468,9 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       get recording() {
         return recording && !stoppedAt;
       },
+      get elapsed() {
+        return startedAt ? Date.now() - startedAt : 0;
+      },
     };
     if (o.drive) {
       await Promise.race([o.drive(control), stopped]);
@@ -519,6 +529,7 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       kbxVersion: o.kbxVersion,
       keepBaseUrl: o.keepBaseUrl,
       ...o.extra,
+      code: o.code,
     });
     // screenshots no step points at (a duplicate route report) are removed
     const used = new Set(session.steps.map((s) => s.shot).filter(Boolean));

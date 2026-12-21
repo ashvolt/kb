@@ -389,8 +389,8 @@ test("workflow report: masked from the KB; real values, API data and screenshots
     { n: 5, kind: "call", text: "POST /api/teams/:param/invites (201)", endpoint: "API-get-orders", status: 201, ms: 40, causedBy: 4, sends: ["email: string"], returns: ["id: number"] },
     { n: 6, kind: "call", text: "GET /api/users/me (200)", status: 200, causedBy: 4 },
   ];
-  const attrs = { source: "recording", file: ".kbx/recordings/2027-01-15-invite/invite.kbx-session.json", recordedAt: at, durationMs: 4000, role: "admin", steps };
-  const open = async (opts) => {
+  const first = { source: "recording", file: ".kbx/recordings/2027-01-15-invite/invite.kbx-session.json", recordedAt: at, durationMs: 4000, role: "admin", steps };
+  const open = async (opts, attrs = first) => {
     const s = await setup(opts);
     await mkdir(path.join(s.kb, "functional/flows"), { recursive: true });
     await writeFile(path.join(s.kb, "functional/flows/FLOW-invite.md"), `---\nid: FLOW-invite\ntype: UserFlow\ntitle: Invite\nstatus: draft\nconfidence: 0.5\norigin: discovery.journeys\nattrs: ${JSON.stringify(attrs)}\n---\n\n# Invite\n`);
@@ -421,6 +421,25 @@ test("workflow report: masked from the KB; real values, API data and screenshots
   assert.doesNotMatch(masked, /bob@|"shot"|"request"|"url"/);
   assert.match(masked, /b\*\*\*@acme\.com/);
   assert.equal((await req("/api/report/API-get-orders")).status, 404);
+
+  // merged walks: each step's values and screenshot come from the recording it is from
+  const dir2 = path.join(rec, "2027-01-16-invite");
+  await mkdir(path.join(dir2, "raw"), { recursive: true });
+  await mkdir(path.join(dir2, "shots"));
+  await writeFile(path.join(dir2, "shots/001.jpg"), "second");
+  await writeFile(path.join(dir2, "invite.kbx-session.json"), JSON.stringify({ kbxSession: 1, startedAt: "2027-01-16T10:00:00.000Z", steps: [{ n: 1, kind: "open", shot: "shots/001.jpg" }] }));
+  await writeFile(path.join(dir2, "raw/details.json"), JSON.stringify({ kbxDetails: 1, steps: [{ n: 1, heading: "Teams" }], calls: [] }));
+  const parts = [{ file: first.file, recordedAt: at }, { file: first.file.replace("01-15", "01-16"), recordedAt: "2027-01-16T10:00:00.000Z" }];
+  const mergedSteps = [
+    { n: 1, kind: "open", text: "open /teams", screen: "Teams", t: 0, from: { part: 1, n: 1 } },
+    { n: 2, kind: "fill", text: "fill “Email”", value: "b***@acme.com", t: 1000, from: { part: 0, n: 2 } },
+  ];
+  const walks = await open({ recordingsDir: rec }, { ...first, parts, steps: mergedSteps });
+  const m = await (await walks("/api/report/FLOW-invite?values=real")).json();
+  assert.deepEqual(m.entered.map((e) => [e.field, e.value]), [["Email", "bob@acme.com"]]);
+  assert.equal(await (await walks("/api/report/FLOW-invite/shot/1")).text(), "second");
+  const lost = await open({ recordingsDir: rec }, { ...first, parts: [parts[0], { ...parts[1], recordedAt: at }], steps: mergedSteps });
+  assert.equal((await (await lost("/api/report/FLOW-invite?values=real")).json()).realAvailable, false, "one of the recordings is not the one merged");
 
   // shared with others: the machine's own files are out of reach, whatever is asked
   const shared = await open({ recordingsDir: rec, host: "0.0.0.0" });

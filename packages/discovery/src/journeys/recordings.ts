@@ -227,7 +227,7 @@ export function parseSession(json: string, file: string, absFile: string, values
   const steps: RawStep[] = [];
   const markAt = new Map(s.marks.map((m) => [m.atStep, m.label]));
   for (const x of s.steps) {
-    const timed = { t: x.t, ...(x.shot ? { shot: x.shot } : {}), ...(markAt.has(x.n) ? { mark: markAt.get(x.n) } : {}), ...(x.shows?.length ? { shows: x.shows } : {}), ...(x.value !== undefined ? { value: x.value } : {}), ...(x.key ? { key: x.key } : {}), ...(x.ui?.length ? { ui: x.ui } : {}), ...(x.tab ? { tab: x.tab } : {}) };
+    const timed = { n: x.n, t: x.t, ...(x.shot ? { shot: x.shot } : {}), ...(markAt.has(x.n) ? { mark: markAt.get(x.n) } : {}), ...(x.shows?.length ? { shows: x.shows } : {}), ...(x.value !== undefined ? { value: x.value } : {}), ...(x.key ? { key: x.key } : {}), ...(x.ui?.length ? { ui: x.ui } : {}), ...(x.tab ? { tab: x.tab } : {}) };
     const screen = x.heading ?? x.title;
     if (x.kind === "open") steps.push({ kind: "open", path: scrubPath(x.path ?? "/"), ...timed, ...(screen ? { screen } : {}) });
     else if (x.kind === "see")
@@ -270,6 +270,8 @@ export function parseSession(json: string, file: string, absFile: string, values
       background: s.background,
       ...(s.unreached?.length ? { unreached: s.unreached } : {}),
       ...(s.module ? { module: s.module } : {}),
+      ...(s.walk ? { walk: s.walk } : {}),
+      ...(s.code ? { code: s.code } : {}),
       raw: { trace: existsSync(path.join(raw, "trace.zip")), har: existsSync(path.join(raw, "session.har")), video: existsSync(raw) && readdirSync(raw).some((n) => n.endsWith(".webm")) },
     },
   };

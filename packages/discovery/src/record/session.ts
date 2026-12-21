@@ -108,6 +108,21 @@ export interface SessionDetails {
 }
 export const DETAILS_FILE = "details.json";
 
+/** A page the autopilot walked: where its part of the session starts, and what it tried there. */
+export interface WalkedPage {
+  /** The page's id in the KB. */
+  page: string;
+  /** all: the whole page; rest: only actions not tried before; helper: only to find an id for another page; miss: it did not come up. */
+  how: "all" | "rest" | "helper" | "miss";
+  /** ms from Start. */
+  from: number;
+  /** Not stopped halfway. */
+  done: boolean;
+  /** Actions clicked, and those not found on the page (their ids). */
+  clicked: string[];
+  absent: string[];
+}
+
 export interface BackgroundCall {
   method: string;
   path: string;
@@ -132,9 +147,14 @@ export interface RecordedSession {
   /** Calls no step caused (polling, prefetch), by method and route. */
   background: BackgroundCall[];
   /** Autopilot: pages it could not reach, and why. */
-  unreached?: { path: string; why: string }[];
+  /** `code`: the page's fingerprint at that time. */
+  unreached?: { path: string; why: string; page?: string; code?: string }[];
   /** Module the autopilot walked. */
   module?: string;
+  /** Autopilot: the pages walked, in order. */
+  walk?: WalkedPage[];
+  /** A fingerprint of the code behind each page when this was recorded (codePrints). */
+  code?: Record<string, string>;
 }
 
 // ---------------------------------------------------------------- building a session from raw capture
@@ -198,8 +218,10 @@ export interface BuildOptions {
   /** A call belongs to the last step when it starts within this many ms of it (default 1500). */
   correlateMs?: number;
   kbxVersion?: string;
-  unreached?: { path: string; why: string }[];
+  unreached?: RecordedSession["unreached"];
   module?: string;
+  walk?: WalkedPage[];
+  code?: Record<string, string>;
   /** Keep the base URL even when it is not local (record.keepBaseUrl). */
   keepBaseUrl?: boolean;
   /** Tells data from the app's own words; what the calls returned and the person typed is added to it. */
@@ -473,6 +495,8 @@ export function buildRecording(o: BuildOptions): { session: RecordedSession; det
     if (!s) continue;
     if (tab && s.tab && tab !== s.tab) ui.tab = tab;
     const list = (s.ui ??= []);
+    // a scan already running when Start is pressed tells the first screen a second time
+    if (s === steps[0] && list.some((x) => JSON.stringify(x) === JSON.stringify(ui))) continue;
     // a button that was off while the app worked is not a change
     const undone = ui.what === "enabled" || ui.what === "disabled" ? list.findIndex((x) => x.name === ui.name && x.what === (ui.what === "enabled" ? "disabled" : "enabled")) : -1;
     if (undone >= 0) {
@@ -570,8 +594,10 @@ export function buildRecording(o: BuildOptions): { session: RecordedSession; det
   if (o.kbxVersion) session.kbxVersion = o.kbxVersion;
   // route templates from the KB (/reports/:reportId): kept as written; anything else is scrubbed
   // unreached paths are the KB's own route templates (/documents/:id, /404): kept as written
-  if (o.unreached?.length) session.unreached = o.unreached.map((u) => ({ path: clip(u.path, 200)!, why: clip(u.why, 160) ?? "" }));
+  if (o.unreached?.length) session.unreached = o.unreached.map((u) => ({ path: clip(u.path, 200)!, why: clip(u.why, 160) ?? "", ...(u.page ? { page: u.page } : {}), ...(u.code ? { code: u.code } : {}) }));
   if (o.module) session.module = o.module;
+  if (o.walk) session.walk = o.walk;
+  if (o.code) session.code = o.code;
   return { session, details };
 }
 

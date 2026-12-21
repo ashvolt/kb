@@ -6,10 +6,11 @@
  */
 import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Command } from "commander";
 import pc from "picocolors";
-import { appLabels, autopilot, pickBrowser, generateJourneyTests, journeyRunCommand, listSessions, recordSession, reportDirOf, runJourneyTests, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
+import { appLabels, autopilot, CODE_FILE, codePrints, planGaps, pickBrowser, generateJourneyTests, journeyRunCommand, listSessions, recordSession, reportDirOf, runJourneyTests, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
 import { KbStore } from "@kbx/spec";
 import { loadConfig, type ResolvedConfig } from "./config.js";
 import { KBX_VERSION } from "./runinfo.js";
@@ -122,10 +123,12 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
     .option("--list", "list the recorded sessions")
     .option("--import", "import the recorded sessions (all, or the ones named) into the KB, without a browser")
     .option("--open <session>", "open a session's raw trace in the Playwright trace viewer")
-    .option("--auto", "autopilot: walk every module of the KB (or the ones named) by itself; you only log in. One session per module, nothing is changed")
+    .option("--auto", "autopilot: walk the pages of every module (or the ones named) that no recording shows yet, or whose code changed since; you only log in. One session per module, nothing is changed")
+    .option("--full", "with --auto: walk everything again, also pages already recorded and unchanged")
+    .option("--dry-run", "with --auto: show what would be walked and why, without a browser")
     .option("--headless", "no visible browser (only useful with a script driving it, or --auto with a saved or configured login)")
     .option("--yes", "record an app that is not on this machine (a shared or production system)")
-    .action(async (titleParts: string[], o: { url?: string; path?: string; role?: string; start?: string; import: boolean; raw: boolean; list?: boolean; open?: string; headless?: boolean; yes?: boolean; auto?: boolean }) => {
+    .action(async (titleParts: string[], o: { url?: string; path?: string; role?: string; start?: string; import: boolean; raw: boolean; list?: boolean; open?: string; headless?: boolean; yes?: boolean; auto?: boolean; full?: boolean; dryRun?: boolean }) => {
       const cfg = await loadConfig();
       const rc = recordConfig(cfg);
       const store = new KbStore(cfg.kbAbs);
@@ -140,11 +143,26 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
         // named sessions only
         const all = await listSessions(rc.dirAbs);
         const picked = titleParts.map((n) => all.find((s) => s.name === n || s.name.includes(n)));
+        // a walk comes with the earlier walks of its module: it holds only what they had not
+        for (const p of [...picked]) if (p?.session?.mode === "auto") picked.push(...all.filter((s) => s.session?.mode === "auto" && s.session.title === p.session!.title && s.session.role === p.session!.role && !picked.includes(s)));
         const missing = titleParts.filter((_n, i) => !picked[i]);
         if (missing.length) throw new Error(`no session named ${missing.join(", ")} in ${rel(rc.dirAbs)} (kbx record --list)`);
         return void (await importSessions(cfg, store, importJourneys, picked.map((s) => s!.dir)));
       }
 
+      const soleRole = (rc.roles?.length ?? 0) <= 1;
+      const walkOptions = {
+        modules: titleParts,
+        repo: cfg.repoAbs,
+        dir: rc.dirAbs,
+        sampleIds: rc.sampleIds,
+        maxPagesPerModule: rc.maxPagesPerModule,
+        maxActionsPerPage: rc.maxActionsPerPage,
+        avoid: rc.avoid,
+        full: o.full,
+        soleRole,
+      };
+      if (o.auto && o.dryRun) return printPlan(await planGaps({ ...walkOptions, nodes: (await store.loadAll()).nodes, role: o.role ? { name: o.role } : undefined }));
       const title = o.auto ? "autopilot" : titleParts.join(" ").trim();
       if (!title) throw new Error('name the workflow: kbx record "Create project" (or walk every module: kbx record --auto)');
       const baseUrl = o.url ?? rc.baseUrl;
@@ -174,20 +192,14 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
           console.log(`${pc.bold("kbx record --auto")}${titleParts.length ? ` ${titleParts.join(" ")}` : " every module"}${role ? pc.dim(` as ${role.name}`) : ""} ${pc.dim(base.origin)}`);
           const { nodes } = await store.loadAll();
           const a = await autopilot({
+            ...walkOptions,
             nodes,
-            modules: titleParts,
             baseUrl,
             role: role ?? (o.role ? { name: o.role } : undefined),
-            repo: cfg.repoAbs,
-            dir: rc.dirAbs,
             authDir: rc.authDir ? path.resolve(cfg.root, rc.authDir) : undefined,
             loginPaths: rc.loginPaths,
-            sampleIds: rc.sampleIds,
-            maxPagesPerModule: rc.maxPagesPerModule,
-            maxActionsPerPage: rc.maxActionsPerPage,
             pageTimeoutMs: rc.pageTimeoutMs,
             fullPage: rc.fullPage,
-            avoid: rc.avoid,
             allowMutations: rc.allowMutations,
             testEnvironment: rc.testEnvironment,
             browser: rc.browser,
@@ -208,6 +220,7 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
             signal: stop.signal,
             log: (m) => console.log(pc.dim(`  ${m}`)),
           });
+          if (!a.sessions.length && a.stoppedBy === "done") console.log(`${pc.green("✓")} nothing new to record: ${a.covered.length} page(s) recorded already and unchanged ${pc.dim("(--dry-run lists them, --full walks them again)")}`);
           for (const s of a.sessions) {
             console.log(`${pc.green("✓")} ${s.session.title}: ${sessionSummary(s.session)}`);
             for (const u of s.session.unreached ?? []) console.log(pc.yellow(`    ⚠ not reached ${u.path}: ${u.why}`));
@@ -216,6 +229,7 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
           if (doImport && a.sessions.length) await importSessions(cfg, store, importJourneys);
           return;
         }
+        const { nodes } = await store.loadAll();
         console.log(`${pc.bold("kbx record")} ${title}${role ? pc.dim(` as ${role.name}`) : ""} ${pc.dim(base.origin)}`);
         r = await recordSession({
           title,
@@ -232,7 +246,8 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
           details: o.raw,
           values: rc.values,
           appOrigins: rc.appOrigins,
-          knownLabels: appLabels((await store.loadAll()).nodes),
+          knownLabels: appLabels(nodes),
+          code: await codePrints(nodes, cfg.repoAbs),
           screenshots: rc.screenshots,
           maskSelectors: rc.maskSelectors,
           apiOrigins: rc.apiOrigins,
@@ -312,7 +327,9 @@ function registerJourneyCommands(program: Command, importJourneys: Importer) {
       const run = { repo: cfg.repoAbs, outDir: o.out, baseUrl, storageState, resultsDir, headed: o.headed, grep: o.grep, browser };
       const c = journeyRunCommand(run);
       console.log(pc.dim(`${c.cmd} ${c.args.join(" ")}`));
+      const prints = await codePrints((await store(cfg).loadAll()).nodes, cfg.repoAbs);
       const code = await runJourneyTests(run);
+      if (existsSync(resultsDir)) await writeFile(path.join(resultsDir, CODE_FILE), JSON.stringify(prints), "utf8");
       if (code !== 0) {
         console.log(pc.yellow(`⚠ some tests failed (exit ${code}): their traces are imported too, so the flows show where`));
         process.exitCode = code;
@@ -325,6 +342,20 @@ function registerJourneyCommands(program: Command, importJourneys: Importer) {
       const report = reportDirOf(resultsDir);
       if (existsSync(path.join(report, "index.html"))) console.log(pc.dim(`report: ${rel(path.join(report, "index.html"))} (npx playwright show-report ${rel(report)}, or Runtime in kbx studio)`));
     });
+}
+
+/** kbx record --auto --dry-run */
+function printPlan(g: Awaited<ReturnType<typeof planGaps>>) {
+  const n = g.todo.reduce((s, m) => s + m.pages.length, 0);
+  console.log(n ? `${pc.bold(String(n))} page(s) to walk:` : `${pc.green("✓")} nothing to walk`);
+  for (const m of g.todo) {
+    console.log(`  ${pc.bold(m.title)}`);
+    for (const p of m.pages) console.log(`    ${p.route} ${pc.dim(p.why)}`);
+  }
+  if (!g.covered.length) return;
+  console.log(`${g.covered.length} page(s) recorded already and unchanged:`);
+  const by = { person: "recorded by a person", walk: "walked", test: "tested" };
+  for (const c of g.covered) console.log(pc.dim(`    ${c.route} ${c.note ? `not reachable: ${c.note}` : by[c.by]} (${c.flow})`));
 }
 
 const store = (cfg: ResolvedConfig) => new KbStore(cfg.kbAbs);

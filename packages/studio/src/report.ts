@@ -115,6 +115,8 @@ interface FlowStep {
   query?: string[];
   sends?: string[];
   returns?: string[];
+  /** Merged walks: which one (attrs.parts), and the step's number there. */
+  from?: { part: number; n: number };
 }
 interface RealStep {
   n: number;
@@ -129,7 +131,7 @@ interface RealStep {
 /** What the recording's own folder adds. */
 export interface LocalRecording {
   dir: string;
-  steps: { n: number; target?: Record<string, unknown>; shot?: string; value?: string; ui?: Ui[] }[];
+  steps: { n: number; target?: Record<string, unknown>; shot?: string; value?: string; ui?: Ui[]; /** its recording's folder, for merged walks */ dir?: string }[];
   details?: { steps: RealStep[]; calls: { step: number; url?: string; request?: unknown; response?: unknown }[] };
 }
 
@@ -140,16 +142,39 @@ export const runKind = (n: KbNode): WorkflowReport["kind"] =>
 
 /** The recording a flow page was made from, when it is in this machine's recordings folder and still the same one. */
 export async function localRecording(flow: KbNode, recordingsDir: string | undefined): Promise<LocalRecording | undefined> {
-  const file = String(flow.fm.attrs.file ?? "").replace(/\\/g, "/");
-  const name = path.posix.basename(path.posix.dirname(file));
-  if (!recordingsDir || flow.fm.attrs.source !== "recording" || !/^[\w-]+$/.test(name)) return undefined;
+  if (!recordingsDir || flow.fm.attrs.source !== "recording") return undefined;
+  const shown = ((flow.fm.attrs.steps ?? []) as FlowStep[]).filter((x) => x.kind !== "call");
+  const parts = flow.fm.attrs.parts as { file: string; recordedAt: string }[] | undefined;
+  if (!parts) {
+    const r = await oneRecording(String(flow.fm.attrs.file ?? ""), flow.fm.attrs.recordedAt, recordingsDir);
+    return r?.steps.length === shown.length ? r : undefined;
+  }
+  // merged walks: each step from the walk it came from, all of them on this machine
+  const all = await Promise.all(parts.map((p) => oneRecording(p.file, p.recordedAt, recordingsDir)));
+  if (all.some((r) => !r)) return undefined;
+  const out: LocalRecording = { dir: recordingsDir, steps: [] };
+  const details = all.every((r) => r!.details) ? { steps: [] as RealStep[], calls: [] as NonNullable<LocalRecording["details"]>["calls"] } : undefined;
+  shown.forEach((s, i) => {
+    const r = s.from && all[s.from.part];
+    if (!r) return;
+    const step = r.steps.find((x) => x.n === s.from!.n);
+    if (step) out.steps.push({ ...step, n: i + 1, dir: r.dir });
+    const real = r.details?.steps.find((x) => x.n === s.from!.n);
+    if (details && real) details.steps.push({ ...real, n: i + 1 });
+    if (details) details.calls.push(...r.details!.calls.filter((c) => c.step === s.from!.n).map((c) => ({ ...c, step: i + 1 })));
+  });
+  return { ...out, ...(details ? { details } : {}) };
+}
+
+async function oneRecording(file: string, recordedAt: unknown, recordingsDir: string): Promise<LocalRecording | undefined> {
+  const name = path.posix.basename(path.posix.dirname(file.replace(/\\/g, "/")));
+  if (!/^[\w-]+$/.test(name)) return undefined;
   const dir = path.join(recordingsDir, name);
   try {
     const f = (await readdir(dir)).find((x) => x.endsWith(".kbx-session.json"));
     if (!f) return undefined;
     const s = JSON.parse(await readFile(path.join(dir, f), "utf8")) as { startedAt?: string; steps?: LocalRecording["steps"] };
-    const shown = ((flow.fm.attrs.steps ?? []) as FlowStep[]).filter((x) => x.kind !== "call").length;
-    if (!Array.isArray(s.steps) || s.steps.length !== shown || (flow.fm.attrs.recordedAt && s.startedAt !== flow.fm.attrs.recordedAt)) return undefined;
+    if (!Array.isArray(s.steps) || (recordedAt && s.startedAt !== recordedAt)) return undefined;
     const raw = path.join(dir, "raw", "details.json");
     const details = existsSync(raw) ? (JSON.parse(await readFile(raw, "utf8")) as LocalRecording["details"]) : undefined;
     return { dir, steps: s.steps, ...(details?.steps && details.calls ? { details } : {}) };
@@ -160,9 +185,10 @@ export async function localRecording(flow: KbNode, recordingsDir: string | undef
 
 /** The file of a step's screenshot in the recording's folder. */
 export function shotFile(local: LocalRecording, n: number): string | undefined {
-  const rel = local.steps.find((s) => s.n === n)?.shot;
+  const step = local.steps.find((s) => s.n === n);
+  const rel = step?.shot;
   if (!rel || !/^shots\/[\w-]+\.jpe?g$/.test(rel)) return undefined;
-  const f = path.join(local.dir, rel);
+  const f = path.join(step!.dir ?? local.dir, rel);
   return existsSync(f) ? f : undefined;
 }
 

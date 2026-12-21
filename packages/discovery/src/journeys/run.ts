@@ -24,6 +24,8 @@ export interface RunJourneysOptions {
 
 /** Playwright's JSON results of the last run, beside its traces: the journeys plugin reads each test's outcome there. */
 export const RESULTS_FILE = "results.json";
+/** Beside them: fingerprints of the code the tests ran against (codePrints). */
+export const CODE_FILE = "code.json";
 /** Playwright's HTML report of the last run (with its trace viewer): next to the results folder. */
 export const reportDirOf = (resultsDir: string) => path.join(path.dirname(resultsDir), "playwright-report");
 

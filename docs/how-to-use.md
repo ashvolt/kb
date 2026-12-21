@@ -70,7 +70,7 @@ You have code (and maybe a running test environment). kbx describes what is ther
 | 1 | Scan the code | `kbx discover` | Pages, components, user actions, form checks, API endpoints, data entities and the database, linked; the documents in `kb/_docs` |
 | 2 | Services, modules, features, capabilities | `kbx discover -p services`, then `-p features`, `-p modules`, `-p capabilities` (in this order: modules are grouped by the features they share) | The codebases and what calls what (no model), then proposed features each linked to what implements it, modules, and capabilities. Run them before `--enrich`: their prompts hold code facts only, so a rerun reuses the model's answers |
 | 3 | Plain-language text | `kbx discover --enrich` | Summaries, a use case per feature, a system overview, a "How it works" per screen (all checked against the code facts) |
-| 4 | See it running | `kbx record --auto --role <role>` | One recorded walk per module: timed flows with screenshots, the pages it could not reach |
+| 4 | See it running | `kbx record --auto --role <role>` | One recorded walk per module: timed flows with screenshots, the pages it could not reach. Run it again after code changes: it walks only what is missing |
 | 5 | Record the real workflows | `kbx record "Create project" --role <role>` | A UserFlow page per workflow: steps, API calls with timings, messages shown, screenshots, diagrams |
 | 6 | Check everything | `kbx verify` | A Verification section per page; code and recordings compared; problems to the review queue |
 | 7 | Decide | `kbx review` or `kbx studio` | Approve, reject, flag; nothing becomes "verified" without evidence |
@@ -305,6 +305,24 @@ The full example, with screenshots and diagrams, is in [reports/recorder-documen
 ### 5.6 Let kbx walk the app (autopilot)
 
 `kbx record --auto [MOD-…]` walks every module the KB knows (or the ones named), page by page, and records one session per module. You only log in.
+
+**It walks only what is missing.** A page is left out when a run in the same role already shows it and its code has not changed since. Your own recordings, earlier walks and journey tests all count. It walks:
+- a page never recorded in this role;
+- a page whose code changed since (its own files, its components and its actions);
+- a page it could not reach last time, or where a call failed. "Redirected" and "needs an id" are not tried again until the code or `sampleIds` changes;
+- actions nobody tried yet on a page that is otherwise covered.
+
+| Command | What it does |
+|---|---|
+| `kbx record --auto --dry-run` | Lists the pages it would walk and why, and those already covered. No browser |
+| `kbx record --auto` | Walks those pages |
+| `kbx record --auto --full` | Walks everything again |
+
+- **Use `--full`** after a change kbx cannot see in the page's code: data, settings, permissions, or server code.
+- **One flow per module:** a new walk is merged into the module's flow page, each page as last walked. Your own recordings are never merged; recording the same title again replaces the flow, as before.
+- **Keep `.kbx/recordings/`:** a merged flow is built from all of its walks. If one is missing on this machine, that module is walked again.
+- Recordings made with an older kbx (record step before 2.1.0, see `kbx version`) have no code version, so the first walk covers everything once.
+
 
 - **Login:**
   - with a configured role login, it logs in by itself;

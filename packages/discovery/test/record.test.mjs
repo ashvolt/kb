@@ -11,7 +11,7 @@ import path from "node:path";
 import { KbStore, getAutoBlock, reconcile } from "@kbx/spec";
 import { DataWords, fieldsOf, hasSensitive, isSensitiveName, localBody, maskValue } from "../dist/record/mask.js";
 import { seen } from "../dist/journeys/generate.js";
-import { buildRecording, buildSession, canonicalJson, journeysPlugin, listSessions, recordSession, runDiscovery, writeSession } from "../dist/index.js";
+import { gapsOf, mergeWalks, planWalk, buildRecording, buildSession, canonicalJson, journeysPlugin, listSessions, recordSession, runDiscovery, writeSession } from "../dist/index.js";
 
 const T0 = 1_800_000_000_000;
 const base = "http://localhost:4200";
@@ -262,7 +262,7 @@ test("recordSession: a driven session in a real browser; values never captured, 
 const AUTOPILOT_KB = [
   { id: "MOD-projects", type: "Module", title: "Projects" },
   { id: "MOD-reports", type: "Module", title: "Reports" },
-  { id: "PAGE-projects", type: "Page", title: "Projects", attrs: { route: "/projects" }, edges: { part_of: ["MOD-projects"], renders: ["CMP-projects"] } },
+  { id: "PAGE-projects", type: "Page", title: "Projects", attrs: { route: "/projects" }, evidence: { code: ["src/projects.ts#L1-L9"] }, edges: { part_of: ["MOD-projects"], renders: ["CMP-projects"] } },
   { id: "PAGE-project", type: "Page", title: "Project", attrs: { route: "/projects/:id" }, edges: { part_of: ["MOD-projects"] } },
   { id: "PAGE-reports", type: "Page", title: "Reports", attrs: { route: "/reports" }, edges: { part_of: ["MOD-reports"] } },
   { id: "PAGE-report", type: "Page", title: "Report", attrs: { route: "/reports/:reportId" }, edges: { part_of: ["MOD-reports"] } },
@@ -369,7 +369,7 @@ test("autopilot: pauses for login, then walks each module; ids from links; nothi
     assert.ok(proj.steps.find((s) => s.target?.label === "Details").calls.some((c) => c.path === "/api/details"));
     assert.ok(!kinds.some((k) => /Archive|Save|Sign in/.test(k)), "changing actions and submits are never clicked");
     const rep = r.sessions[1].session;
-    assert.deepEqual(rep.unreached, [{ path: "/reports/:reportId", why: "needs an id: no earlier page linked to one or listed one; set record.sampleIds" }]);
+    assert.deepEqual(rep.unreached.map(({ code, ...u }) => (assert.match(code, /^[0-9a-f]{12}$/), u)), [{ path: "/reports/:reportId", why: "needs an id: no earlier page linked to one or listed one; set record.sampleIds", page: "PAGE-report" }]);
     const mutations = seen.filter((s) => !/^(GET|HEAD|OPTIONS) /.test(s) && s !== "POST /login");
     assert.deepEqual(mutations, [], "no changing request reached the app");
     for (const s of r.sessions) assert.doesNotMatch(await readFile(s.file, "utf8"), /SECRET-/);
@@ -386,6 +386,36 @@ test("autopilot: pauses for login, then walks each module; ids from links; nothi
     const r2 = await autopilot({ ...opts, modules: ["MOD-reports"] });
     assert.equal(logins, 1);
     assert.equal(r2.sessions.length, 1);
+
+    // with the first walk in the KB: nothing to walk, no browser, no login
+    const known = async () => (await store.loadAll()).nodes;
+    const r3 = await autopilot({ ...opts, nodes: await known() });
+    assert.deepEqual([r3.sessions.length, r3.plan.length, r3.covered.map((c) => c.route).sort()], [0, 0, ["/projects", "/projects/:id", "/reports", "/reports/:reportId"]]);
+    assert.match(r3.covered.find((c) => c.id === "PAGE-report").note, /^needs an id/, "trying again would not find one");
+
+    // the code of one page changes: only that page is walked, and the module's flow keeps the others
+    await mkdir(path.join(root, "src"), { recursive: true });
+    await writeFile(path.join(root, "src", "projects.ts"), "changed");
+    const r4 = await autopilot({ ...opts, nodes: await known() });
+    assert.deepEqual(r4.plan.map((m) => m.pages.map((p) => [p.route, p.how, p.why])), [[["/projects", "all", "its code changed since it was recorded"]]]);
+    assert.equal(r4.sessions.length, 1);
+    assert.ok(!r4.sessions[0].session.steps.some((s) => s.path === "/projects/:param"));
+    await runDiscovery({ plugins: [journeysPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx") });
+    const merged = (await known()).find((n) => n.fm.id === "FLOW-walk-projects");
+    assert.equal(merged.fm.attrs.parts.length, 2);
+    assert.deepEqual([...merged.fm.edges.navigates_to].sort(), ["PAGE-project", "PAGE-projects"], "the page not walked again is still there");
+    assert.equal(merged.fm.attrs.steps.filter((s) => s.interaction === "ACT-details").length, 1, "the page walked again is not there twice");
+    assert.match(getAutoBlock(merged.body, "journey"), /with 1 earlier walk \(each page as last walked\)/);
+    assert.deepEqual((await autopilot({ ...opts, nodes: await known() })).plan, []);
+    // the code of the page that needs an id changes: tried once more, kept with the new version, then left alone
+    await writeFile(path.join(root, "src", "report.ts"), "v1");
+    const withReport = async () => (await known()).map((n) => (n.fm.id === "PAGE-report" ? { ...n, fm: { ...n.fm, evidence: { ...n.fm.evidence, code: ["src/report.ts"] } } } : n));
+    const r5 = await autopilot({ ...opts, nodes: await withReport() });
+    assert.deepEqual([r5.plan.flatMap((m) => m.pages.map((p) => p.route)), r5.sessions.length], [["/reports/:reportId"], 1]);
+    await runDiscovery({ plugins: [journeysPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx") });
+    assert.deepEqual((await autopilot({ ...opts, nodes: await withReport() })).plan, []);
+    // everything again when asked
+    assert.equal((await autopilot({ ...opts, nodes: await known(), full: true, modules: ["MOD-reports"] })).sessions.length, 1);
   } finally {
     server.close();
     await rm(root, { recursive: true, force: true });
@@ -424,6 +454,7 @@ test("buildRecording: the session is masked, the details hold the real values; E
     stoppedAt: at(60),
     events: [
       { kind: "route", t: T0, path: "/people" },
+      { kind: "ui", t: at(0.01), ui: { what: "rows", name: "People", to: 2 } },
       { kind: "ui", t: at(0.4), ui: { what: "rows", name: "People", to: 2 } },
       { kind: "dblclick", t: at(2.3), target: { label: "Jane Smith", tag: "td", row: true } },
       { kind: "click", t: at(2), target: { label: "Jane Smith", tag: "td", row: true } },
@@ -577,6 +608,7 @@ $("f").onsubmit = (e) => { e.preventDefault(); fetch("/api/invites", { method: "
           await page.locator("#email").pressSequentially("bob", { delay: 20 });
           await page.waitForTimeout(700);
           await page.locator("#email").pressSequentially("@acme.com", { delay: 20 });
+          await page.waitForTimeout(700);
           await page.selectOption("select", { label: "Admin" });
           await page.check("[name=notify]");
           if (password) await page.fill("#pw", "hunter22");
@@ -795,4 +827,68 @@ test("recordSession: another site is a step by name only; a password typed there
     server.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+// ---------------------------------------------------------------- walking only what is missing
+
+test("gapsOf: who recorded it does not matter; role, code version, failures and untried actions do", async () => {
+  const { root, nodes } = await autopilotKb();
+  try {
+    const plan = planWalk(nodes, { only: ["projects"] });
+    const prints = { "PAGE-projects": "a1", "PAGE-project": "b1" };
+    const flow = (id, attrs, steps) => ({ path: "", body: "", fm: { id, type: "UserFlow", title: id, status: "draft", edges: {}, evidence: {}, attrs: { source: "recording", mode: "manual", role: "admin", recordedAt: "2027-01-15T10:00:00Z", code: prints, steps, ...attrs } } });
+    const visit = [
+      { n: 1, kind: "open", text: "open /projects", page: "PAGE-projects" },
+      { n: 2, kind: "click", text: "click “Details”", interaction: "ACT-details" },
+      { n: 3, kind: "see", text: "arrive at /projects/:param", page: "PAGE-project" },
+      { n: 4, kind: "call", text: "GET /api/projects/:param (200)", status: 200, causedBy: 3 },
+    ];
+    const gaps = (flows, o = {}) => {
+      const g = gapsOf(plan, [...nodes, ...flows], { prints, role: "admin", ...o });
+      return [...g.todo.flatMap((m) => m.pages.map((p) => `${p.route}: ${p.why}`)), ...g.covered.map((c) => `${c.route} by ${c.by}`)];
+    };
+    assert.deepEqual(gaps([]), ["/projects: never recorded", "/projects/:id: never recorded"]);
+    assert.deepEqual(gaps([flow("FLOW-a", {}, visit)]), ["/projects by person", "/projects/:id by person"], "a person's recording counts");
+    assert.deepEqual(gaps([flow("FLOW-a", { role: "viewer" }, visit)]), ["/projects: never recorded", "/projects/:id: never recorded"], "another role may see something else");
+    assert.deepEqual(gaps([flow("FLOW-a", { role: undefined }, visit)], { soleRole: true }), ["/projects by person", "/projects/:id by person"]);
+    assert.deepEqual(gaps([flow("FLOW-a", { code: { "PAGE-projects": "a0", "PAGE-project": "b1" } }, visit)]), ["/projects: its code changed since it was recorded", "/projects/:id by person"]);
+    assert.deepEqual(gaps([flow("FLOW-a", { code: undefined }, visit)]), ["/projects: recorded without a code version", "/projects/:id: recorded without a code version"]);
+    assert.deepEqual(gaps([flow("FLOW-a", {}, visit.filter((s) => s.n !== 2))]), ["/projects: 1 action not tried yet", "/projects/:id by person"]);
+    assert.deepEqual(gaps([flow("FLOW-a", {}, visit.map((s) => (s.n === 4 ? { ...s, status: 500 } : s)))]), ["/projects/:id: a call failed on it last time", "/projects by person"]);
+    // walks: an action looked for and not there is settled; a walk whose files are elsewhere cannot be added to
+    const walked = flow("FLOW-w", { mode: "auto", file: "x/w.json", walk: { "PAGE-projects": { clicked: [], absent: ["ACT-details"] } }, unreached: [{ path: "/projects/:id", why: "HTTP 500", page: "PAGE-project" }] }, visit.slice(0, 1));
+    assert.deepEqual(gaps([walked]), ["/projects/:id: not reached last time (HTTP 500)", "/projects by walk"]);
+    const unnamed = flow("FLOW-w", { mode: "auto", file: "x/w.json", walk: { "PAGE-projects": { clicked: ["ACT-details"], absent: [] }, "PAGE-project": { clicked: [], absent: [] } } }, [{ n: 1, kind: "see", text: "arrive at /:param", unmatched: true }]);
+    assert.deepEqual(gaps([unnamed]), ["/projects by walk", "/projects/:id by walk"], "steps that name no page: the walk's own list counts");
+    assert.deepEqual(gaps([walked], { hasSession: () => false }), ["/projects: never recorded", "/projects/:id: never recorded"]);
+    assert.deepEqual(gaps([walked, flow("FLOW-a", { recordedAt: "2027-01-16T10:00:00Z" }, visit)]), ["/projects by person", "/projects/:id by person"], "a person got there since");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("mergeWalks: each page as last walked; extra actions are added; a page not reached or left halfway keeps what was known", () => {
+  const w = (page, how, from, more = {}) => ({ page, how, from, done: true, clicked: [], absent: [], ...more });
+  const see = (p, t, n) => ({ kind: n === 1 ? "open" : "see", path: p, t, n, shot: "shots/1.jpg" });
+  const click = (label, t, n) => ({ kind: "click", target: { label }, t, n });
+  const walk = (day, steps, pages, more = {}) => ({
+    title: "Walk: X", file: `${day}/x.kbx-session.json`, source: "recording", test: false, steps,
+    session: { dir: `/rec/${day}`, mode: "auto", recordedAt: `2027-01-${day}T10:00:00Z`, durationMs: 1000, background: [], walk: pages, code: { A: day, B: day }, raw: {}, ...more },
+  });
+  const first = walk("01", [see("/", 0, 1), see("/a", 100, 2), click("old", 200, 3), see("/b", 500, 4)], [w("A", "all", 100), w("B", "all", 500)]);
+  const again = walk("02", [see("/", 0, 1), see("/a", 50, 2), click("new", 90, 3), see("/b", 600, 4)], [w("A", "all", 50), w("B", "miss", 600)], { unreached: [{ path: "/b", why: "HTTP 500", page: "B" }] });
+  const rest = walk("03", [see("/", 0, 1), see("/a", 10, 2), click("more", 20, 3), see("/b", 300, 4)], [w("A", "rest", 10), w("B", "all", 300, { done: false })]);
+  const told = (m) => m.steps.map((s) => `${s.path ?? s.target.label}@${s.t}`);
+  const m2 = mergeWalks([again, first]);
+  assert.deepEqual(told(m2), ["/@0", "/a@100", "new@140", "/b@650"]);
+  assert.deepEqual(m2.session.unreached.map((u) => u.path), ["/b"]);
+  assert.deepEqual(m2.session.code, { A: "02", B: "01" });
+  assert.deepEqual(m2.steps.map((s) => [s.part, s.n]), [[0, 1], [1, 2], [1, 3], [0, 4]]);
+  assert.match(m2.steps[1].shot.replace(/\\/g, "/"), /\/rec\/02\/shots\/1\.jpg$/);
+  const m3 = mergeWalks([first, again, rest]);
+  assert.deepEqual(told(m3).map((x) => x.split("@")[0]), ["/", "/a", "new", "/a", "more", "/b"]);
+  assert.equal(m3.steps.filter((s) => s.kind === "open").length, 1);
+  const old = walk("00", [see("/a", 0, 1)], undefined, { unreached: [{ path: "/a", why: "HTTP 500" }] });
+  assert.deepEqual(mergeWalks([old, first]).session.unreached, [], "a walk of the older format says nothing beside a new one");
+  assert.deepEqual(told(mergeWalks([first, again], (p) => p !== "B")).at(-1), "new@140", "a page the KB no longer has is left out");
 });
