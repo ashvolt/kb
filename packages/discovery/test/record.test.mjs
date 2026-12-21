@@ -9,7 +9,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, getAutoBlock, reconcile } from "@kbx/spec";
-import { DataWords, fieldsOf, isSensitiveName, localBody, maskValue } from "../dist/record/mask.js";
+import { DataWords, fieldsOf, hasSensitive, isSensitiveName, localBody, maskValue } from "../dist/record/mask.js";
 import { seen } from "../dist/journeys/generate.js";
 import { buildRecording, buildSession, canonicalJson, journeysPlugin, listSessions, recordSession, runDiscovery, writeSession } from "../dist/index.js";
 
@@ -408,6 +408,8 @@ test("masking: values, the app's own words, field names; passwords never", () =>
   assert.deepEqual(localBody({ user: "jane", password: "hunter22", card: { cardNumber: "4111" } }), { user: "jane", password: "(never kept)", card: { cardNumber: "(never kept)" } });
   for (const n of ["password", "newPassword", "confirm_password", "cvv", "cardNumber", "accessToken", "otp"]) assert.ok(isSensitiveName(n), n);
   for (const n of ["description", "spin", "shipping", "passenger", "cardinality", "opinion", "name"]) assert.ok(!isSensitiveName(n), n);
+  assert.ok(hasSensitive({ user: { newPassword: "x" } }) && hasSensitive({ cardNumber: "4111" }));
+  assert.ok(!hasSensitive({ recipients: [{ token: "abc" }], password: "" }), "an app's own token does not cost the trace");
   assert.equal(seen("Save"), '"Save"');
   const re = seen("O*** (*** ####");
   assert.match("Open (Example 2027", new RegExp(re.slice(1, -1)));

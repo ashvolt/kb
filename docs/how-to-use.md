@@ -464,6 +464,7 @@ Set `discovery.options.figma.files` to a Figma file URL and `FIGMA_TOKEN`, then 
 - WYSIWYG pages, composed documents with live Mermaid, templates editable in place;
 - the SDLC tree;
 - three lenses on the same KB: **Business** (capabilities, their features, and how well each feature is shown by runs: tested, test failing, recorded, walked, no runs), **Technical** (services and what they depend on; modules, their areas, and the features, screens, components, APIs and data in each), **Runtime** (test runs, recorded sessions and autopilot walks, with the Playwright report);
+- a **workflow report** for each run (**Report** in Runtime): the **Business** view tells the workflow in plain words, with the information entered and screenshots; the **Developer** view lists every event with its element, screen changes and API calls. On the machine that recorded it you can switch between real and masked values. A studio shared with `--host` shows masked values only, and no recording screenshots;
 - Excalidraw whiteboards, the graph, a Kanban board;
 - the review queue, change requests (diff, approve, planned work), the interview.
 

@@ -270,7 +270,87 @@ export interface TechnicalLens {
   stale: number;
 }
 
+/** The workflow report (src/report.ts on the server). */
+export interface ReportCall {
+  method: string;
+  path: string;
+  /** get: asks for data; send: sends or changes data. */
+  way: "get" | "send";
+  /** The data it is about, in words ("order lines"). */
+  about: string;
+  /** Who is signed in, settings, tokens: every screen asks; of no interest to a business reader. */
+  routine?: true;
+  status?: number;
+  ms?: number;
+  /** It failed: the reason, or its error status. */
+  failed?: string;
+  endpoint?: { id: string; title: string; summary?: string };
+  query?: string[];
+  sends?: string[];
+  returns?: string[];
+  /** Real data, on the recording machine only. */
+  url?: string;
+  request?: unknown;
+  response?: unknown;
+}
+
+export interface ReportStep {
+  n: number;
+  kind: string;
+  /** ms from Start. */
+  t?: number;
+  tab?: number;
+  /** What the person did, as a sentence. */
+  action: string;
+  /** fill, select, check: the field and what was entered. */
+  field?: string;
+  value?: string;
+  screen?: { id?: string; title: string };
+  interaction?: { id: string; title: string };
+  /** How the element is found: role, test id, form control, selector. */
+  target?: Record<string, string>;
+  /** What the screen did. */
+  effects: string[];
+  /** Messages the app showed. */
+  shows: string[];
+  calls: ReportCall[];
+  /** Where its screenshot is served. */
+  shot?: string;
+  unmatched?: true;
+}
+
+export interface ReportPart {
+  title: string;
+  /** mark: the person named it while recording; screen: named after the screen. */
+  by: "mark" | "screen";
+  steps: ReportStep[];
+}
+
+export interface WorkflowReport {
+  id: string;
+  title: string;
+  kind: "test" | "session" | "autopilot";
+  role?: string;
+  at?: string;
+  durationMs?: number;
+  outcome?: { status: string; error?: string };
+  start: string;
+  end: string;
+  /** What this report shows, and whether real values can be asked for. */
+  values: "real" | "masked";
+  realAvailable: boolean;
+  parts: ReportPart[];
+  /** What was entered, last value per field and screen. */
+  entered: { field: string; value: string; screen?: string; step: number }[];
+  /** Data asked for and sent, in words, with how often. */
+  data: { way: "get" | "send"; about: string; times: number; failed: number }[];
+  counts: { steps: number; calls: number; failed: number; tabs: number; screens: number };
+  slowest?: { step: number; method: string; path: string; ms: number };
+  background: { method: string; path: string; status?: number; count: number; p95Ms?: number }[];
+}
+
 export const api = {
+  report: (id: string, values: "real" | "masked") => call<WorkflowReport>("GET", `/api/report/${encodeURIComponent(id)}?values=${values}`),
   business: () => call<BusinessLens>("GET", "/api/lens/business"),
   technical: () => call<TechnicalLens>("GET", "/api/lens/technical"),
   meta: () => call<Meta>("GET", "/api/meta"),

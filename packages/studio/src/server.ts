@@ -28,6 +28,7 @@ import {
 import { Graph, editableTemplate, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, summaryOf, firstSentence } from "@kbx/docs";
 import type { StudioFlow } from "./flow.js";
 import { businessLens, technicalLens } from "./lens.js";
+import { buildReport, isRun, localRecording, runKind, shotFile } from "./report.js";
 import type { StudioInterview } from "./interview.js";
 
 export interface StudioOptions {
@@ -45,6 +46,11 @@ export interface StudioOptions {
   interview?: StudioInterview;
   /** Playwright's HTML report of the last `kbx journeys run`, served at /report/ (the Runtime view links to it). */
   reportDir?: string;
+  /**
+   * The recordings folder of this machine (.kbx/recordings): real values, API data and screenshots for the
+   * workflow report. Read only in local mode; a shared studio shows what the KB has.
+   */
+  recordingsDir?: string;
 }
 
 export interface StudioHandle {
@@ -552,17 +558,16 @@ export function createApp(opts: StudioOptions & { token?: string }) {
     const { nodes } = await store.loadAll();
     type Step = { kind?: string; status?: number; failed?: string };
     const runs = nodes
-      .filter((n) => n.fm.type === "UserFlow" && ["trace", "recording", "har"].includes(String(n.fm.attrs.source ?? "")) && n.fm.status !== "stale")
+      .filter((n) => isRun(n) && n.fm.status !== "stale")
       .map((n) => {
         const a = n.fm.attrs as Record<string, unknown>;
         const steps = (Array.isArray(a.steps) ? a.steps : []) as Step[];
         const calls = steps.filter((x) => x.kind === "call");
         const outcome = a.outcome as { status: string; error?: string; durationMs?: number; ranAt?: string } | undefined;
-        const testRun = a.source === "trace" && (a.mode === "test" || /^Test run:/.test(n.fm.title));
         return {
           id: n.fm.id,
           title: n.fm.title,
-          kind: testRun ? "test" : a.mode === "auto" ? "autopilot" : "session",
+          kind: runKind(n),
           source: a.source,
           file: a.file,
           role: a.role,
@@ -579,6 +584,36 @@ export function createApp(opts: StudioOptions & { token?: string }) {
       .sort((x, y) => String(y.at ?? "").localeCompare(String(x.at ?? "")));
     const report = !!opts.reportDir && existsSync(path.join(opts.reportDir, "index.html"));
     return c.json({ runs, report });
+  });
+
+  // one run as a workflow report. Real values, API data and the recording's screenshots are served to
+  // this machine only, never by a shared studio
+  const recordings = remote ? undefined : opts.recordingsDir;
+  const runOf = async (id: string) => {
+    const { nodes } = await cache.get();
+    const flow = nodes.find((x) => x.fm.id === id);
+    return flow && isRun(flow) ? { flow, nodes } : undefined;
+  };
+  app.get("/api/report/:id", async (c) => {
+    const id = c.req.param("id");
+    const r = await runOf(id);
+    if (!r) return c.json({ error: `no recorded workflow "${id}"` }, 404);
+    c.header("cache-control", "no-store");
+    return c.json(
+      buildReport(r.flow, new Map(r.nodes.map((x) => [x.fm.id, x])), {
+        local: await localRecording(r.flow, recordings),
+        values: c.req.query("values") === "real" ? "real" : "masked",
+        shotUrl: (n) => `/api/report/${encodeURIComponent(id)}/shot/${n}`,
+        assetUrl: (p) => `/api/assets/${p.replace(/^_assets\//, "").split("/").map(encodeURIComponent).join("/")}`,
+      }),
+    );
+  });
+  app.get("/api/report/:id/shot/:n", async (c) => {
+    const r = await runOf(c.req.param("id"));
+    const local = r && (await localRecording(r.flow, recordings));
+    const file = local && shotFile(local, Number(c.req.param("n")));
+    if (!file) return c.text("not found", 404);
+    return c.body(new Uint8Array(await readFile(file)), 200, { "content-type": "image/jpeg", "cache-control": "no-store", "cross-origin-resource-policy": "same-origin" });
   });
 
   // Playwright's HTML report (and its trace viewer), as files under the report folder only

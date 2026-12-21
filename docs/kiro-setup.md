@@ -498,6 +498,8 @@ kbx record --list                 # what is recorded
 kbx record --open create-project  # the full trace of one recording
 ```
 
+To read a recording as a report, run `kbx studio`, open **Runtime**, and select **Report**. Switch between **Business** and **Developer**, and between **Real values** and **Masked**. To name the parts of the report yourself, press **Mark step** in the panel while recording.
+
 **What is stored:**
 - **On your machine only,** in `.kbx\recordings\`: the real values you entered, the data the API sent and returned, screenshots, the raw trace, network log and video. Never commit them.
 - **In the KB, which you commit:** masked values (`j***@x.com`), the names and types of API fields, what changed on the screen. No screenshots, unless you set `"screenshotsInKb": true` in `record`.
@@ -574,7 +576,7 @@ Start with the three views under **Lenses** in the left menu:
 |---|---|
 | **Business** | Capabilities and their features, and what shows each one working: tested, test failing, recorded, walked, or no runs |
 | **Technical** | Services and what they depend on; modules with their screens, components, APIs and data |
-| **Runtime** | Your recordings, the walks and the test runs, each opening as a page with its steps |
+| **Runtime** | Your recordings, the walks and the test runs, each opening as a page with its steps. **Report** opens the workflow report: **Business** for analysts and managers, **Developer** for every event and API call |
 
 To let other people on your network open the studio from your machine:
 

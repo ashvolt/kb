@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createApp } from "../dist/index.js";
+import { effectOf } from "../dist/report.js";
 
 const PAGE = `---
 id: API-get-orders
@@ -349,4 +350,82 @@ test("lenses: capabilities → features with the runs that show them; services a
     ["Orders", ["Cart"], 1, 1, ["FEAT-list", "FEAT-place"]],
   ]);
   assert.equal((await req("/api/lens/other")).status, 404);
+});
+
+test("workflow report: masked from the KB; real values, API data and screenshots from this machine's recording, never in a shared studio", async () => {
+  const rec = await mkdtemp(path.join(os.tmpdir(), "kbx-rec-"));
+  const dir = path.join(rec, "2027-01-15-invite");
+  await mkdir(path.join(dir, "raw"), { recursive: true });
+  await mkdir(path.join(dir, "shots"));
+  await writeFile(path.join(dir, "shots/001.jpg"), "jpeg");
+  const at = "2027-01-15T10:00:00.000Z";
+  const rows = [{ what: "rows", name: "People", from: 1, to: 2 }];
+  await writeFile(
+    path.join(dir, "invite.kbx-session.json"),
+    JSON.stringify({
+      kbxSession: 1,
+      startedAt: at,
+      steps: [
+        { n: 1, kind: "open", shot: "shots/001.jpg" },
+        { n: 2, kind: "fill", value: "b***@acme.com", target: { control: "email", label: "Email" } },
+        { n: 3, kind: "fill" },
+        { n: 4, kind: "submit", ui: rows, shot: "../../secret.jpg" },
+      ],
+    }),
+  );
+  await writeFile(
+    path.join(dir, "raw/details.json"),
+    JSON.stringify({
+      kbxDetails: 1,
+      steps: [{ n: 1, heading: "People" }, { n: 2, label: "Email", value: "bob@acme.com" }, { n: 3, label: "Password" }, { n: 4, label: "Invite", shows: ["Invited bob@acme.com"], ui: rows }],
+      calls: [{ step: 4, method: "POST", url: "/api/teams/7/invites", request: { email: "bob@acme.com" }, response: { id: 7 } }],
+    }),
+  );
+  const steps = [
+    { n: 1, kind: "open", text: "open /people", unmatched: true, screen: "People", t: 0 },
+    { n: 2, kind: "fill", text: "fill “Email”", value: "b***@acme.com", t: 1000 },
+    { n: 3, kind: "fill", text: "fill “Password”", t: 2000 },
+    { n: 4, kind: "submit", text: "submit “Invite”", mark: "Send the invite", shows: ["Invited b***@acme.com"], ui: rows, t: 3000 },
+    { n: 5, kind: "call", text: "POST /api/teams/:param/invites (201)", endpoint: "API-get-orders", status: 201, ms: 40, causedBy: 4, sends: ["email: string"], returns: ["id: number"] },
+    { n: 6, kind: "call", text: "GET /api/users/me (200)", status: 200, causedBy: 4 },
+  ];
+  const attrs = { source: "recording", file: ".kbx/recordings/2027-01-15-invite/invite.kbx-session.json", recordedAt: at, durationMs: 4000, role: "admin", steps };
+  const open = async (opts) => {
+    const s = await setup(opts);
+    await mkdir(path.join(s.kb, "functional/flows"), { recursive: true });
+    await writeFile(path.join(s.kb, "functional/flows/FLOW-invite.md"), `---\nid: FLOW-invite\ntype: UserFlow\ntitle: Invite\nstatus: draft\nconfidence: 0.5\norigin: discovery.journeys\nattrs: ${JSON.stringify(attrs)}\n---\n\n# Invite\n`);
+    return s.req;
+  };
+  const req = await open({ recordingsDir: rec });
+  const real = await (await req("/api/report/FLOW-invite?values=real")).json();
+  assert.deepEqual([real.values, real.realAvailable, real.start, real.end], ["real", true, "People", "People, last message “Invited bob@acme.com”"]);
+  assert.deepEqual(real.parts.map((p) => [p.title, p.by, p.steps.map((s) => s.action)]), [
+    ["People", "screen", ["Starts on People", "Enters “bob@acme.com” in “Email”", "Fills in “Password”"]],
+    ["Send the invite", "mark", ["Submits with “Invite”"]],
+  ]);
+  const submit = real.parts[1].steps[0];
+  assert.deepEqual(submit.effects, ["“People” goes from 1 to 2 rows"]);
+  assert.deepEqual(submit.calls[0].request, { email: "bob@acme.com" });
+  assert.deepEqual([submit.calls[0].way, submit.calls[0].about, submit.calls[0].endpoint.summary], ["send", "team invites", "Lists orders."]);
+  assert.deepEqual(real.entered.map((e) => [e.field, e.value]), [["Email", "bob@acme.com"], ["Password", "(not kept)"]]);
+  assert.equal(real.parts[0].steps[1].target.control, "email");
+  assert.equal(effectOf({ what: "filled", name: "signers.0.email", value: "x" }), "The app fills “signers 1 email” with “x”", "a field known by its code name");
+  assert.equal(effectOf({ what: "enabled", name: "Sign-up now" }), "“Sign-up now” becomes available");
+  assert.equal(await (await req(real.parts[0].steps[0].shot)).text(), "jpeg");
+  assert.equal(submit.shot, undefined, "a path out of the recording is not a screenshot");
+  assert.equal((await req("/api/report/FLOW-invite/shot/4")).status, 404);
+
+  assert.deepEqual(real.data, [{ way: "send", about: "team invites", times: 1, failed: 0 }], "who is signed in is routine, not the workflow's data");
+
+  const masked = await (await req("/api/report/FLOW-invite")).text();
+  assert.doesNotMatch(masked, /bob@|"shot"|"request"|"url"/);
+  assert.match(masked, /b\*\*\*@acme\.com/);
+  assert.equal((await req("/api/report/API-get-orders")).status, 404);
+
+  // shared with others: the machine's own files are out of reach, whatever is asked
+  const shared = await open({ recordingsDir: rec, host: "0.0.0.0" });
+  const s = await (await shared("/api/report/FLOW-invite?values=real")).json();
+  assert.deepEqual([s.values, s.realAvailable], ["masked", false]);
+  assert.doesNotMatch(JSON.stringify(s), /bob@/);
+  assert.equal((await shared("/api/report/FLOW-invite/shot/1")).status, 404);
 });

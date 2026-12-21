@@ -110,6 +110,7 @@ export function NodeView({ id }: { id: string }) {
           <TypeTag type={fm.type} /> <a href={href("type", fm.type)}>{fm.type}</a> · <code>{fm.id}</code>
           <span className="grow" />
           {fm.type === "Diagram" && <a href={href("draw", fm.id)}>Open whiteboard</a>}
+          {fm.type === "UserFlow" && ["recording", "trace", "har"].includes(String(fm.attrs?.source ?? "")) && <a href={href("report", fm.id)}>Workflow report</a>}
           <a href={href("graph", fm.id)}>Graph</a>
           <button className="primary" disabled={!dirty || busy} onClick={() => void save()} title="Ctrl+S">
             {busy ? "Saving…" : dirty ? "Save" : "Saved"}

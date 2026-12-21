@@ -10,6 +10,8 @@ import { normLabel } from "../journeys/steps.js";
 
 /** Field names whose value is never kept, not even locally. */
 const SENSITIVE = /(^|_)pass(word|wd|phrase|code)?s?(_|$)|password|pwd|secret(_|$)|token(_|$)|api_?key|authorization|credential|cvv|cvc|csc$|card_?(num|no|holder)|^(cc|pan|pin|otp|ssn)$|_(pin|otp|ssn)$|one_?time_?code|security_?code|iban|account_?(num|no)$/;
+/** Of those, what a person types: with one of these in it, a raw trace is not kept. Tokens are in every trace's cookies anyway. */
+const TYPED_SECRET = /pass(word|wd|phrase|code)|(^|_)pass(_|$)|pwd|cvv|cvc|card_?(num|no)|(^|_)(pan|pin|otp|ssn)$|one_?time_?code|security_?code|iban/;
 const snake = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^A-Za-z0-9]+/g, "_").toLowerCase();
 export const isSensitiveName = (s: string | undefined) => !!s && SENSITIVE.test(snake(s).replace(/^_|_$/g, ""));
 export const NEVER_KEPT = "(never kept)";
@@ -140,11 +142,11 @@ export function localBody(v: unknown, key = "", depth = 0): unknown {
   return v;
 }
 
-/** Does it carry a password or a payment field? */
+/** Does it carry a password or a payment field? (An app's own tokens are redacted too, but are no reason to drop the trace.) */
 export function hasSensitive(v: unknown, depth = 0): boolean {
   if (depth > 12 || !v || typeof v !== "object") return false;
   if (Array.isArray(v)) return v.some((x) => hasSensitive(x, depth + 1));
-  return Object.entries(v).some(([k, x]) => (isSensitiveName(k) && typeof x === "string" && !!x) || hasSensitive(x, depth + 1));
+  return Object.entries(v).some(([k, x]) => (isSensitiveName(k) && TYPED_SECRET.test(snake(k)) && typeof x === "string" && !!x) || hasSensitive(x, depth + 1));
 }
 
 /** JSON, or a form's fields. File uploads keep their field names only. Anything else is not read. */

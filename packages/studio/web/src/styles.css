@@ -277,3 +277,32 @@ table.grid td.check { width: 24px; }
 .cov-none { color: var(--muted); }
 .lens table { width: 100%; }
 .lens th { text-align: left; }
+
+/* workflow report */
+.switch { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.switch button { border: 0; border-radius: 0; background: var(--bg); color: var(--fg); padding: 4px 12px; cursor: pointer; }
+.switch button.on { background: var(--accent); color: var(--accent-fg); }
+.report table { width: 100%; }
+.report th { text-align: left; }
+.report td { padding: 4px 12px 4px 2px; vertical-align: top; overflow-wrap: anywhere; }
+.rep-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 16px 0; }
+.rep-facts dt { color: var(--muted); }
+.rep-facts dd { margin: 0; }
+.rep-part { border-top: 1px solid var(--line); padding: 8px 0 16px; }
+.rep-no { display: inline-block; min-width: 22px; color: var(--accent); }
+.rep-cols { display: flex; gap: 24px; align-items: flex-start; }
+.rep-steps { flex: 1; min-width: 0; margin: 0; padding-left: 28px; line-height: 1.6; overflow-wrap: anywhere; }
+.rep-steps > li { margin: 6px 0; }
+.rep-effects { list-style: none; margin: 2px 0; padding-left: 12px; border-left: 2px solid var(--line); font-size: 13px; }
+.rep-shot { flex: 0 0 38%; }
+.rep-shot img { width: 100%; border: 1px solid var(--line); border-radius: var(--radius); display: block; }
+.rep-dev { table-layout: fixed; }
+.rep-dev th:nth-child(1) { width: 36px; }
+.rep-dev th:nth-child(2) { width: 52px; }
+.rep-dev th:nth-child(3) { width: 32%; }
+.rep-dev th:nth-child(4) { width: 24%; }
+.rep-group { background: var(--bg2); }
+.rep-call { margin-bottom: 4px; }
+.rep-call summary { cursor: pointer; }
+.rep-json pre { max-height: 260px; overflow: auto; margin: 2px 0 8px; padding: 8px; background: var(--bg2); border-radius: var(--radius); font-size: 12px; white-space: pre-wrap; }
+@media (max-width: 900px) { .rep-cols { flex-direction: column; } .rep-shot { flex-basis: auto; width: 100%; } }

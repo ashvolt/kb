@@ -29,7 +29,7 @@ export function Runtime() {
       <h1>Runtime</h1>
       <p className="muted">
         What ran in the app: journey tests (<code>kbx journeys run</code>), sessions people recorded (<code>kbx record</code>) and autopilot walks. Each opens as a flow page with
-        its steps, calls and timings.
+        its steps, calls and timings. <strong>Report</strong> tells the same run for business readers and for developers.
       </p>
       <p>
         {tests.length > 0 && (
@@ -59,6 +59,7 @@ export function Runtime() {
                 <th>Steps</th>
                 <th>Calls</th>
                 <th>Pages</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -82,6 +83,7 @@ export function Runtime() {
                     {r.failedCalls > 0 && <span className="bad"> ({r.failedCalls} failed)</span>}
                   </td>
                   <td>{r.pages}</td>
+                  <td>{r.steps > 0 && <a href={href("report", r.id)}>Report</a>}</td>
                 </tr>
               ))}
             </tbody>
