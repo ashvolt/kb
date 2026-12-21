@@ -574,7 +574,38 @@ Git hosts: GitHub, GitLab, Azure DevOps, Bitbucket or plain git. The host comes 
   - `--dry-run` needs no token.
 - Credentials come only from environment variables (see the README).
 
-### 5.20 Versions and logs
+### 5.20 Speed report (kbx sla)
+
+```bash
+kbx sla
+```
+
+It reads the recordings in `.kbx/recordings` and writes `kb/_reports/sla.md` (and `sla.json` beside it). Each problem is one finding, ranked on the report's own scale:
+
+| Level | When |
+|---|---|
+| Critical | a call failed (5xx, no answer) or timed out in a workflow recorded by a person |
+| High | over twice the target, or a failure during a walk |
+| Medium | over the target |
+| Low | close to the target (from 80% of it) |
+
+Targets: an API call within 1 s, a screen ready within 2 s after a step. An NFR linked to an endpoint ("p95 < 3 s") is that endpoint's target. To change the defaults, add to `kbx.config.json`: `"sla": { "apiMs": 800, "screenMs": 1500 }` (also `closeRatio`, `shift`, `longTaskMs`).
+
+What it measures, per step of a recording: how long until the screen was ready (the step's calls answered and the screen stopped changing), each API call's time, a full page load (first byte, first paint, largest paint), the files downloaded, long tasks (the page's script blocking the browser), and how much the screen moved by itself (layout shift). For a slow step it lists the likely causes it measured: calls made one after another, a slow server answer, the same call asked several times (for example `GET /api/users/me` four times on each settings screen), large or slow downloads, a busy script, drawing that went on after the data arrived. Each finding has a suggested fix and the recording steps that show it.
+
+**It is a local measurement:** the app ran on this machine or a test system, with the recorder running. It shows where the time goes; production can be faster or slower. Only the newest recording of each workflow counts, and for each screen the newest walk that shows it. Recordings made before this version have API times only: walk again (`kbx watch --auto --full`) for screen times.
+
+To keep a decision about a finding (it is kept in `kb/_reports/decisions.json` for the next runs):
+
+```bash
+kbx sla set SLA-3f2a9c1b --status accepted --note "known, fixed in the next release"
+kbx sla set SLA-3f2a9c1b --level low          # your own level; --level measured goes back
+kbx sla set SLA-3f2a9c1b --status fixed       # or ignored, open
+```
+
+The report holds route templates, button labels (masked like the flow pages), call names and times: no values, no API data, no screenshots.
+
+### 5.21 Versions and logs
 
 - `kbx version` prints the tool version, its commit, and each step's version.
 - Every run is logged in `.kbx/runs.jsonl`; `--debug` writes a step-by-step log to `.kbx/logs/`.

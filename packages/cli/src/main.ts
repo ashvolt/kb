@@ -21,6 +21,7 @@ import { reviewHint } from "./review.js";
 import { suggestNext } from "./next.js";
 import { recordRuns, versionLine, versionReport } from "./runinfo.js";
 import { oldCommandHint, registerStepCommands } from "./steps-cmds.js";
+import { registerReportCommands } from "./report-cmds.js";
 
 const program = new Command();
 program
@@ -603,6 +604,7 @@ registerExportCommands(program);
 registerReviewCommands(program);
 registerKiroCommands(program);
 registerStepCommands(program);
+registerReportCommands(program);
 program.addHelpText(
   "after",
   `
@@ -614,7 +616,10 @@ Building a KB for an existing application, step by step (kbx status shows where 
   5 kbx understand  (coming) Kiro reads the code of each workflow
   6 kbx verify      check every page against the code and the recordings
   7 kbx ask         the questions the code cannot answer; with files, your documents
-  8 kbx book        summaries, BRD and TDD sections, documents`,
+  8 kbx book        summaries, BRD and TDD sections, documents
+
+Reports, each with its own levels (critical, high, medium, low):
+  kbx sla           speed: slow API calls and screens, failures, likely causes, a fix`,
 );
 registerRecordCommands(program, (cfg, store, plugins, options) => runPlugins(cfg, store, plugins, options));
 

@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { scrubPath } from "../journeys/steps.js";
+import { perfOf } from "./perf.js";
 import { DataWords, fieldsOf, isSensitiveName, localBody, maskValue } from "./mask.js";
 
 export const SESSION_VERSION = 1;
@@ -62,6 +63,22 @@ export interface UiChange {
   tab?: number;
 }
 
+/** How fast the screen answered a step, as the browser measured it (kbx sla). Times in ms. */
+export interface StepPerf {
+  /** From the step until the screen stopped changing: its calls answered and drawn. */
+  readyMs?: number;
+  /** The screen was still changing when the next step came (or after 15 s): readyMs is the least it took. */
+  busy?: true;
+  /** A full page load, from its start: first byte, first paint, largest paint, document ready, loaded. */
+  load?: { ttfbMs?: number; fcpMs?: number; lcpMs?: number; domMs?: number; loadMs?: number };
+  /** Moments the page's script kept the browser busy (over 50 ms each). */
+  longTasks?: { count: number; totalMs: number; longestMs: number };
+  /** How much the screen moved by itself (cumulative layout shift; 0.1 is noticeable). */
+  shift?: number;
+  /** Files downloaded (scripts, styles, images, fonts): how many, how big, and the slowest. */
+  downloads?: { count: number; bytes: number; slowest?: { file: string; kind?: string; ms: number; bytes: number } };
+}
+
 export type SessionStepKind = "open" | "see" | "click" | "dblclick" | "fill" | "check" | "select" | "press" | "submit";
 
 export interface SessionStep {
@@ -97,6 +114,8 @@ export interface SessionStep {
   closed?: number;
   /** see: another site, by name only. Nothing done there is recorded. */
   site?: string;
+  /** How fast the screen answered (recordings made with kbx 2.3 and later). */
+  perf?: StepPerf;
 }
 
 /** The real values of a session, on the machine that recorded it only. */
@@ -161,7 +180,9 @@ export interface RecordedSession {
 
 /** What the page script reports (times are epoch ms). */
 export interface RawEvent {
-  kind: "click" | "dblclick" | "fill" | "check" | "select" | "press" | "submit" | "route" | "message" | "value" | "ui";
+  kind: "click" | "dblclick" | "fill" | "check" | "select" | "press" | "submit" | "route" | "message" | "value" | "ui" | "perf";
+  /** perf: what the browser measured (times are epoch ms). */
+  items?: PerfItem[];
   /** message: what the app showed (a toast, an alert). */
   text?: string;
   t: number;
@@ -184,6 +205,20 @@ export interface RawEvent {
   switched?: boolean;
   closed?: number;
   site?: string;
+}
+
+/** One thing the browser measured: a screen change, a long task, a layout shift, a paint, a file, a page load. */
+export interface PerfItem {
+  type: "change" | "long" | "shift" | "fcp" | "lcp" | "res" | "nav";
+  t: number;
+  ms?: number;
+  v?: number;
+  bytes?: number;
+  kind?: string;
+  url?: string;
+  ttfb?: number;
+  dcl?: number;
+  load?: number;
 }
 
 /** A request seen by the browser (times are epoch ms). */
@@ -304,8 +339,13 @@ export function buildRecording(o: BuildOptions): { session: RecordedSession; det
   const changes: { at: number; tab?: number; ui: UiChange & { valueType?: string } }[] = [];
   const sameTab = (a: number | undefined, b: number | undefined) => a === undefined || b === undefined || a === b;
   const words = o.words ?? new DataWords();
+  const perfs: (PerfItem & { tab?: number })[] = [];
   for (const { e, i } of evs) {
     let prev = steps[steps.length - 1];
+    if (e.kind === "perf") {
+      for (const x of Array.isArray(e.items) ? e.items : []) if (x && typeof x.t === "number" && typeof x.type === "string") perfs.push({ ...x, ...(e.tab ? { tab: e.tab } : {}) });
+      continue;
+    }
     if (e.kind === "message") {
       // to the step it answered: shown within a few seconds of it, in its own tab if it can be
       const text = clip(e.text, 120);
@@ -512,6 +552,9 @@ export function buildRecording(o: BuildOptions): { session: RecordedSession; det
     if (list.length < MAX_UI) list.push({ ...ui });
   }
   for (const s of steps) if (s.ui && !s.ui.length) delete s.ui;
+
+  // ---- how fast the screen answered each step
+  perfOf(steps, perfs, ended, { startedAt: o.startedAt, stoppedAt: o.stoppedAt, origin: base.origin });
 
   // ---- tabs: numbered in the order the session used them; one tab needs no number
   const order = [...new Set(steps.map((s) => s.tab).filter((x): x is number => x !== undefined))];

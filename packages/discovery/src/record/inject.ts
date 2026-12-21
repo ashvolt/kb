@@ -342,7 +342,7 @@ const queue = (el) => {
   flush = flush || setTimeout(() => { flush = null; const els = [...pending]; pending.clear(); for (const x of els) announce(x); }, 200);
 };
 const watcher = new MutationObserver((ms) => {
-  if (ms.some((m) => !(m.target instanceof Element && m.target.closest(OWN)))) soon();
+  if (ms.some((m) => !(m.target instanceof Element && m.target.closest(OWN)))) soon(), changed();
   for (const m of ms) {
     if (m.type === "attributes") continue;
     const n = m.type === "characterData" ? m.target.parentElement : m.target;
@@ -353,6 +353,40 @@ const watcher = new MutationObserver((ms) => {
 // the init script runs before the document has an element to watch
 const watch = () => (document.documentElement ? watcher.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["disabled", "aria-disabled", "aria-invalid", "open", "hidden", "class", "style"] }) : setTimeout(watch, 20));
 watch();
+
+// ------------------------------------------------------------- how fast the screen is (for kbx sla)
+// what the browser measures itself: when the screen changed, long tasks, layout shifts, paint, and
+// the files it downloaded (their path, size and time; never their content). Sent in batches.
+const perfQ = [];
+let perfTimer = null;
+const perf = (x) => {
+  if (perfQ.length < 2000) perfQ.push(x);
+  perfTimer = perfTimer || setTimeout(() => { perfTimer = null; if (perfQ.length) send({ kind: "perf", t: now(), items: perfQ.splice(0) }); }, 400);
+};
+const epoch = (ms) => Math.round(performance.timeOrigin + ms);
+let lastTick = 0;
+function changed() {
+  const t = now();
+  if (t - lastTick < 100) return;
+  lastTick = t;
+  perf({ type: "change", t });
+}
+const observe = (type, fn) => { try { new PerformanceObserver((l) => { for (const e of l.getEntries()) fn(e); }).observe({ type, buffered: true }); } catch (e) {} };
+observe("longtask", (e) => perf({ type: "long", t: epoch(e.startTime), ms: Math.round(e.duration) }));
+observe("layout-shift", (e) => { if (!e.hadRecentInput && e.value > 0) perf({ type: "shift", t: epoch(e.startTime), v: Math.round(e.value * 10000) / 10000 }); });
+observe("paint", (e) => { if (e.name === "first-contentful-paint") perf({ type: "fcp", t: epoch(e.startTime) }); });
+observe("largest-contentful-paint", (e) => perf({ type: "lcp", t: epoch(e.startTime) }));
+observe("resource", (e) => {
+  if (e.initiatorType === "fetch" || e.initiatorType === "xmlhttprequest" || e.initiatorType === "beacon") return; // API calls are recorded by the browser side
+  perf({ type: "res", t: epoch(e.startTime), ms: Math.round(e.duration), bytes: e.transferSize || e.encodedBodySize || 0, kind: e.initiatorType, url: e.name });
+});
+// the page's own load: sent once it has finished
+const navSent = () => {
+  const n = performance.getEntriesByType("navigation")[0];
+  if (!n || !n.loadEventEnd) return setTimeout(navSent, 500);
+  perf({ type: "nav", t: epoch(0), ttfb: Math.round(n.responseStart), dcl: Math.round(n.domContentLoadedEventEnd), load: Math.round(n.loadEventEnd) });
+};
+navSent();
 
 // ------------------------------------------------------------- routes
 let lastPath = null;

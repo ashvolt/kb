@@ -543,6 +543,39 @@ To read a recording as a report, run `kbx studio`, open **Runtime**, and select 
 - **Nowhere:** passwords and payment fields. If you use one while recording, kbx does not keep the trace and network log either, and `--open` has nothing to show. Log in before you press **Start**.
 - **If the application holds real customer data,** read the new pages in `kb\functional\flows\` before you commit them. kbx masks names it saw in API answers or that you typed; a name it cannot recognize can remain. `"valuesInKb": "none"` leaves entered values out completely.
 
+### Step 19b. Speed report
+
+```powershell
+kbx sla
+```
+
+It reads the recordings in `.kbx\recordings` and writes `kb\_reports\sla.md` (and `sla.json` beside it). Each problem is one finding, ranked on the report's own scale:
+
+| Level | When |
+|---|---|
+| Critical | a call failed (5xx, no answer) or timed out in a workflow recorded by a person |
+| High | over twice the target, or a failure during a walk |
+| Medium | over the target |
+| Low | close to the target (from 80% of it) |
+
+Targets: an API call within 1 s, a screen ready within 2 s after a step. An NFR linked to an endpoint ("p95 < 3 s") is that endpoint's target. To change the defaults, add to `kbx.config.json`: `"sla": { "apiMs": 800, "screenMs": 1500 }` (also `closeRatio`, `shift`, `longTaskMs`).
+
+What it measures, per step of a recording: how long until the screen was ready (the step's calls answered and the screen stopped changing), each API call's time, a full page load (first byte, first paint, largest paint), the files downloaded, long tasks (the page's script blocking the browser), and how much the screen moved by itself (layout shift). For a slow step it lists the likely causes it measured: calls made one after another, a slow server answer, the same call asked several times (for example `GET /api/users/me` four times on each settings screen), large or slow downloads, a busy script, drawing that went on after the data arrived. Each finding has a suggested fix and the recording steps that show it.
+
+**It is a local measurement:** the app ran on this machine or a test system, with the recorder running. It shows where the time goes; production can be faster or slower. Only the newest recording of each workflow counts, and for each screen the newest walk that shows it. Recordings made before this version have API times only: walk again (`kbx watch --auto --full`) for screen times.
+
+To keep a decision about a finding (it is kept in `kb\_reports\decisions.json` for the next runs):
+
+```powershell
+kbx sla set SLA-3f2a9c1b --status accepted --note "known, fixed in the next release"
+kbx sla set SLA-3f2a9c1b --level low          # your own level; --level measured goes back
+kbx sla set SLA-3f2a9c1b --status fixed       # or ignored, open
+```
+
+The report holds route templates, button labels (masked like the flow pages), call names and times: no values, no API data, no screenshots.
+
+No model is used and nothing leaves the machine.
+
 ### Step 20. Group features into capabilities
 
 ```powershell
@@ -742,7 +775,7 @@ Only what changed is sent to Kiro again. Pages someone edited by hand are not ov
 
 | Step | Leaves the machine? |
 |---|---|
-| `kbx connect`, `kbx map`, `kbx ask` (questions), `kbx docs`, `kbx export openapi`, `kbx verify`, `kbx check`, `kbx review`, `kbx status`, `kbx studio` | No (`kbx connect` asks Kiro for its version only) |
+| `kbx connect`, `kbx map`, `kbx ask` (questions), `kbx sla`, `kbx docs`, `kbx export openapi`, `kbx verify`, `kbx check`, `kbx review`, `kbx status`, `kbx studio` | No (`kbx connect` asks Kiro for its version only) |
 | `kbx ask <files…>` (intake), `kbx group`, `kbx book`, `kbx verify --critique` | Yes, to Kiro: facts from the code (names, paths, routes, fields), document text for intake, and KB text, including your interview answers. Each run prints a `☁` line saying so |
 | `kbx watch` (`kbx record`) | The recording stays on the machine. The check of features and modules after it may ask Kiro again, with the same kind of facts; `--no-recheck` skips it |
 | `kbx journeys generate` | Yes, to Kiro: facts from the code and the steps of your recordings (labels, routes, messages the app showed, with data masked; never entered values or API data) |

@@ -38,6 +38,22 @@ export const ConfigSchema = z.object({
       push: z.boolean().default(true),
     })
     .default({ host: { kind: "auto", remote: "origin" }, push: true }),
+  /** Targets of the speed report (kbx sla); anything left out keeps its default. */
+  sla: z
+    .object({
+      /** An API call answers within this many ms (default 1000). An NFR linked to the endpoint wins. */
+      apiMs: z.number().positive().optional(),
+      /** A screen is ready this many ms after a step (default 2000). */
+      screenMs: z.number().positive().optional(),
+      /** "Close to the target" (low) from this share of it (default 0.8). */
+      closeRatio: z.number().min(0).max(1).optional(),
+      /** Layout shift from which the screen moves noticeably (default 0.1). */
+      shift: z.number().positive().optional(),
+      /** Long tasks in one step from which the page's script counts as a cause, in ms (default 300). */
+      longTaskMs: z.number().positive().optional(),
+    })
+    .strict()
+    .optional(),
   /** Building work items from context packs. */
   agent: z
     .object({
