@@ -9,13 +9,14 @@
  * `avoid` are never clicked, and forms are never submitted.
  */
 import { existsSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import path from "node:path";
-import type { Browser, Page } from "playwright-core";
+import type { Page } from "playwright-core";
 import type { KbNode } from "@kbx/spec";
-import { launch, loadPlaywright, login, NEEDS_PLAYWRIGHT, type RoleLogin } from "../runtime/plugin.js";
+import type { RoleLogin } from "../runtime/plugin.js";
+import { browserHost } from "../runtime/browser.js";
 import { globMatch, matchRoute, templateRegex, type Routable } from "../runtime/routes.js";
-import { CONTINUE_BINDING, loginPromptScript } from "./inject.js";
+import { DEFAULT_LOGIN_PATHS, ensureLogin, finishing, isAppUrl } from "./login.js";
 import { codePrints, gapsOf, shownOn, type CoveredPage, type GapPage, type GapWalk } from "./coverage.js";
 import { appLabels } from "./mask.js";
 import type { WalkedPage } from "./session.js";
@@ -133,7 +134,7 @@ export function idsOfList(body: unknown): string[] {
 
 // ---------------------------------------------------------------- logging in, once
 
-export interface AutopilotOptions extends Omit<RecordOptions, "title" | "drive" | "path" | "launched" | "extra" | "mode" | "role"> {
+export interface AutopilotOptions extends Omit<RecordOptions, "title" | "drive" | "path" | "host" | "extra" | "mode" | "role"> {
   nodes: KbNode[];
   /** Module ids (or names) to walk; all when empty. */
   modules?: string[];
@@ -142,6 +143,8 @@ export interface AutopilotOptions extends Omit<RecordOptions, "title" | "drive" 
   authDir?: string;
   /** Routes that are the login page (globs). */
   loginPaths?: string[];
+  /** Shown (a selector) or open (a path glob) only when logged in. */
+  loggedIn?: string;
   /** Ids for routes with parameters: { "/projects/:id": ["demo-1"] }. */
   sampleIds?: Record<string, string[]>;
   maxPagesPerModule?: number;
@@ -185,105 +188,6 @@ export async function planGaps(o: Pick<AutopilotOptions, "nodes" | "modules" | "
   return { code, ...gapsOf(plan, o.nodes, { prints: code, role: o.role?.name, soleRole: o.soleRole, hasSession, sampleIds: o.sampleIds }) };
 }
 
-const DEFAULT_LOGIN_PATHS = ["/login", "/signin", "/sign-in", "/auth/**", "/account/login", "/users/sign_in"];
-
-async function loginWall(page: Page, loginPaths: string[], statuses: number[]): Promise<string | undefined> {
-  let p = "/";
-  try {
-    p = new URL(page.url()).pathname;
-  } catch {
-    /* about:blank */
-  }
-  if (loginPaths.some((g) => globMatch(g, p))) return `sent to ${p}`;
-  if (await page.locator("input[type=password]").first().isVisible().catch(() => false)) return "a password field is shown";
-  if (statuses.some((s) => s === 401 || s === 403)) return "the API answered 401/403";
-  return undefined;
-}
-
-/**
- * A login the walk can use: the role's storage state, its form login (from environment variables),
- * the saved login of an earlier run if it still works, or the person logging in by hand while kbx
- * waits. Done in a context that records nothing; the storage state is saved for the next run.
- */
-export async function ensureLogin(browser: Browser, o: AutopilotOptions, log: (m: string) => void): Promise<string | undefined> {
-  const base = new URL(o.baseUrl);
-  const name = o.role?.name ?? "default";
-  const authDir = o.authDir ?? path.join(path.dirname(o.dir), "auth");
-  const saved = path.join(authDir, `${name.replace(/[^\w.-]+/g, "_")}.json`);
-  if (o.role?.storageState) return path.resolve(o.repo, o.role.storageState);
-  await mkdir(authDir, { recursive: true });
-  // a scripted login starts clean: with the saved login loaded, the login page would only redirect away
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: !o.role?.login && existsSync(saved) ? saved : undefined });
-  try {
-    if (o.role?.login) {
-      log(`logging in as ${name}`);
-      await login(ctx, base, o.role.login);
-      await ctx.storageState({ path: saved });
-      return saved;
-    }
-    // changing requests only from the login page itself, or to another host (single sign-on)
-    const loginPaths = o.loginPaths ?? DEFAULT_LOGIN_PATHS;
-    if (!o.allowMutations)
-      await ctx.route("**/*", (route) => {
-        const req = route.request();
-        if (SAFE_METHODS.has(req.method())) return route.continue();
-        let from = "/";
-        try {
-          from = new URL(req.frame().url()).pathname;
-        } catch {
-          /* no frame yet */
-        }
-        const to = new URL(req.url());
-        return to.origin !== base.origin || loginPaths.some((g) => globMatch(g, from)) || loginPaths.some((g) => globMatch(g, to.pathname)) ? route.continue() : route.abort("blockedbyclient");
-      });
-    const statuses: number[] = [];
-    let ok = 0;
-    ctx.on("response", (r) => {
-      const t = r.request().resourceType();
-      if (t !== "fetch" && t !== "xhr") return;
-      statuses.push(r.status());
-      if (r.status() < 300) ok++;
-    });
-    const page = await ctx.newPage();
-    await page.goto(base.href, { waitUntil: "domcontentloaded", timeout: o.pageTimeoutMs ?? 30_000 });
-    await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
-    const wall = await loginWall(page, o.loginPaths ?? DEFAULT_LOGIN_PATHS, statuses);
-    if (!wall) {
-      if (existsSync(saved)) log(`saved login for ${name} still works`);
-      await ctx.storageState({ path: saved });
-      return saved;
-    }
-    // the person logs in; kbx waits and records nothing
-    log(`login needed (${wall}): log in as ${name} in the browser, then press Continue`);
-    let pressed = false;
-    await page.exposeBinding(CONTINUE_BINDING, () => void (pressed = true));
-    await ctx.addInitScript({ content: loginPromptScript(`kbx: log in as ${name}, then press Continue. Nothing is recorded while you log in.`) });
-    await page.evaluate(loginPromptScript(`kbx: log in as ${name}, then press Continue. Nothing is recorded while you log in.`)).catch(() => {});
-    if (o.onLogin) await o.onLogin(page);
-    const until = Date.now() + (o.loginTimeoutMs ?? 600_000);
-    const okBefore = ok;
-    let clearSince = 0;
-    while (Date.now() < until) {
-      if (page.isClosed()) throw new Error("the browser was closed before logging in");
-      if (pressed) break;
-      statuses.length = 0;
-      const still = await loginWall(page, o.loginPaths ?? DEFAULT_LOGIN_PATHS, []);
-      if (!still) {
-        clearSince ||= Date.now();
-        // in: the login page is gone and the app's API answered, or it stayed gone for a moment
-        if (ok > okBefore || Date.now() - clearSince > 3_000) break;
-      } else clearSince = 0;
-      await page.waitForTimeout(500);
-    }
-    if (Date.now() >= until) throw new Error(`no login within ${Math.round((o.loginTimeoutMs ?? 600_000) / 60_000)} min`);
-    await ctx.storageState({ path: saved });
-    log(`login saved for the next run: ${saved}`);
-    return saved;
-  } finally {
-    await ctx.close().catch(() => {});
-  }
-}
-
 // ---------------------------------------------------------------- walking
 
 type Misses = NonNullable<NonNullable<RecordOptions["extra"]>["unreached"]>;
@@ -294,8 +198,7 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
   const { todo: plan, covered, actionsDone, code } = await planGaps(o);
   if (covered.length) log(`${covered.length} page(s) recorded already and unchanged: left out`);
   if (!plan.length) return { sessions: [], stoppedBy: "done", plan, covered };
-  if (!(await loadPlaywright([o.repo]))) throw new Error(NEEDS_PLAYWRIGHT);
-  const browser = await launch({ browser: o.browser, headless: o.headless ?? false }, log, o.repo);
+  const host = await browserHost({ browser: o.browser, headless: o.headless ?? false }, log, o.repo);
   const base = new URL(o.baseUrl);
   const sessions: RecordResult[] = [];
   let stoppedBy: RecordResult["stoppedBy"] = "done";
@@ -315,7 +218,7 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
   const visited = new Set<string>();
   const idFor = (route: string) => fillRoute(route, samples, o.sampleIds) ?? routeFromLists(route, lists);
   try {
-    const auth = await ensureLogin(browser, o, log);
+    const auth = await ensureLogin(host, o, log);
     for (const [i, mod] of plan.entries()) {
       if (o.signal?.aborted) break;
       log(`module ${i + 1}/${plan.length}: ${mod.title} (${mod.pages.length} pages)`);
@@ -325,9 +228,10 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
         ...o,
         title: `Walk: ${mod.title}`,
         mode: "auto",
-        launched: browser,
+        host,
+        profileOf: o.role?.name,
         knownLabels: o.knownLabels ?? labels,
-        role: auth ? { name: o.role?.name ?? "default", storageState: auth } : o.role ? { name: o.role.name } : undefined,
+        role: { name: o.role?.name ?? "default", storageState: auth },
         blockMutations: !o.allowMutations,
         extra,
         code,
@@ -345,6 +249,15 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
               })
               .catch(() => {});
           });
+          // the login site can answer so fast that the page never shows it: seen by its request
+          let away = false;
+          c.page.on("request", (r) => {
+            try {
+              if (r.isNavigationRequest() && r.frame() === c.page.mainFrame() && !isAppUrl(r.url(), o)) away = true;
+            } catch {
+              /* a page that is only just opening */
+            }
+          });
           await c.start();
           const unreached = extra.unreached!;
           const visit = async (p: WalkPage, how: WalkedPage["how"]) => {
@@ -353,11 +266,24 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
             if (!target) return miss("needs an id: no earlier page linked to one or listed one; set record.sampleIds");
             const entry: WalkedPage = { page: p.id, how: "miss", from: c.elapsed, done: false, clicked: [], absent: [] };
             walk.push(entry);
-            const res = await c.page.goto(new URL(target, base).href, { waitUntil: "domcontentloaded", timeout: o.pageTimeoutMs ?? 20_000 }).catch((e: Error) => e);
+            const open = () => c.page.goto(new URL(target, base).href, { waitUntil: "domcontentloaded", timeout: o.pageTimeoutMs ?? 20_000 }).catch((e: Error) => e);
+            away = false;
+            let res = await open();
             if (res instanceof Error) return miss(`did not load (${res.message.split("\n")[0]})`);
             // an error page answers with its own status (/404, /500): reached
             if (res && res.status() >= 400 && !p.route.split("/").includes(String(res.status()))) return miss(`HTTP ${res.status()}`);
             await c.settle();
+            // a login that renews itself goes to the login site and back, often to the start page
+            if (away) {
+              const back = () => isAppUrl(c.page.url(), o) && !finishing(new URL(c.page.url()));
+              for (let i = 0; i < 40 && c.recording && !back(); i++) await c.page.waitForTimeout(250);
+              if (back()) {
+                await c.settle();
+                res = await open();
+                await c.settle();
+              }
+              if (!isAppUrl(c.page.url(), o)) return miss(`turned away (sent to ${new URL(c.page.url()).hostname})`);
+            }
             const now = new URL(c.page.url()).pathname;
             if (now !== new URL(target, base).pathname && (o.loginPaths ?? DEFAULT_LOGIN_PATHS).some((g) => globMatch(g, now))) return miss(`turned away (sent to ${now})`);
             if (!templateRegex(p.route).test(now) && matchRoute(now, allRoutes)?.id !== p.id) miss(`redirected to ${now}`);
@@ -404,7 +330,7 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
     }
     return { sessions, auth, stoppedBy, plan, covered };
   } finally {
-    await browser.close().catch(() => {});
+    await host.close().catch(() => {});
   }
 }
 

@@ -472,6 +472,15 @@ At the end it lists the pages it could not reach, and why:
 | HTTP 500 or 404 | Open the page yourself: the app, or its database, has a problem |
 | the login page is not recognized | Name its path in `record`: `"loginPaths": ["/my-login"]` |
 
+**Microsoft or company login.** Log in in the browser that opens, on Microsoft's page, as you always do. kbx waits until your app is back. If you have to log in on every run, or kbx does not notice that you are logged in, add this to `record` (use a text your app shows only when logged in):
+
+```json
+"browser": { "name": "msedge", "profile": true },
+"loggedIn": "text=Sign out"
+```
+
+More browser settings: section 5.6 of [how-to-use.md](how-to-use.md).
+
 To walk one module only: `kbx record --auto MOD-orders --role user`.
 
 **Running it again.** The same command walks only what is missing: pages never recorded, pages whose code changed, pages that failed last time. Your own recordings (Step 19) count too. To see the list first:

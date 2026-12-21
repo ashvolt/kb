@@ -10,7 +10,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Command } from "commander";
 import pc from "picocolors";
-import { appLabels, autopilot, CODE_FILE, codePrints, planGaps, pickBrowser, generateJourneyTests, journeyRunCommand, listSessions, recordSession, reportDirOf, runJourneyTests, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
+import { appLabels, autopilot, browserConfig, loginFileOf, type BrowserSetting, CODE_FILE, codePrints, planGaps, pickBrowser, generateJourneyTests, journeyRunCommand, listSessions, recordSession, reportDirOf, runJourneyTests, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
 import { KbStore } from "@kbx/spec";
 import { loadConfig, type ResolvedConfig } from "./config.js";
 import { KBX_VERSION } from "./runinfo.js";
@@ -44,11 +44,16 @@ export interface RecordConfig {
   correlateMs?: number;
   settleMs?: number;
   slowMs?: number;
-  browser?: string;
+  /** "msedge", "chrome", "chromium", or settings: name, path, profile, viewport, locale, timezone, proxy, ignoreCertificateErrors, args, slowMo. */
+  browser?: BrowserSetting;
   keepBaseUrl?: boolean;
   testEnvironment?: boolean;
   /** Autopilot (kbx record --auto). */
   loginPaths?: string[];
+  /** Sites people log in on, besides the known ones (Microsoft, Google, Okta, Auth0 …). */
+  loginOrigins?: string[];
+  /** What is there only when logged in: a selector ("text=Sign out") or a path ("/home/**"). */
+  loggedIn?: string;
   authDir?: string;
   fullPage?: boolean;
   sampleIds?: Record<string, string[]>;
@@ -71,7 +76,7 @@ export function recordConfig(cfg: ResolvedConfig): RecordConfig & { dirAbs: stri
     baseUrl: rc.baseUrl ?? (rt.baseUrl as string | undefined),
     start: rc.start ?? (rt.start as string | undefined),
     startTimeoutMs: rc.startTimeoutMs ?? (rt.startTimeoutMs as number | undefined),
-    browser: rc.browser ?? (rt.browser as string | undefined),
+    browser: browserSetting(cfg, rc.browser ?? (rt.browser as BrowserSetting | undefined)),
     testEnvironment: rc.testEnvironment ?? (rt.testEnvironment as boolean | undefined),
     allowMutations: rc.allowMutations ?? (rt.allowMutations as boolean | undefined),
     avoid: rc.avoid,
@@ -79,6 +84,9 @@ export function recordConfig(cfg: ResolvedConfig): RecordConfig & { dirAbs: stri
     dirAbs: rc.dir ? path.resolve(cfg.root, rc.dir) : path.join(cfg.workAbs, "recordings"),
   };
 }
+
+/** A name stays a name; settings are checked, and folders made absolute. */
+const browserSetting = (cfg: ResolvedConfig, b: BrowserSetting | undefined): BrowserSetting | undefined => (b === undefined || typeof b === "string" ? b : browserConfig(b, { root: cfg.root, profileDir: path.join(cfg.workAbs, "browser-profile") }));
 
 /** The discovery options with the journeys plugin pointed at the recordings folder. */
 export function withRecordings(cfg: ResolvedConfig): Record<string, unknown> {
@@ -198,6 +206,8 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
             role: role ?? (o.role ? { name: o.role } : undefined),
             authDir: rc.authDir ? path.resolve(cfg.root, rc.authDir) : undefined,
             loginPaths: rc.loginPaths,
+            loginOrigins: rc.loginOrigins,
+            loggedIn: rc.loggedIn,
             pageTimeoutMs: rc.pageTimeoutMs,
             fullPage: rc.fullPage,
             allowMutations: rc.allowMutations,
@@ -235,7 +245,9 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
           title,
           baseUrl,
           path: o.path ?? rc.path,
-          role: role ?? (o.role ? { name: o.role } : undefined),
+          role: savedLogin(rc, cfg, role),
+          profileOf: rc.roles?.length === 1 ? rc.roles[0]!.name : undefined,
+          loginOrigins: rc.loginOrigins,
           repo: cfg.repoAbs,
           dir: rc.dirAbs,
           browser: rc.browser,
@@ -323,8 +335,9 @@ function registerJourneyCommands(program: Command, importJourneys: Importer) {
         if (!storageState) throw new Error(`no login for ${o.role}: give the role a storageState, or log in once with kbx record --auto --role ${o.role}`);
       }
       const resultsDir = path.join(cfg.workAbs, "test-results");
-      const browser = await pickBrowser({ browser: rc.browser }, cfg.repoAbs).catch(() => undefined);
-      const run = { repo: cfg.repoAbs, outDir: o.out, baseUrl, storageState, resultsDir, headed: o.headed, grep: o.grep, browser };
+      const browserPath = typeof rc.browser === "object" ? rc.browser.path : undefined;
+      const browser = browserPath ? undefined : await pickBrowser({ browser: rc.browser }, cfg.repoAbs).catch(() => undefined);
+      const run = { browserPath, repo: cfg.repoAbs, outDir: o.out, baseUrl, storageState, resultsDir, headed: o.headed, grep: o.grep, browser };
       const c = journeyRunCommand(run);
       console.log(pc.dim(`${c.cmd} ${c.args.join(" ")}`));
       const prints = await codePrints((await store(cfg).loadAll()).nodes, cfg.repoAbs);
@@ -342,6 +355,17 @@ function registerJourneyCommands(program: Command, importJourneys: Importer) {
       const report = reportDirOf(resultsDir);
       if (existsSync(path.join(report, "index.html"))) console.log(pc.dim(`report: ${rel(path.join(report, "index.html"))} (npx playwright show-report ${rel(report)}, or Runtime in kbx studio)`));
     });
+}
+
+/**
+ * The login of an earlier walk (kbx record --auto), for a recording by hand: without a role, that of the only
+ * role there is (the recording still names none).
+ */
+function savedLogin(rc: RecordConfig & { dirAbs: string }, cfg: ResolvedConfig, role: RoleConf | undefined) {
+  if (role?.storageState || role?.login) return role;
+  const name = role?.name ?? (rc.roles?.length === 1 ? rc.roles[0]!.name : undefined);
+  const file = loginFileOf({ dir: rc.dirAbs, authDir: rc.authDir ? path.resolve(cfg.root, rc.authDir) : undefined }, name);
+  return existsSync(file) ? { ...role, storageState: file } : role;
 }
 
 /** kbx record --auto --dry-run */

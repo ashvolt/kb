@@ -327,7 +327,8 @@ The full example, with screenshots and diagrams, is in [reports/recorder-documen
 - **Login:**
   - with a configured role login, it logs in by itself;
   - otherwise it pauses on the login page with a banner and you log in, then press Continue.
-- **Saved login:** kept in `.kbx/auth/<role>.json` and reused while it works.
+  - a login on **another site** (Microsoft, Google, Okta, your company's) works the same way, also in a popup. See "Login on another site" below.
+- **Saved login:** kept in `.kbx/auth/` (`<role>.json` and `<role>.session.json`) and reused while it works, by `kbx record "…"` too. These files are as good as a password: `.kbx` must stay out of git.
 - **What it does on a page:** opens it, scrolls, opens tabs, menus and dialogs once.
 - **Never:**
   - submits a form or sends a changing request (they are blocked, and shown as blocked);
@@ -336,6 +337,41 @@ The full example, with screenshots and diagrams, is in [reports/recorder-documen
 - **The report lists every page it could not reach and why:** redirected, needs an id, HTTP error, turned away to the login.
 - **Settings:** `loginPaths`, `authDir`, `sampleIds`, `maxPagesPerModule`, `maxActionsPerPage`, `pageTimeoutMs`, `avoid`, `fullPage`.
 - `--headless` for CI, with a configured login or a saved one.
+
+**Login on another site.** Usually nothing needs setting. If it does, in `discovery.options.record`:
+
+| Problem | Setting |
+|---|---|
+| kbx goes on before you are logged in, or keeps waiting after | `"loggedIn": "text=Sign out"`: something shown only when logged in (or a path such as `"/home/**"`) |
+| You must log in on every run, or your company only accepts a known browser | `"browser": { "name": "msedge", "profile": true }`: a browser profile of kbx's own, one per role, that stays logged in |
+| A login site of your own is blocked | `"loginOrigins": ["https://login.mycompany.com"]` |
+| The app goes on to another site that belongs to it | `"appOrigins": ["https://admin.mycompany.com"]` |
+
+- When Microsoft refuses the login, kbx prints its code (`AADSTS…`); the page in the browser says why. A device or access rule of your company cannot be solved by a kbx setting: ask your IT team.
+- Generated journey tests load cookies and local storage only. An app that keeps its login in session storage needs a login step in the tests.
+
+**Browser settings.** `browser` is a name (`"msedge"`, `"chrome"`, `"chromium"`) or an object; all fields are optional:
+
+```json
+"record": {
+  "browser": {
+    "name": "msedge",
+    "profile": true,
+    "viewport": { "width": 1440, "height": 900 },
+    "locale": "en-GB",
+    "timezone": "Europe/London",
+    "proxy": { "server": "http://proxy:8080", "username": "${PROXY_USER}", "password": "${PROXY_PASSWORD}" },
+    "ignoreCertificateErrors": true,
+    "args": ["--start-maximized"],
+    "slowMo": 200
+  }
+}
+```
+
+- `path`: a browser program, instead of `name`.
+- `profile`: `true` keeps it in `.kbx/browser-profile/<role>`; or give a folder. Never your everyday browser profile: it is in use, and browsers refuse it. Only one kbx window can use a profile at a time.
+- `viewport`: `"window"` makes the page as large as the window.
+- `${NAME}` in the proxy's user name and password is read from the environment.
 
 ### 5.7 Tests and recordings you already have (journeys)
 

@@ -1,6 +1,8 @@
 export * from "./plugin.js";
 export * from "./run.js";
 export { staticPlugin } from "./static/plugin.js";
+export { browserConfig, browserHost, type BrowserConfig, type BrowserSetting, type BrowserHost } from "./runtime/browser.js";
+export { ensureLogin, loginFileOf, isAppUrl, isSignOn, type LoginOptions } from "./record/login.js";
 export { runtimePlugin, runtimeCrawlerAvailable, runtimeBrowser, RUNTIME_PLUGIN_ID, startApp, stopApp, pickBrowser, waitForUrl, type RuntimeOptions, type RoleLogin } from "./runtime/plugin.js";
 export * from "./runtime/routes.js";
 export { journeysPlugin, JOURNEYS_PLUGIN_ID, runOutcomes, toDrafts as journeyDrafts, type JourneysOptions, type FlowStep } from "./journeys/plugin.js";
@@ -35,6 +37,6 @@ export { injectScript } from "./record/inject.js";
 export { parseSession } from "./journeys/recordings.js";
 export { codePrints, gapsOf, type Gaps, type GapPage, type GapWalk, type CoveredPage, type CoverageOptions } from "./record/coverage.js";
 export { mergeWalks } from "./journeys/merge.js";
-export { autopilot, planGaps, planWalk, fillRoute, routeFromLists, idsOfList, ensureLogin, DEFAULT_AVOID as AUTOPILOT_AVOID, type AutopilotOptions, type AutopilotResult, type ModuleWalk } from "./record/autopilot.js";
+export { autopilot, planGaps, planWalk, fillRoute, routeFromLists, idsOfList, DEFAULT_AVOID as AUTOPILOT_AVOID, type AutopilotOptions, type AutopilotResult, type ModuleWalk } from "./record/autopilot.js";
 export { generateJourneyTests, journeyFacts, checkTest, fixRoles, fixDialogs, unknownRoles, parsePlan, renderSpec, readStamp, targetFeatures, JOURNEY_PROMPT_VERSION, type GenerateReport as JourneyGenerateReport, type PlanTest } from "./journeys/generate.js";
 export { runJourneyTests, journeyRunCommand, reportDirOf, CODE_FILE, RESULTS_FILE, type RunJourneysOptions } from "./journeys/run.js";

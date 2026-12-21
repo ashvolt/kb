@@ -20,6 +20,8 @@ export interface RunJourneysOptions {
   grep?: string;
   /** Browser channel (msedge, chrome); Playwright's Chromium when unset or "chromium". */
   browser?: string;
+  /** A browser program instead of a channel. */
+  browserPath?: string;
 }
 
 /** Playwright's JSON results of the last run, beside its traces: the journeys plugin reads each test's outcome there. */
@@ -48,7 +50,8 @@ export function journeyRunCommand(o: RunJourneysOptions): { cmd: string; args: s
     PLAYWRIGHT_JSON_OUTPUT_NAME: results,
   };
   if (o.storageState) env.KBX_STORAGE_STATE = o.storageState;
-  if (o.browser && o.browser !== "chromium") env.KBX_BROWSER_CHANNEL = o.browser;
+  if (o.browserPath) env.KBX_BROWSER_PATH = o.browserPath;
+  else if (o.browser && o.browser !== "chromium") env.KBX_BROWSER_CHANNEL = o.browser;
   return { cmd: "npx", args, env };
 }
 

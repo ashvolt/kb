@@ -2,13 +2,16 @@
 /// <reference lib="dom.iterable" />
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import type { Browser, BrowserContext, Page, Request } from "playwright-core";
 import { makeId, stableHash, type EdgeType, type KbNode, type NodeDraft } from "@kbx/spec";
 import { definePlugin, pluginAssetPath, type DiscoveryContext } from "../plugin.js";
+import { browserConfig, launch, pageOptions, pickBrowser, type BrowserSetting } from "./browser.js";
+import { loadPlaywright, NEEDS_PLAYWRIGHT } from "./playwright.js";
 import { globMatch, matchRoute, templateOf, type Routable } from "./routes.js";
+
+export { launch, pickBrowser } from "./browser.js";
+export { loadPlaywright, NEEDS_PLAYWRIGHT, type Playwright } from "./playwright.js";
 
 export const RUNTIME_PLUGIN_ID = "discovery.runtime";
 
@@ -25,8 +28,8 @@ export interface RuntimeOptions {
   maxPages?: number;
   /** Concrete URLs visited per route template (/orders/1, /orders/2 … count as one route). */
   perRoute?: number;
-  /** "chromium" (bundled via `npx playwright install chromium`), "msedge" or "chrome". Tried in order when omitted. */
-  browser?: string;
+  /** "chromium" (bundled via `npx playwright install chromium`), "msedge" or "chrome", or settings (BrowserConfig). Tried in order when omitted. */
+  browser?: BrowserSetting;
   headless?: boolean;
   /** Time to let the page settle after load (ms). */
   settleMs?: number;
@@ -125,7 +128,7 @@ export const runtimePlugin = definePlugin({
       const observations: Observation[] = [];
       for (const role of roles) {
         const context = await browser.newContext({
-          viewport: { width: 1280, height: 800 },
+          ...pageOptions(browserConfig(o.browser)),
           storageState: role.storageState ? path.resolve(ctx.repo, role.storageState) : undefined,
         });
         try {
@@ -545,63 +548,6 @@ function uniqBy<T>(xs: T[], key: (x: T) => string): T[] {
 
 // ---------------------------------------------------------------- browser & app process
 
-export type Playwright = typeof import("playwright-core");
-
-const BROWSERS = ["chromium", "msedge", "chrome"];
-
-export const NEEDS_PLAYWRIGHT = `${RUNTIME_PLUGIN_ID}: playwright-core could not be loaded; it ships with kbx, so reinstall kbx (or npm i playwright-core in the app)`;
-
-/**
- * Playwright is optional, so it may be installed next to kbx, in the app being crawled, or in the
- * folder kbx runs from (a global kbx cannot see the app's node_modules otherwise). "playwright" works
- * as well as "playwright-core".
- */
-export async function loadPlaywright(dirs: string[] = []): Promise<Playwright | undefined> {
-  for (const name of ["playwright-core", "playwright"]) {
-    try {
-      return (await import(name)) as Playwright;
-    } catch {
-      /* not next to kbx */
-    }
-    for (const dir of [...new Set([...dirs, process.cwd()])]) {
-      try {
-        const file = createRequire(path.join(path.resolve(dir), "noop.js")).resolve(name);
-        // require.resolve finds the CommonJS entry: its API sits under `default` when imported
-        const m = (await import(pathToFileURL(file).href)) as Playwright & { default?: Playwright };
-        return m.chromium ? m : m.default;
-      } catch {
-        /* not there either */
-      }
-    }
-  }
-  return undefined;
-}
-
-export async function launch(o: Pick<RuntimeOptions, "browser" | "headless">, log: (m: string) => void, repo: string): Promise<Browser> {
-  const pw = await loadPlaywright([repo]);
-  if (!pw) throw new Error(NEEDS_PLAYWRIGHT);
-  const order = o.browser ? [o.browser] : BROWSERS;
-  const errors: string[] = [];
-  for (const b of order) {
-    try {
-      const browser = await pw.chromium.launch({ headless: o.headless ?? true, channel: b === "chromium" ? undefined : b });
-      log(`browser: ${b}`);
-      return browser;
-    } catch (e) {
-      errors.push(`${b}: ${(e as Error).message.split("\n")[0]}`);
-    }
-  }
-  throw new Error(`${RUNTIME_PLUGIN_ID}: no browser could be started (${errors.join("; ")}). Install Edge/Chrome or run: npx playwright install chromium`);
-}
-
-/** The first browser that starts here (the configured one, else Edge, Chrome, Playwright's Chromium). */
-export async function pickBrowser(o: Pick<RuntimeOptions, "browser">, repo: string): Promise<string> {
-  let name = "chromium";
-  const b = await launch({ browser: o.browser, headless: true }, (m) => (name = m.replace(/^browser: /, "")), repo);
-  await b.close();
-  return name;
-}
-
 export async function waitForUrl(url: URL, timeoutMs: number) {
   const until = Date.now() + timeoutMs;
   let last: unknown;
@@ -663,18 +609,13 @@ export async function runtimeCrawlerAvailable(repo?: string): Promise<boolean> {
  * Which browser the crawler can start ("chromium", "msedge", "chrome"), or the reasons none could:
  * it is started headless and closed again.
  */
-export async function runtimeBrowser(o: { repo?: string; browser?: string } = {}): Promise<{ browser?: string; errors: string[] }> {
+export async function runtimeBrowser(o: { repo?: string; browser?: BrowserSetting } = {}): Promise<{ browser?: string; errors: string[] }> {
   const pw = await loadPlaywright(o.repo ? [o.repo] : []);
   if (!pw) return { errors: [NEEDS_PLAYWRIGHT] };
   const errors: string[] = [];
-  for (const b of o.browser ? [o.browser] : BROWSERS) {
-    try {
-      const browser = await pw.chromium.launch({ headless: true, channel: b === "chromium" ? undefined : b });
-      await browser.close();
-      return { browser: b, errors };
-    } catch (e) {
-      errors.push(`${b}: ${(e as Error).message.split("\n")[0]}`);
-    }
+  try {
+    return { browser: await pickBrowser({ browser: o.browser }, o.repo ?? "."), errors };
+  } catch (e) {
+    return { errors: [(e as Error).message] };
   }
-  return { errors };
 }

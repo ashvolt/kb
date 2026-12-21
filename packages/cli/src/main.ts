@@ -528,8 +528,7 @@ program
     console.log(`  kb:   ${cfg.kbAbs} ${m ? pc.dim(`(spec ${m.spec}, view ${m.view}, product ${m.product})`) : pc.dim("(no kb.yaml yet: the first kbx discover, intake or interview creates it)")}`);
     console.log(`  discovery plugins: ${cfg.discovery.plugins.join(", ")}`);
     // the crawl is half of brownfield discovery: check it can really start a browser
-    const runtimeOpts = (cfg.discovery.options.runtime ?? cfg.discovery.options["discovery.runtime"] ?? {}) as { browser?: string };
-    const br = await runtimeBrowser({ repo: cfg.repoAbs, browser: runtimeOpts.browser });
+    const br = await runtimeBrowser({ repo: cfg.repoAbs, browser: recordConfig(cfg).browser });
     const crawls = cfg.discovery.plugins.includes("runtime");
     if (br.browser) console.log(`  runtime crawler: ${pc.green(`ready (${br.browser})`)}${crawls ? "" : pc.dim(" — add \"runtime\" to discovery.plugins to crawl the running app")}`);
     else {

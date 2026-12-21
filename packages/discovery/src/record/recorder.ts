@@ -3,15 +3,19 @@
  *
  * Nothing is captured before Start. Logging in happens before recording, in its own browser context,
  * and only the resulting cookies (storage state) are carried over, so no typed credential ends up in
- * the trace, HAR or session. Raw artefacts (trace, HAR, video) and the real values and API data
+ * the trace, HAR or session. When a person logs in by hand in the recording window, before Start, that
+ * part is taken out of the HAR; the trace only begins at Start. Raw artefacts (trace, HAR, video) and the real values and API data
  * (`details.json`) stay in the session's `raw/` folder, which never leaves this machine by itself.
  * When a password or payment field was used while recording, the trace and the HAR are not kept:
  * they would hold it.
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Browser, BrowserContext, Page, Request, Response } from "playwright-core";
-import { launch, loadPlaywright, login, NEEDS_PLAYWRIGHT, type RoleLogin } from "../runtime/plugin.js";
+import type { BrowserContext, Page, Request, Response } from "playwright-core";
+import { login, NEEDS_PLAYWRIGHT, type RoleLogin } from "../runtime/plugin.js";
+import { browserHost, saveLogin, type BrowserHost, type BrowserSetting } from "../runtime/browser.js";
+import { cleanHar } from "./har.js";
+import { isAppUrl, isSignOn } from "./login.js";
 import { injectScript, RECORD_BINDING, STATE_BINDING } from "./inject.js";
 import { DataWords, hasSensitive, parseBody } from "./mask.js";
 import { buildRecording, canonicalJson, DETAILS_FILE, newSessionDir, writeSession, type RawCall, type RawEvent, type RecordedSession } from "./session.js";
@@ -26,7 +30,11 @@ export interface RecordOptions {
   repo: string;
   /** Recordings folder (default .kbx/recordings). */
   dir: string;
-  browser?: string;
+  browser?: BrowserSetting;
+  /** Whose browser profile to use (record.browser.profile), when no role is recorded. */
+  profileOf?: string;
+  /** Sites people log in on, besides the known ones. */
+  loginOrigins?: string[];
   /** Default false: a person drives it. Tests and CI drive it headless. */
   headless?: boolean;
   /** Raw artefacts, local only (default on). */
@@ -64,7 +72,7 @@ export interface RecordOptions {
   /** Fingerprints of the code behind the pages (codePrints): tells later whether this recording is still current. */
   code?: Record<string, string>;
   /** A browser that is already running (the autopilot walks several modules in one window). Not closed. */
-  launched?: Browser;
+  host?: BrowserHost;
   /** Block POST/PUT/PATCH/DELETE (recorded as failed "blocked"): the autopilot never changes data. */
   blockMutations?: boolean;
   /** Screenshots of the whole page instead of the viewport. */
@@ -112,7 +120,6 @@ const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)$/i;
 
 export async function recordSession(o: RecordOptions): Promise<RecordResult> {
   const log = o.log ?? (() => {});
-  if (!(await loadPlaywright([o.repo]))) throw new Error(NEEDS_PLAYWRIGHT);
   const base = new URL(o.baseUrl);
   const sdir = newSessionDir(o.dir, o.title);
   const rawDir = path.join(sdir, "raw");
@@ -123,28 +130,40 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
   const ours = new Set([base.origin, ...[...(o.apiOrigins ?? []), ...(o.appOrigins ?? [])].map((x) => new URL(x).origin)]);
   if (keepRaw.har || keepRaw.video || keepRaw.trace) await mkdir(rawDir, { recursive: true });
 
-  const browser: Browser = o.launched ?? (await launch({ browser: o.browser, headless: o.headless ?? false }, log, o.repo));
+  const host = o.host ?? (await browserHost({ browser: o.browser, headless: o.headless ?? false }, log, o.repo));
+  const whose = o.role?.name ?? o.profileOf;
+  let made: string | undefined;
   let context: BrowserContext | undefined;
+  // the login a script made for this recording is not kept
+  const dropMade = async () => {
+    if (made) for (const f of [made, made.replace(/\.json$/, ".session.json")]) await rm(f, { force: true });
+    made = undefined;
+  };
   try {
     // ---- log in first, in a context of its own: only its cookies move on
-    let storageState: string | Awaited<ReturnType<BrowserContext["storageState"]>> | undefined = o.role?.storageState ? path.resolve(o.repo, o.role.storageState) : undefined;
+    let storageState = o.role?.storageState ? path.resolve(o.repo, o.role.storageState) : undefined;
     if (o.role?.login) {
-      const lc = await browser.newContext({ storageState: typeof storageState === "string" ? storageState : undefined });
+      const lc = await host.open({ login: storageState, role: whose });
       try {
         log(`logging in${o.role.name ? ` as ${o.role.name}` : ""}`);
         await login(lc, base, o.role.login);
-        storageState = await lc.storageState();
+        storageState = made = path.join(sdir, "login.json");
+        await saveLogin(lc, made, (u) => isAppUrl(u, o));
       } finally {
         await lc.close().catch(() => {});
       }
     }
 
-    context = await browser.newContext({
-      viewport: { width: 1280, height: 800 },
-      storageState,
-      ...(keepRaw.har ? { recordHar: { path: path.join(rawDir, "session.har"), content: "omit" as const } } : {}),
-      ...(keepRaw.video ? { recordVideo: { dir: rawDir, size: { width: 1280, height: 800 } } } : {}),
+    const size = typeof host.config.viewport === "object" ? host.config.viewport : { width: 1280, height: 800 };
+    context = await host.open({
+      login: storageState,
+      role: whose,
+      options: {
+        ...(keepRaw.har ? { recordHar: { path: path.join(rawDir, "session.har"), content: "omit" as const } } : {}),
+        ...(keepRaw.video ? { recordVideo: { dir: rawDir, size } } : {}),
+      },
     });
+    await dropMade();
 
     // ---- state
     const events: RawEvent[] = [];
@@ -353,7 +372,7 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     pageScript = injectScript({ panel: o.panel !== false, title: `kbx · ${o.title}`, mode: o.mode === "manual" || !o.drive ? "manual" : "auto", values: readValues });
     await context.addInitScript({ content: pageScript });
     if (o.blockMutations)
-      await context.route("**/*", (route) => (["GET", "HEAD", "OPTIONS"].includes(route.request().method()) ? route.continue() : route.abort("blockedbyclient")));
+      await context.route("**/*", (route) => (["GET", "HEAD", "OPTIONS"].includes(route.request().method()) || isSignOn(route.request().url(), o.loginOrigins) ? route.continue() : route.abort("blockedbyclient")));
 
     // ---- network (only while recording; headers are never kept)
     // what the API returns: its field names, and which words on the screen are data. Answers from before
@@ -428,13 +447,14 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       }
     };
     context.on("page", addTab);
-    page = await context.newPage();
+    // a profile opens with an empty tab
+    page = context.pages()[0] ?? (await context.newPage());
     addTab(page);
     const onDisconnect = () => {
       stoppedBy = "closed";
       void stop();
     };
-    browser.once("disconnected", onDisconnect);
+    context.once("close", onDisconnect);
     o.signal?.addEventListener(
       "abort",
       () => {
@@ -500,10 +520,10 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       await context.tracing.stop({ path: file }).then(() => (raw.trace = file), () => {});
     }
     const video = page.video();
-    browser.off("disconnected", onDisconnect);
+    context.off("close", onDisconnect);
     await context.close().catch(() => {});
     context = undefined;
-    if (keepRaw.har) raw.har = path.join(rawDir, "session.har");
+    if (keepRaw.har && startedAt && (await cleanHar(path.join(rawDir, "session.har"), startedAt, allowed))) raw.har = path.join(rawDir, "session.har");
     else await rm(path.join(rawDir, "session.har"), { force: true });
     if (video) raw.video = await video.path().catch(() => undefined);
 
@@ -543,7 +563,8 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     return { session, dir: sdir, file, raw, stoppedBy, ...(secretUsed ? { secretUsed } : {}) };
   } finally {
     await context?.close().catch(() => {});
-    if (!o.launched) await browser.close().catch(() => {});
+    await dropMade();
+    if (!o.host) await host.close().catch(() => {});
   }
 }
 

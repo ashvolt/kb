@@ -757,6 +757,7 @@ export default defineConfig({
     storageState: process.env.KBX_STORAGE_STATE || undefined,
     // the browser kbx found on this machine (msedge, chrome), or Playwright's own Chromium
     channel: process.env.KBX_BROWSER_CHANNEL || undefined,
+    launchOptions: { executablePath: process.env.KBX_BROWSER_PATH || undefined },
     trace: "on",
   },
 });
