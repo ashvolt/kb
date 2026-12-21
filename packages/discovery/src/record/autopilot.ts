@@ -16,6 +16,7 @@ import type { KbNode } from "@kbx/spec";
 import { launch, loadPlaywright, login, NEEDS_PLAYWRIGHT, type RoleLogin } from "../runtime/plugin.js";
 import { globMatch, matchRoute, templateRegex, type Routable } from "../runtime/routes.js";
 import { CONTINUE_BINDING, loginPromptScript } from "./inject.js";
+import { appLabels } from "./mask.js";
 import { recordSession, type RecordOptions, type RecordResult } from "./recorder.js";
 
 // ---------------------------------------------------------------- planning the walk (pure)
@@ -283,6 +284,7 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
   let stoppedBy: RecordResult["stoppedBy"] = "done";
   const samples = new Map<string, string>();
   const lists = new Map<string, string[]>();
+  const labels = appLabels(o.nodes);
   const allRoutes: Routable[] = o.nodes.filter((n) => n.fm.type === "Page" && typeof n.fm.attrs.route === "string").map((n) => ({ id: n.fm.id, template: n.fm.attrs.route as string }));
   try {
     const auth = await ensureLogin(browser, o, log);
@@ -295,6 +297,7 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
         title: `Walk: ${mod.title}`,
         mode: "auto",
         launched: browser,
+        knownLabels: o.knownLabels ?? labels,
         role: auth ? { name: o.role?.name ?? "default", storageState: auth } : o.role ? { name: o.role.name } : undefined,
         blockMutations: !o.allowMutations,
         extra,

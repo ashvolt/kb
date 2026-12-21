@@ -483,7 +483,7 @@ The steps below are the order that works on a real repository, for example an An
    kbx record --open 2027-01-15-create-project # replay the raw trace in the Playwright trace viewer
    ```
 
-   The flow page (`kb/functional/flows/FLOW-create-project.md`) gets each step with its time, the API calls it caused with status and duration, a screenshot, and sequence and screen-flow diagrams. kbx keeps which element you used, never what you typed. Set `discovery.options.record` (`baseUrl`, `start`, `roles`, `apiOrigins` for an API on another port) or let it use the runtime settings. Log in with a test account: screenshots show the screen. The autopilot never submits a form or sends a changing request; pages with an id in the route need a link to them on an earlier page, or `"sampleIds": { "/projects/:id": ["demo-1"] }`.
+   The flow page (`kb/functional/flows/FLOW-create-project.md`) gets each step with its time, the API calls it caused with status and duration, what was entered (masked) and what changed on the screen, and sequence and screen-flow diagrams. Real values, API data and screenshots stay in `.kbx/recordings/` on your machine; passwords are never kept. Set `discovery.options.record` (`baseUrl`, `start`, `roles`, `apiOrigins` for an API on another port) or let it use the runtime settings. Use a test account. The autopilot never submits a form or sends a changing request; pages with an id in the route need a link to them on an earlier page, or `"sampleIds": { "/projects/:id": ["demo-1"] }`.
 
    For the workflows that create or change data, let kbx write the tests instead (needs a model on the `generate` route, and `@playwright/test` in the app):
 

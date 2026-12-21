@@ -9,7 +9,9 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, getAutoBlock, reconcile } from "@kbx/spec";
-import { buildSession, canonicalJson, journeysPlugin, listSessions, recordSession, runDiscovery, writeSession } from "../dist/index.js";
+import { DataWords, fieldsOf, isSensitiveName, localBody, maskValue } from "../dist/record/mask.js";
+import { seen } from "../dist/journeys/generate.js";
+import { buildRecording, buildSession, canonicalJson, journeysPlugin, listSessions, recordSession, runDiscovery, writeSession } from "../dist/index.js";
 
 const T0 = 1_800_000_000_000;
 const base = "http://localhost:4200";
@@ -56,7 +58,7 @@ test("buildSession: steps, calls on the step that caused them, background calls,
   );
   assert.equal(s.steps[0].heading, "Create a project", "a second report of the same screen fills in its heading");
   assert.equal(s.steps[0].shot, "shots/001.jpg");
-  assert.deepEqual(s.steps[3].calls, [{ method: "GET", path: "/api/projects/check-name", status: 200, startT: 5080, durationMs: 84 }]);
+  assert.deepEqual(s.steps[3].calls, [{ method: "GET", path: "/api/projects/check-name", query: ["name"], status: 200, startT: 5080, durationMs: 84 }]);
   assert.deepEqual(s.steps[5].calls, [{ method: "POST", path: "/api/projects", status: 201, startT: 30090, durationMs: 413 }]);
   assert.equal(s.steps[6].calls[0].path, "/api/projects/:param");
   assert.deepEqual(s.background, [{ method: "GET", path: "/api/notifications", status: 200, count: 2, p95Ms: 61 }]);
@@ -120,7 +122,7 @@ test("import: a session becomes a UserFlow with a step table, sequence and scree
     const old = path.join(rec, "2027-01-01-create-project");
     await writeSession(old, { ...sample(), startedAt: "2020-01-01T00:00:00.000Z", steps: sample().steps.slice(0, 2) });
 
-    const run = () => runDiscovery({ plugins: [journeysPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx") });
+    const run = () => runDiscovery({ plugins: [journeysPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), options: { journeys: { screenshotsInKb: true } } });
     const [r] = await run();
     assert.equal(r.result.stats.sessions, 2);
     const flows = (await store.loadAll()).nodes.filter((n) => n.fm.type === "UserFlow");
@@ -384,6 +386,409 @@ test("autopilot: pauses for login, then walks each module; ids from links; nothi
     const r2 = await autopilot({ ...opts, modules: ["MOD-reports"] });
     assert.equal(logins, 1);
     assert.equal(r2.sessions.length, 1);
+  } finally {
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------- values, API data and screen changes
+
+test("masking: values, the app's own words, field names; passwords never", () => {
+  assert.equal(maskValue("Jane Smith"), "J*** S***");
+  assert.equal(maskValue("jane.smith@example.com"), "j***@example.com");
+  assert.equal(maskValue("2027-01-15"), "####-##-##");
+  const w = new DataWords(["Draft documents", "Save"]);
+  w.addJson([{ name: "Jane Smith", status: "draft", kind: "Draft documents" }]);
+  assert.equal(w.mask("Delete Jane Smith?"), "Delete J*** S***?");
+  assert.equal(w.mask("Draft documents"), "Draft documents", "a label the code has is not data");
+  assert.equal(w.mask("Save"), "Save");
+  assert.equal(w.mask("Acme GmbH", true), "A*** G***", "unknown text of a table row is data");
+  assert.deepEqual(fieldsOf({ email: "a@b.c", tags: [], items: [{ id: 1, note: null }, { id: 2, note: "x" }], by: { "a@b.c": 1 } }), ["email: string", "tags[]: empty", "items[].id: number", "items[].note: string?", "by.{key}: number"]);
+  assert.deepEqual(localBody({ user: "jane", password: "hunter22", card: { cardNumber: "4111" } }), { user: "jane", password: "(never kept)", card: { cardNumber: "(never kept)" } });
+  for (const n of ["password", "newPassword", "confirm_password", "cvv", "cardNumber", "accessToken", "otp"]) assert.ok(isSensitiveName(n), n);
+  for (const n of ["description", "spin", "shipping", "passenger", "cardinality", "opinion", "name"]) assert.ok(!isSensitiveName(n), n);
+  assert.equal(seen("Save"), '"Save"');
+  const re = seen("O*** (*** ####");
+  assert.match("Open (Example 2027", new RegExp(re.slice(1, -1)));
+});
+
+test("buildRecording: the session is masked, the details hold the real values; Enter and double-click are one step", () => {
+  const at = (s) => T0 + s * 1000;
+  const { session: s, details: d } = buildRecording({
+    title: "Invite",
+    baseUrl: "http://localhost:3000",
+    startedAt: T0,
+    stoppedAt: at(60),
+    events: [
+      { kind: "route", t: T0, path: "/people" },
+      { kind: "ui", t: at(0.4), ui: { what: "rows", name: "People", to: 2 } },
+      { kind: "dblclick", t: at(2.3), target: { label: "Jane Smith", tag: "td", row: true } },
+      { kind: "click", t: at(2), target: { label: "Jane Smith", tag: "td", row: true } },
+      { kind: "click", t: at(2.2), target: { label: "Jane Smith", tag: "td", row: true } },
+      { kind: "ui", t: at(2.6), ui: { what: "dialog-open", name: "Edit Jane Smith" } },
+      { kind: "ui", t: at(2.6), ui: { what: "filled", name: "Name", value: "Jane Smith", valueType: "text" } },
+      { kind: "ui", t: at(2.6), ui: { what: "filled", name: "Role", value: "Viewer", valueType: "choice" } },
+      { kind: "select", t: at(4), target: { label: "Role", tag: "select" }, value: "Admin", valueType: "choice" },
+      { kind: "fill", t: at(6), fid: "a:1", target: { label: "Email", control: "email", tag: "input" } },
+      { kind: "value", t: at(6.5), fid: "a:1", value: "bo", valueType: "text" },
+      { kind: "value", t: at(7), fid: "a:1", value: "bob@acme.com", valueType: "text" },
+      { kind: "fill", t: at(8), fid: "a:2", target: { label: "Password", control: "password", tag: "input", sensitive: true } },
+      { kind: "value", t: at(8.5), fid: "a:2", value: "hunter22", valueType: "text" },
+      { kind: "press", t: at(10), key: "Enter", target: { label: "Email", tag: "input" } },
+      { kind: "click", t: at(10.01), target: { label: "Invite", role: "button" } },
+      { kind: "submit", t: at(10.02), target: { label: "Invite", role: "button" } },
+      { kind: "ui", t: at(10.1), ui: { what: "disabled", name: "Invite" } },
+      { kind: "message", t: at(10.6), text: "Invited bob@acme.com, thanks Jane Smith" },
+      { kind: "ui", t: at(10.7), ui: { what: "enabled", name: "Invite" } },
+      { kind: "ui", t: at(10.7), ui: { what: "rows", name: "People", from: 2, to: 3 } },
+      { kind: "ui", t: at(50), ui: { what: "rows", name: "People", from: 3, to: 9 } },
+    ],
+    calls: [
+      { method: "GET", url: "http://localhost:3000/api/people?page=1", resourceType: "fetch", t: at(0.1), status: 200, response: { items: [{ id: 1, name: "Jane Smith", role: "viewer" }] } },
+      { method: "POST", url: "http://localhost:3000/api/invites", resourceType: "fetch", t: at(10.1), durationMs: 400, status: 201, request: { email: "bob@acme.com", password: "hunter22" }, response: { id: 7 } },
+    ],
+  });
+  assert.deepEqual(s.steps.map((x) => [x.kind, x.target?.label, x.value]), [
+    ["open", undefined, undefined],
+    ["dblclick", "J*** S***", undefined],
+    ["select", "Role", "Admin"],
+    ["fill", "Email", "b***@acme.com"],
+    ["fill", "Password", undefined],
+    ["submit", "Invite", undefined],
+  ]);
+  assert.equal(s.steps[5].key, "Enter");
+  assert.deepEqual(s.steps[0].ui, [{ what: "rows", name: "People", to: 2 }]);
+  assert.deepEqual(s.steps[1].ui, [{ what: "dialog-open", name: "Edit J*** S***" }, { what: "filled", name: "Name", value: "J*** S***" }, { what: "filled", name: "Role", value: "Viewer" }]);
+  assert.deepEqual(s.steps[5].ui, [{ what: "rows", name: "People", from: 2, to: 3 }], "a button off while saving is no change; much later changes are not this step's");
+  assert.doesNotMatch(s.steps[5].shows[0], /bob|Jane/);
+  assert.deepEqual(s.steps[0].calls[0].query, ["page"]);
+  assert.deepEqual(s.steps[0].calls[0].returns, ["items[].id: number", "items[].name: string", "items[].role: string"]);
+  assert.deepEqual(s.steps[5].calls[0].sends, ["email: string", "password: string"]);
+  assert.doesNotMatch(JSON.stringify(s), /Jane|Smith|bob@|hunter22/);
+
+  assert.equal(d.steps[3].value, "bob@acme.com");
+  assert.equal(d.steps[1].label, "Jane Smith");
+  assert.deepEqual(d.calls.map((c) => [c.step, c.method, c.url]), [[1, "GET", "/api/people?page=1"], [6, "POST", "/api/invites"]]);
+  assert.deepEqual(d.calls[1].request, { email: "bob@acme.com", password: "(never kept)" });
+  assert.doesNotMatch(JSON.stringify(d), /hunter22/, "a password is not kept, not even locally");
+});
+
+test("import: values masked by default, real or none when asked; screenshots only with real values", async () => {
+  const { root, store, done } = await project();
+  try {
+    const dir = path.join(root, ".kbx", "recordings", "2027-01-15-new");
+    await mkdir(path.join(dir, "shots"), { recursive: true });
+    await mkdir(path.join(dir, "raw"), { recursive: true });
+    await writeFile(path.join(dir, "shots", "001.jpg"), "jpeg");
+    const { session, details } = buildRecording({
+      title: "New",
+      baseUrl: "http://localhost:3000",
+      startedAt: T0,
+      stoppedAt: T0 + 9000,
+      events: [
+        { kind: "route", t: T0, path: "/projects/new" },
+        { kind: "fill", t: T0 + 1000, fid: "a", target: { label: "Client", tag: "input" } },
+        { kind: "value", t: T0 + 1500, fid: "a", value: "Jane Smith", valueType: "text" },
+        { kind: "click", t: T0 + 3000, target: { label: "Next", role: "button" } },
+        { kind: "ui", t: T0 + 3400, ui: { what: "field-error", name: "Client", text: "Client is taken" } },
+        { kind: "click", t: T0 + 6000, target: { label: "Bob Kent", tag: "td", row: true } },
+      ],
+      calls: [{ method: "GET", url: "http://localhost:3000/api/projects/check-name?name=Jane", resourceType: "fetch", t: T0 + 3050, status: 200, response: { free: false } }],
+      shots: new Map([[0, "shots/001.jpg"]]),
+    });
+    await writeSession(dir, session);
+    await writeFile(path.join(dir, "raw", "details.json"), JSON.stringify(details));
+    const body = async (options) => {
+      await runDiscovery({ plugins: [journeysPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), options: { journeys: options } });
+      return (await store.loadAll()).nodes.find((n) => n.fm.id === "FLOW-new");
+    };
+    let n = await body({});
+    let b = getAutoBlock(n.body, "journey");
+    assert.match(b, /fill “Client”: “J\\\*\\\*\\\* S\\\*\\\*\\\*”/);
+    assert.match(b, /click “Next”<br>→ “Client” shows the error “Client is taken”/);
+    assert.match(b, /### Data exchanged[\s\S]*\| 3 \| GET \/api\/projects\/check-name \(200\) \| name \|  \| free: boolean \|/);
+    assert.doesNotMatch(b, /!\[step/, "screenshots show real data");
+    assert.doesNotMatch(JSON.stringify(n), /Jane/);
+    n = await body({ valuesInKb: "real" });
+    b = getAutoBlock(n.body, "journey");
+    assert.match(b, /fill “Client”: “Jane Smith”/);
+    assert.match(b, /!\[step 1\]/);
+    assert.doesNotMatch(JSON.stringify(n.fm.attrs.steps.map((s) => [s.text, s.shows])), /Jane|Bob/, "what journeys generate sends to the model stays masked");
+    n = await body({ valuesInKb: "none" });
+    assert.doesNotMatch(getAutoBlock(n.body, "journey"), /Jane|J\\\*/);
+  } finally {
+    await done();
+  }
+});
+
+test("recordSession: values, API data and screen changes in a real browser; a password drops the trace", { timeout: 120_000 }, async (t) => {
+  const browser = await browserAvailable();
+  if (!browser) return t.skip("no browser for playwright-core");
+  const html = `<!doctype html><html><head><title>People</title></head><body><h1>People</h1>
+<table><tbody id="rows"></tbody></table><button id="add">Invite person</button>
+<div role="dialog" aria-label="Invite person" id="dlg" style="display:none"><form id="f">
+<div><label>Email <input name="email" id="email"></label><p class="error-text" id="err"></p></div>
+<div><label>Team <input name="team" id="team"></label></div>
+<div><label>Role <select name="role"><option>Viewer</option><option>Admin</option></select></label></div>
+<div><label><input type="checkbox" name="notify"> Notify</label></div>
+<div><label>Your password <input type="password" name="password" id="pw"></label></div>
+<button id="send" disabled>Send invite</button></form></div>
+<script>
+const $ = (x) => document.getElementById(x);
+const load = () => fetch("/api/people").then((r) => r.json()).then((d) => { $("rows").innerHTML = d.items.map((p) => "<tr><td>" + p.name + "</td></tr>").join(""); });
+load();
+$("add").onclick = () => { $("dlg").style.display = "block"; fetch("/api/defaults").then((r) => r.json()).then((d) => { $("team").value = d.team; }); };
+$("email").oninput = (e) => { const ok = e.target.value.includes("@"); $("err").textContent = ok ? "" : "Invalid email"; $("send").disabled = !ok; };
+$("f").onsubmit = (e) => { e.preventDefault(); fetch("/api/invites", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: $("email").value, role: "admin", password: $("pw").value }) }).then(load).then(() => { $("dlg").style.display = "none"; }); };
+</script></body></html>`;
+  const people = [{ id: 1, name: "Jane Smith" }];
+  const server = http.createServer((req, res) => {
+    const json = (v) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(v));
+    if (req.url === "/api/people") return json({ items: people });
+    if (req.url === "/api/defaults") return json({ team: "Acme Sales" });
+    if (req.url === "/api/invites") return people.push({ id: 2, name: "Bob Jones" }), json({ id: 2 });
+    res.writeHead(200, { "content-type": "text/html" }).end(html);
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-rec-values-"));
+  try {
+    const run = (title, password) =>
+      recordSession({
+        title,
+        baseUrl: `http://127.0.0.1:${server.address().port}`,
+        path: "/people",
+        repo: root,
+        dir: path.join(root, "recordings"),
+        browser,
+        headless: true,
+        video: false,
+        settleMs: 800,
+        async drive(c) {
+          const { page } = c;
+          await page.waitForSelector("td");
+          await c.start();
+          await page.waitForTimeout(700);
+          await page.click("td");
+          await page.click("#add");
+          await page.waitForTimeout(700);
+          await page.locator("#email").pressSequentially("bob", { delay: 20 });
+          await page.waitForTimeout(700);
+          await page.locator("#email").pressSequentially("@acme.com", { delay: 20 });
+          await page.selectOption("select", { label: "Admin" });
+          await page.check("[name=notify]");
+          if (password) await page.fill("#pw", "hunter22");
+          await page.focus("#email");
+          await page.keyboard.press("Enter");
+          await page.waitForSelector("#dlg", { state: "hidden" });
+          await page.waitForTimeout(700);
+          await c.settle();
+        },
+      });
+    const r = await run("Invite", false);
+    const s = r.session;
+    const seenJson = JSON.stringify(s, null, 1);
+    const step = (kind, label) => s.steps.find((x) => x.kind === kind && x.target?.label === label);
+    assert.deepEqual(s.steps.map((x) => x.kind), ["open", "click", "click", "fill", "select", "check", "submit"], seenJson);
+    assert.deepEqual(s.steps[0].ui.filter((u) => u.what === "rows"), [{ what: "rows", name: "People", to: 1 }], seenJson);
+    assert.equal(s.steps[1].target.label, "J*** S***", "a customer's name in a row");
+    const open = step("click", "Invite person");
+    assert.ok(open.ui.some((u) => u.what === "dialog-open" && u.name === "Invite person"), seenJson);
+    assert.ok(open.ui.some((u) => u.what === "filled" && u.name === "Team" && u.value === "A*** S***"), seenJson);
+    assert.deepEqual(open.calls[0].returns, ["team: string"]);
+    const email = step("fill", "Email");
+    assert.equal(email.value, "b***@acme.com");
+    assert.ok(email.ui.some((u) => u.what === "field-error" && u.name === "Email" && u.text === "Invalid email"), seenJson);
+    assert.ok(email.ui.some((u) => u.what === "enabled" && u.name === "Send invite"), seenJson);
+    assert.ok(!email.ui.some((u) => u.what === "filled"), "what the person types is not the app's doing");
+    assert.equal(s.steps[4].value, "Admin");
+    assert.equal(s.steps[5].value, "ticked");
+    const sub = s.steps[6];
+    assert.equal(sub.key, "Enter");
+    assert.deepEqual(sub.calls[0].sends, ["email: string", "role: string", "password: string"]);
+    assert.ok(sub.ui.some((u) => u.what === "dialog-close"), seenJson);
+    assert.ok(sub.ui.some((u) => u.what === "rows" && u.from === 1 && u.to === 2), seenJson);
+    assert.doesNotMatch(await readFile(r.file, "utf8"), /Jane|Smith|bob@|Acme Sales/);
+    const d = JSON.parse(await readFile(r.raw.details, "utf8"));
+    assert.equal(d.steps[3].value, "bob@acme.com");
+    assert.equal(d.steps[1].label, "Jane Smith");
+    assert.deepEqual(d.calls.find((c) => c.method === "POST").response, { id: 2 });
+    assert.ok(existsSync(r.raw.trace));
+
+    const p = await run("Invite with password", true);
+    assert.ok(p.secretUsed);
+    assert.ok(!p.raw.trace && !p.raw.har && !existsSync(path.join(p.dir, "raw", "trace.zip")) && !existsSync(path.join(p.dir, "raw", "session.har")));
+    assert.doesNotMatch((await readFile(p.file, "utf8")) + (await readFile(p.raw.details, "utf8")), /hunter22/);
+  } finally {
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------- browser tabs
+
+test("tabs: opened, switched and closed; calls and changes on the step of their own tab; actions matched on that tab's page", async () => {
+  const at = (s) => T0 + s * 1000;
+  const { root, store, done } = await project();
+  try {
+    const s = buildSession({
+      title: "Two tabs",
+      baseUrl: base,
+      startedAt: T0,
+      stoppedAt: at(60),
+      events: [
+        { kind: "route", t: T0, tab: 4, path: "/projects/new" },
+        { kind: "click", t: at(2), tab: 4, target: { label: "Help", role: "link" } },
+        { kind: "route", t: at(2.5), tab: 6, path: "/help/42", opened: true },
+        { kind: "click", t: at(5), tab: 6, target: { label: "Use this", role: "button" } },
+        { kind: "ui", t: at(5.2), tab: 4, ui: { what: "filled", name: "Client", value: "x", valueType: "text" } },
+        { kind: "route", t: at(6), tab: 4, path: "/projects/new", switched: true, closed: 6 },
+        { kind: "click", t: at(8), tab: 4, target: { label: "Next", role: "button" } },
+        { kind: "route", t: at(10), tab: 9, site: "pay.example.com", opened: true },
+      ],
+      calls: [
+        { method: "GET", url: "http://localhost:3000/api/late", resourceType: "fetch", t: at(2.9), tab: 4, status: 200 },
+        { method: "GET", url: "http://localhost:3000/api/help", resourceType: "fetch", t: at(2.4), tab: 6, status: 200 },
+        { method: "GET", url: "http://localhost:3000/api/article", resourceType: "fetch", t: at(2.8), tab: 6, status: 200 },
+      ],
+    });
+    assert.deepEqual(s.steps.map((x) => [x.kind, x.tab, x.path ?? x.site ?? x.target.label]), [
+      ["open", 1, "/projects/new"],
+      ["click", 1, "Help"],
+      ["see", 2, "/help/:param"],
+      ["click", 2, "Use this"],
+      ["see", 1, "/projects/new"],
+      ["click", 1, "Next"],
+      ["see", 3, "pay.example.com"],
+    ]);
+    assert.deepEqual(s.steps[1].calls.map((c) => c.path), ["/api/late"], "the first tab's late answer stays with its click");
+    assert.deepEqual(s.steps[2].calls.map((c) => c.path), ["/api/help", "/api/article"], "what the new tab loads is its own");
+    assert.deepEqual(s.steps[3].ui, [{ what: "filled", name: "Client", value: "x***", tab: 1 }], "a picker window fills the first tab");
+    assert.equal(s.steps[4].closed, 2);
+
+    await writeSession(path.join(root, ".kbx", "recordings", "2027-01-15-tabs"), s);
+    await runDiscovery({ plugins: [journeysPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx") });
+    const n = (await store.loadAll()).nodes.find((x) => x.fm.id === "FLOW-two-tabs");
+    const b = getAutoBlock(n.body, "journey");
+    assert.match(b, /3 browser tabs/);
+    assert.match(b, /open \/help\/:param in a new tab \(tab 2\)/);
+    assert.match(b, /_tab 2:_ click “Use this”.*in tab 1, “Client” is filled in/);
+    assert.match(b, /close tab 2, back to tab 1: \/projects\/new/);
+    assert.match(b, /_tab 1:_ click “Next”.*\[Next\]/, "matched on the first tab's page again");
+    assert.match(b, /open pay\.example\.com \(another site, not recorded\) in a new tab \(tab 3\)/);
+    assert.match(b, /-\.->\|"close tab 2, back to tab 1"\|/);
+  } finally {
+    await done();
+  }
+});
+
+test("recordSession: a workflow over several tabs in a real browser", { timeout: 120_000 }, async (t) => {
+  const browser = await browserAvailable();
+  if (!browser) return t.skip("no browser for playwright-core");
+  const html = {
+    "/orders": `<title>Orders</title><h1>Orders</h1><a href="/invoice" target="_blank">Invoice</a> <a href="/notes">Notes</a> <label>Client <input id="client"></label>
+<button id="pick" onclick="window.open('/pick')">Pick client</button><button onclick="fetch('/api/save',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})">Save</button>`,
+    "/invoice": `<title>Invoice</title><h1>Invoice</h1><script>fetch('/api/invoice')</script><button onclick="fetch('/api/sent',{method:'POST'})">Send</button>`,
+    "/notes": `<title>Notes</title><h1>Notes</h1>`,
+    "/pick": `<title>Pick</title><h1>Pick</h1><button onclick="opener.document.getElementById('client').value='Acme';setTimeout(()=>window.close(),300)">Choose first</button>`,
+  };
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith("/api/")) return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
+    res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body>${html[req.url] ?? ""}</body></html>`);
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-rec-tabs-"));
+  try {
+    const r = await recordSession({
+      title: "Tabs",
+      baseUrl: `http://127.0.0.1:${server.address().port}`,
+      path: "/orders",
+      repo: root,
+      dir: path.join(root, "recordings"),
+      browser,
+      headless: true,
+      video: false,
+      settleMs: 800,
+      async drive(c) {
+        const { page, context } = c;
+        await c.start();
+        const opens = async (act) => {
+          const [p] = await Promise.all([context.waitForEvent("page"), act()]);
+          await p.waitForSelector("h1");
+          await p.waitForTimeout(900);
+          return p;
+        };
+        const invoice = await opens(() => page.click("text=Invoice"));
+        await invoice.click("text=Send");
+        await invoice.waitForTimeout(400);
+        // the person goes back to the first tab: only the mouse tells
+        await page.mouse.move(300, 300);
+        await page.waitForTimeout(1100);
+        await page.click("text=Save");
+        await page.waitForTimeout(500);
+        // a tab behind this one: the person stays
+        await opens(() => page.click("text=Notes", { modifiers: ["Control"] }));
+        const picker = await opens(() => page.click("#pick"));
+        await Promise.all([picker.waitForEvent("close"), picker.click("text=Choose first")]);
+        await page.waitForTimeout(1200);
+        await c.settle();
+      },
+    });
+    const s = r.session;
+    const dump = JSON.stringify(s.steps, null, 1);
+    assert.deepEqual(
+      s.steps.map((x) => `${x.tab} ${x.kind} ${x.path ?? x.target.label}${x.opened ? " opened" : ""}${x.switched ? " switched" : ""}${x.closed ? ` closed ${x.closed}` : ""}`),
+      ["1 open /orders", "1 click Invoice", "2 see /invoice opened", "2 click Send", "1 see /orders switched", "1 click Save", "1 click Notes", "3 see /notes opened", "1 click Pick client", "4 see /pick opened", "4 click Choose first", "1 see /orders switched closed 4"],
+      dump,
+    );
+    assert.deepEqual(s.steps[3].calls.map((c) => c.path), ["/api/sent"]);
+    assert.deepEqual(s.steps[5].calls.map((c) => c.path), ["/api/save"]);
+    assert.ok(s.steps.some((x) => (x.ui ?? []).some((u) => u.what === "filled" && u.name === "Client")), dump);
+    assert.ok(s.steps[2].shot && s.steps[4].shot && s.steps[2].shot !== s.steps[4].shot, "each tab has its own screenshots");
+  } finally {
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("recordSession: another site is a step by name only; a password typed there still drops the trace", { timeout: 120_000 }, async (t) => {
+  const browser = await browserAvailable();
+  if (!browser) return t.skip("no browser for playwright-core");
+  const server = http.createServer((_q, res) => res.writeHead(200, { "content-type": "text/html" }).end('<h1>Cart</h1><a href="https://pay.example.com/secret-path" target="_blank">Pay</a>'));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-rec-site-"));
+  try {
+    const run = (appOrigins) =>
+      recordSession({
+        title: "Pay",
+        baseUrl: `http://127.0.0.1:${server.address().port}`,
+        repo: root,
+        dir: path.join(root, "recordings"),
+        browser,
+        headless: true,
+        video: false,
+        settleMs: 500,
+        appOrigins,
+        async drive({ page, context, start, settle }) {
+          // answered here: no request leaves the machine
+          await context.route("https://pay.example.com/**", (r) => r.fulfill({ contentType: "text/html", body: '<h1>Account of Jane</h1><label>Name <input id="n"></label><input type="password" id="p">' }));
+          await start();
+          const [pay] = await Promise.all([context.waitForEvent("page"), page.click("text=Pay")]);
+          await pay.waitForSelector("h1");
+          await pay.waitForTimeout(900);
+          await pay.fill("#n", "Jane Smith");
+          if (!appOrigins) await pay.fill("#p", "hunter22");
+          await pay.waitForTimeout(600);
+          await settle();
+        },
+      });
+    const r = await run(undefined);
+    assert.deepEqual(r.session.steps.map((s) => [s.kind, s.site ?? s.target?.label ?? s.path]), [["open", "/"], ["click", "Pay"], ["see", "pay.example.com"]]);
+    assert.ok(!r.session.steps[2].shot, "no screenshot of another site");
+    assert.doesNotMatch((await readFile(r.file, "utf8")) + (await readFile(r.raw.details, "utf8")), /Jane|secret-path|hunter22/);
+    assert.ok(r.secretUsed && !r.raw.trace && !r.raw.har);
+    const own = await run(["https://pay.example.com"]);
+    assert.deepEqual(own.session.steps.map((s) => [s.kind, s.path ?? s.target?.label]), [["open", "/"], ["click", "Pay"], ["see", "/secret-path"], ["fill", "Name"]], "a site the app owns is recorded");
   } finally {
     server.close();
     await rm(root, { recursive: true, force: true });

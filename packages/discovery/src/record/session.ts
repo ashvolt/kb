@@ -4,13 +4,15 @@
  *
  * Kept: which element was used (label, role, test id, form control, a short selector), route
  * templates, page titles, and per API call its method, route template, status and duration.
- * Never kept: typed or selected values, file names, request or response bodies, headers, cookies,
- * hosts (except the base URL's origin when it is local), query strings.
+ * Values (typed, chosen, filled in by the app) are kept masked, request and response bodies as field
+ * names and types. Never kept: headers, cookies, hosts (except the base URL's origin when it is local).
+ * The real values and bodies go to `raw/details.json` next to it, which stays on this machine.
  */
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { scrubPath } from "../journeys/steps.js";
+import { DataWords, fieldsOf, isSensitiveName, localBody, maskValue } from "./mask.js";
 
 export const SESSION_VERSION = 1;
 export const SESSION_SUFFIX = ".kbx-session.json";
@@ -37,9 +39,30 @@ export interface CallInfo {
   durationMs?: number;
   /** Why it failed (net::ERR_…, "blocked"), when it did. */
   failed?: string;
+  /** Names of the query parameters. */
+  query?: string[];
+  /** Fields sent and returned, with their types ("items[].id: number"). Never their values. */
+  sends?: string[];
+  returns?: string[];
 }
 
-export type SessionStepKind = "open" | "see" | "click" | "fill" | "check" | "select" | "submit";
+/** Something that changed on the screen after a step. */
+export interface UiChange {
+  what: "dialog-open" | "dialog-close" | "field-error" | "filled" | "rows" | "enabled" | "disabled";
+  /** The dialog, field, table or button. */
+  name?: string;
+  /** filled: what the app put in the field (masked unless it is one of the app's own choices). */
+  value?: string;
+  /** field-error: the message. */
+  text?: string;
+  /** rows: how many there were (absent: the table just appeared) and are. */
+  from?: number;
+  to?: number;
+  /** The tab it happened in, when that is not the step's own. */
+  tab?: number;
+}
+
+export type SessionStepKind = "open" | "see" | "click" | "dblclick" | "fill" | "check" | "select" | "press" | "submit";
 
 export interface SessionStep {
   n: number;
@@ -56,9 +79,34 @@ export interface SessionStep {
   shot?: string;
   /** API calls this step caused. */
   calls?: CallInfo[];
-  /** Messages the app showed after the step (toasts, alerts), emails and long numbers scrubbed. */
+  /** Messages the app showed after the step (toasts, alerts), data in them masked. */
   shows?: string[];
+  /** fill, select, check: what was entered or chosen (typed text is masked). */
+  value?: string;
+  /** press: the key. submit: "Enter" when it was sent with the keyboard. */
+  key?: string;
+  /** What changed on the screen after the step. */
+  ui?: UiChange[];
+  /** The browser tab (1 is the first), when the session used more than one. */
+  tab?: number;
+  /** see: the screen opened in a new tab. */
+  opened?: true;
+  /** see: the person went to a tab that was already open. */
+  switched?: true;
+  /** see, with switched: the tab they closed to get there. */
+  closed?: number;
+  /** see: another site, by name only. Nothing done there is recorded. */
+  site?: string;
 }
+
+/** The real values of a session, on the machine that recorded it only. */
+export interface SessionDetails {
+  kbxDetails: 1;
+  steps: { n: number; label?: string; title?: string; heading?: string; value?: string; shows?: string[]; ui?: UiChange[] }[];
+  /** Calls the steps caused, in order. Passwords and payment fields are taken out. */
+  calls: { step: number; method: string; url: string; status?: number; startT: number; request?: unknown; response?: unknown }[];
+}
+export const DETAILS_FILE = "details.json";
 
 export interface BackgroundCall {
   method: string;
@@ -93,7 +141,7 @@ export interface RecordedSession {
 
 /** What the page script reports (times are epoch ms). */
 export interface RawEvent {
-  kind: "click" | "fill" | "check" | "select" | "submit" | "route" | "message";
+  kind: "click" | "dblclick" | "fill" | "check" | "select" | "press" | "submit" | "route" | "message" | "value" | "ui";
   /** message: what the app showed (a toast, an alert). */
   text?: string;
   t: number;
@@ -102,6 +150,20 @@ export interface RawEvent {
   path?: string;
   title?: string;
   heading?: string;
+  /** fill, value: which field on which page load (typed text follows its fill as a "value"). */
+  fid?: string;
+  value?: string;
+  valueType?: "text" | "choice" | "file";
+  key?: string;
+  /** ui: what changed on the screen. */
+  ui?: UiChange & { valueType?: string };
+  /** The tab it came from. */
+  tab?: number;
+  /** route: see SessionStep. */
+  opened?: boolean;
+  switched?: boolean;
+  closed?: number;
+  site?: string;
 }
 
 /** A request seen by the browser (times are epoch ms). */
@@ -113,6 +175,10 @@ export interface RawCall {
   durationMs?: number;
   status?: number;
   failed?: string;
+  tab?: number;
+  /** Parsed bodies (JSON or form fields). */
+  request?: unknown;
+  response?: unknown;
 }
 
 export interface BuildOptions {
@@ -136,6 +202,8 @@ export interface BuildOptions {
   module?: string;
   /** Keep the base URL even when it is not local (record.keepBaseUrl). */
   keepBaseUrl?: boolean;
+  /** Tells data from the app's own words; what the calls returned and the person typed is added to it. */
+  words?: DataWords;
 }
 
 /** The framework's own page-data and dev requests (Next.js, Nuxt, Vite, webpack): not the app's API. */
@@ -154,7 +222,7 @@ export function cleanTarget(t: RawEvent["target"]): SessionTarget | undefined {
     const v = clip(t[k], k === "selector" ? 120 : 80);
     if (v) out[k] = v;
   }
-  if (t.sensitive) out.sensitive = true;
+  if (t.sensitive || (isSensitiveName(out.control) && /^(input|textarea)$/.test(out.tag ?? "input"))) out.sensitive = true;
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -193,6 +261,14 @@ const p95 = (xs: number[]) => {
  * started within `correlateMs` after the step and before the next one), the rest as background.
  */
 export function buildSession(o: BuildOptions): RecordedSession {
+  return buildRecording(o).session;
+}
+
+const UI_KINDS = new Set(["dialog-open", "dialog-close", "field-error", "filled", "rows", "enabled", "disabled"]);
+const MAX_UI = 25;
+
+/** The session (masked) and its real values, for the details file on this machine. */
+export function buildRecording(o: BuildOptions): { session: RecordedSession; details: SessionDetails } {
   const correlate = o.correlateMs ?? 1500;
   const rel = (t: number) => Math.max(0, Math.round(t - o.startedAt));
   const base = new URL(o.baseUrl);
@@ -200,27 +276,51 @@ export function buildSession(o: BuildOptions): RecordedSession {
 
   // ---- steps
   const evs = o.events.map((e, i) => ({ e, i })).filter(({ e }) => e.t >= o.startedAt - 50 && e.t <= o.stoppedAt + 50).sort((a, b) => a.e.t - b.e.t || a.i - b.i);
-  const steps: (SessionStep & { at: number; ev: number })[] = [];
+  // steps hold real values until the end, where they are split into the session and the details
+  type Step = SessionStep & { at: number; ev: number; fid?: string; valueType?: string; row?: boolean };
+  const steps: Step[] = [];
+  const changes: { at: number; tab?: number; ui: UiChange & { valueType?: string } }[] = [];
+  const sameTab = (a: number | undefined, b: number | undefined) => a === undefined || b === undefined || a === b;
+  const words = o.words ?? new DataWords();
   for (const { e, i } of evs) {
-    const prev = steps[steps.length - 1];
+    let prev = steps[steps.length - 1];
     if (e.kind === "message") {
-      // to the step it answered: shown within a few seconds of it
-      const text = clip(e.text?.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<email>").replace(/\d{4,}/g, "#"), 120);
+      // to the step it answered: shown within a few seconds of it, in its own tab if it can be
+      const text = clip(e.text, 120);
+      const own = [...steps].reverse().find((s) => sameTab(s.tab, e.tab));
+      if (own && e.t - own.at <= correlate * 3) prev = own;
       if (prev && text && e.t - prev.at <= correlate * 3 && !(prev.shows ?? []).includes(text)) (prev.shows ??= []).push(text);
       continue;
     }
+    if (e.kind === "value") {
+      // what was typed in a field, for its latest fill
+      const s = [...steps].reverse().find((x) => x.kind === "fill" && x.fid && x.fid === e.fid);
+      if (s && !s.target?.sensitive && typeof e.value === "string") (s.value = e.value.slice(0, 2000)), (s.valueType = e.valueType);
+      continue;
+    }
+    if (e.kind === "ui") {
+      if (e.ui && UI_KINDS.has(e.ui.what)) changes.push({ at: e.t, ...(e.tab ? { tab: e.tab } : {}), ui: e.ui });
+      continue;
+    }
     if (e.kind === "route") {
-      if (!e.path) continue;
-      const p = scrubPath(e.path);
+      if (!e.path && !e.site) continue;
+      const p = e.site ? undefined : scrubPath(e.path!);
+      const site = e.site ? clip(e.site, 100) : undefined;
       // the same screen reported twice (full load + init script, replaceState): keep the first, fill in labels
-      const lastScreen = [...steps].reverse().find((s) => s.kind === "open" || s.kind === "see");
-      if (lastScreen?.path === p && (prev === lastScreen || e.t - lastScreen.at < 1000)) {
+      const lastScreen = [...steps].reverse().find((s) => (s.kind === "open" || s.kind === "see") && sameTab(s.tab, e.tab));
+      if (lastScreen && !e.switched && !e.opened && lastScreen.path === p && lastScreen.site === site && (prev === lastScreen || e.t - lastScreen.at < 1000)) {
         lastScreen.title ??= clip(e.title);
         lastScreen.heading ??= clip(e.heading);
         if (!lastScreen.shot && o.shots?.has(i)) lastScreen.shot = o.shots.get(i);
         continue;
       }
-      const s: SessionStep & { at: number; ev: number } = { n: 0, kind: lastScreen ? "see" : "open", t: rel(e.t), path: p, at: e.t, ev: i };
+      const s: Step = { n: 0, kind: steps.some((x) => x.kind === "open" || x.kind === "see") ? "see" : "open", t: rel(e.t), at: e.t, ev: i };
+      if (p) s.path = p;
+      if (site) s.site = site;
+      if (e.tab) s.tab = e.tab;
+      if (e.opened) s.opened = true;
+      if (e.switched) s.switched = true;
+      if (e.closed) s.closed = e.closed;
       const title = clip(e.title);
       const heading = clip(e.heading);
       if (title) s.title = title;
@@ -231,21 +331,40 @@ export function buildSession(o: BuildOptions): RecordedSession {
     }
     const target = cleanTarget(e.target);
     // one fill per field: typing, then changing the same field again, is one step
-    if (e.kind === "fill" && prev?.kind === "fill" && JSON.stringify(prev.target) === JSON.stringify(target)) continue;
+    if (e.kind === "fill" && prev?.kind === "fill" && sameTab(prev.tab, e.tab) && JSON.stringify(prev.target) === JSON.stringify(target)) continue;
     // a click on a submit button followed by the form's submit is one step: keep the submit, with the button's name
     if (e.kind === "submit" && prev?.kind === "click" && e.t - prev.at < 300) {
       prev.kind = "submit";
       if (!prev.shot && o.shots?.has(i)) prev.shot = o.shots.get(i);
+      // Enter in a field clicks the form's button by itself
+      const before = steps[steps.length - 2];
+      if (before?.kind === "press" && prev.at - before.at < 300) steps.splice(steps.length - 2, 1), (prev.key = before.key);
       continue;
     }
-    const s: SessionStep & { at: number; ev: number } = { n: 0, kind: e.kind, t: rel(e.t), at: e.t, ev: i };
+    // a double-click is reported after its two clicks
+    let shot: string | undefined;
+    if (e.kind === "dblclick")
+      for (let k = 0; k < 2; k++) {
+        const c = steps[steps.length - 1];
+        if (c?.kind !== "click" || e.t - c.at > 1000 || JSON.stringify(c.target) !== JSON.stringify(target)) break;
+        shot ??= c.shot;
+        steps.pop();
+      }
+    const s: Step = { n: 0, kind: e.kind, t: rel(e.t), at: e.t, ev: i };
+    if (e.kind === "submit" && prev?.kind === "press" && e.t - prev.at < 300) (shot = prev.shot), (s.key = prev.key), steps.pop();
+    if (shot) s.shot = shot;
+    if (e.tab) s.tab = e.tab;
     if (target) s.target = target;
+    if (e.target?.row) s.row = true;
+    if (e.fid) s.fid = String(e.fid);
+    if (e.kind === "press") s.key = "Enter";
+    if (typeof e.value === "string" && !target?.sensitive) (s.value = e.value.slice(0, 2000)), (s.valueType = e.valueType);
     if (o.shots?.has(i)) s.shot = o.shots.get(i);
     steps.push(s);
   }
   if (!steps.length || (steps[0]!.kind !== "open" && steps[0]!.kind !== "see")) {
     // the screen the recording started on
-    const first = o.events.find((e) => e.kind === "route" && e.path);
+    const first = o.events.find((e) => e.kind === "route" && e.path && !e.switched);
     if (first) steps.unshift({ n: 0, kind: "open", t: 0, path: scrubPath(first.path!), ...(clip(first.title) ? { title: clip(first.title) } : {}), at: o.startedAt, ev: -1 });
   } else steps[0]!.kind = "open";
   steps.forEach((s, i) => (s.n = i + 1));
@@ -258,14 +377,17 @@ export function buildSession(o: BuildOptions): RecordedSession {
     .filter((x): x is { c: RawCall; api: { method: string; path: string } } => !!x.api)
     .sort((a, b) => a.c.t - b.c.t);
   const calls = every.filter(({ c }) => c.t >= o.startedAt && c.t <= o.stoppedAt);
+  // the latest step of the call's own tab, or of any tab
+  const latest = (of: Step[], t: number, within: number) => {
+    const s = [...of].reverse().find((x) => x.at <= t);
+    return s && t - s.at <= within ? s : undefined;
+  };
+  const inTab = (tab: number | undefined) => (tab === undefined ? steps : steps.filter((s) => sameTab(s.tab, tab)));
   const ownerOf = (c: RawCall) => {
-    for (let k = steps.length - 1; k >= 0; k--) {
-      const s = steps[k]!;
-      if (s.at > c.t) continue;
-      const next = steps[k + 1];
-      return c.t - s.at <= correlate && (!next || c.t < next.at) ? s : undefined;
-    }
-    return undefined;
+    // a new tab asks for its data before it reports its screen
+    const first = c.tab === undefined ? undefined : steps.find((s) => s.tab === c.tab);
+    if (first?.opened && c.t < first.at && first.at - c.t <= 3000) return first;
+    return latest(inTab(c.tab), c.t, correlate) ?? latest(steps, c.t, correlate);
   };
   // polling: a call that repeats at a steady pace, or repeats and also happens when no step could
   // have caused it, is background everywhere
@@ -283,6 +405,8 @@ export function buildSession(o: BuildOptions): RecordedSession {
     const sd = Math.sqrt(d.reduce((a, b) => a + (b - mean) ** 2, 0) / d.length);
     return mean > 0 && sd / mean < 0.3;
   };
+  const real: { owner: Step; end: number; call: Omit<SessionDetails["calls"][number], "step"> }[] = [];
+  for (const { c } of every) words.addJson(c.request), words.addJson(c.response);
   const polling = new Set([...seen].filter(([, x]) => (x.ts.length >= 3 && x.loose >= 1) || steady(x.ts)).map(([k]) => k));
   for (const { c, api } of calls) {
     const owner = polling.has(`${api.method} ${api.path}`) ? undefined : ownerOf(c);
@@ -291,7 +415,27 @@ export function buildSession(o: BuildOptions): RecordedSession {
       if (c.status !== undefined && c.status > 0) info.status = c.status;
       if (c.durationMs !== undefined && c.durationMs >= 0) info.durationMs = Math.round(c.durationMs);
       if (c.failed) info.failed = clip(c.failed, 60);
+      const url = new URL(c.url);
+      const query = [...new Set(url.searchParams.keys())].filter((k) => k.length <= 40 && !/@|^\d+$/.test(k)).slice(0, 20);
+      if (query.length) info.query = query;
+      const sends = c.request !== undefined ? fieldsOf(c.request) : [];
+      if (sends.length) info.sends = sends;
+      const returns = c.response !== undefined ? fieldsOf(c.response) : [];
+      if (returns.length) info.returns = returns;
       (owner.calls ??= []).push(info);
+      for (const k of [...url.searchParams.keys()]) if (isSensitiveName(k)) url.searchParams.set(k, "-");
+      real.push({
+        owner,
+        end: c.t + (c.durationMs ?? 0),
+        call: {
+          method: api.method,
+          url: url.pathname + url.search,
+          startT: info.startT,
+          ...(info.status !== undefined ? { status: info.status } : {}),
+          ...(c.request !== undefined ? { request: localBody(c.request) } : {}),
+          ...(c.response !== undefined ? { response: localBody(c.response) } : {}),
+        },
+      });
     } else {
       const k = `${api.method} ${api.path}`;
       const b = bg.get(k) ?? bg.set(k, { ...api, statuses: [], ms: [], count: 0 }).get(k)!;
@@ -315,6 +459,102 @@ export function buildSession(o: BuildOptions): RecordedSession {
     .map((m) => ({ atStep: steps.find((s) => s.at >= m.t)?.n ?? steps.length + 1, label: clip(m.label, 120) ?? "" }))
     .filter((m) => m.label);
 
+  // ---- screen changes: to the step before them, while it or a call it made was still going on
+  const ended = new Map<Step, number>();
+  for (const { owner, end } of real) ended.set(owner, Math.max(ended.get(owner) ?? 0, end));
+  for (const { at, tab, ui } of changes) {
+    // a choice made in one tab can change another (a picker window fills the form that opened it)
+    const near = (of: Step[]) => {
+      const s = [...of].reverse().find((x) => x.at <= at + 20);
+      return s && at <= Math.max(s.at + correlate * 3, (ended.get(s) ?? 0) + 2000) ? s : undefined;
+    };
+    const newest = near(steps);
+    const s = newest && at - newest.at < 1000 && newest.kind !== "see" && newest.kind !== "open" ? newest : (near(inTab(tab)) ?? newest);
+    if (!s) continue;
+    if (tab && s.tab && tab !== s.tab) ui.tab = tab;
+    const list = (s.ui ??= []);
+    // a button that was off while the app worked is not a change
+    const undone = ui.what === "enabled" || ui.what === "disabled" ? list.findIndex((x) => x.name === ui.name && x.what === (ui.what === "enabled" ? "disabled" : "enabled")) : -1;
+    if (undone >= 0) {
+      list.splice(undone, 1);
+      continue;
+    }
+    const last = ui.what === "rows" ? list.find((x) => x.what === "rows" && x.name === ui.name && x.to === ui.from) : undefined;
+    if (last) {
+      last.to = ui.to;
+      if (last.from === last.to) list.splice(list.indexOf(last), 1);
+      continue;
+    }
+    if (list.length < MAX_UI) list.push({ ...ui });
+  }
+  for (const s of steps) if (s.ui && !s.ui.length) delete s.ui;
+
+  // ---- tabs: numbered in the order the session used them; one tab needs no number
+  const order = [...new Set(steps.map((s) => s.tab).filter((x): x is number => x !== undefined))];
+  const nth = (tab: number | undefined) => (order.length > 1 && tab !== undefined && order.includes(tab) ? order.indexOf(tab) + 1 : undefined);
+  for (const s of steps) {
+    for (const x of [s, ...(s.ui ?? [])] as { tab?: number }[]) {
+      const n = nth(x.tab);
+      if (n) x.tab = n;
+      else delete x.tab;
+    }
+    const c = nth(s.closed);
+    if (c) s.closed = c;
+    else delete s.closed;
+  }
+
+  // ---- split: masked for the session, real for the details
+  for (const s of steps) if (s.value && s.valueType === "text") words.add(s.value);
+  const text = (t: string | undefined, row = false) => {
+    if (t === undefined || words.isKnown(t)) return t;
+    return words
+      .mask(t, row)
+      .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<email>")
+      .replace(/\d{4,}/g, "#");
+  };
+  const file = (f: string) => maskValue(f.replace(/\.[^.]*$/, "")) + (f.match(/\.\w{1,8}$/)?.[0] ?? "");
+  const shown = (v: string, type?: string) => {
+    if (!v || (type === "choice" && !words.isData(v))) return v;
+    return type === "file" ? v.split(", ").map(file).join(", ") : maskValue(v);
+  };
+  const uiOf = (u: UiChange & { valueType?: string }, masked: boolean): UiChange => {
+    const t = (x: string | undefined, n: number) => (masked ? text(clip(x, n)) : clip(x, n));
+    const out: UiChange = { what: u.what };
+    const name = t(u.name, 80);
+    if (name) out.name = name;
+    if (u.what === "filled" && typeof u.value === "string") out.value = masked ? shown(u.value, u.valueType) : u.value.slice(0, 2000);
+    if (u.tab) out.tab = u.tab;
+    const message = u.what === "field-error" ? t(u.text, 160) : undefined;
+    if (message) out.text = message;
+    if (u.what === "rows") {
+      if (typeof u.from === "number") out.from = u.from;
+      out.to = Number(u.to) || 0;
+    }
+    return out;
+  };
+  const details: SessionDetails = {
+    kbxDetails: 1,
+    steps: steps.map((s) => ({
+      n: s.n,
+      ...(s.target?.label ? { label: s.target.label } : {}),
+      ...(s.title ? { title: s.title } : {}),
+      ...(s.heading ? { heading: s.heading } : {}),
+      ...(s.value !== undefined ? { value: s.value } : {}),
+      ...(s.shows ? { shows: [...s.shows] } : {}),
+      ...(s.ui ? { ui: s.ui.map((u) => uiOf(u, false)) } : {}),
+    })),
+    calls: real.map((r) => ({ step: r.owner.n, ...r.call })),
+  };
+  for (const s of steps) {
+    // a field's label is the app's; what a click landed on may be data
+    if (s.target?.label && !/^(fill|select|check|press)$/.test(s.kind)) s.target.label = text(s.target.label, s.row);
+    if (s.title) s.title = text(s.title);
+    if (s.heading) s.heading = text(s.heading);
+    if (s.shows) s.shows = [...new Set(s.shows.map((x) => text(x)!))];
+    if (s.value !== undefined) s.value = shown(s.value, s.valueType);
+    if (s.ui) s.ui = s.ui.map((u) => uiOf(u, true));
+  }
+
   const session: RecordedSession = {
     kbxSession: SESSION_VERSION,
     title: clip(o.title, 120) ?? "Recorded session",
@@ -322,7 +562,7 @@ export function buildSession(o: BuildOptions): RecordedSession {
     startedAt: new Date(o.startedAt).toISOString(),
     durationMs: Math.max(0, Math.round(o.stoppedAt - o.startedAt)),
     marks,
-    steps: steps.map(({ at: _a, ev: _e, ...s }) => s),
+    steps: steps.map(({ at: _a, ev: _e, fid: _f, valueType: _v, row: _r, ...s }) => s),
     background,
   };
   if (o.role) session.role = o.role;
@@ -332,7 +572,7 @@ export function buildSession(o: BuildOptions): RecordedSession {
   // unreached paths are the KB's own route templates (/documents/:id, /404): kept as written
   if (o.unreached?.length) session.unreached = o.unreached.map((u) => ({ path: clip(u.path, 200)!, why: clip(u.why, 160) ?? "" }));
   if (o.module) session.module = o.module;
-  return session;
+  return { session, details };
 }
 
 // ---------------------------------------------------------------- files
@@ -385,7 +625,7 @@ export interface SessionListing {
   session?: RecordedSession;
   error?: string;
   /** Raw artefacts kept next to it. */
-  raw: { trace: boolean; har: boolean; video: boolean };
+  raw: { trace: boolean; har: boolean; video: boolean; details?: boolean };
 }
 
 /** The sessions in a recordings folder, newest first. */
@@ -404,7 +644,7 @@ export async function listSessions(dir: string): Promise<SessionListing[]> {
       name: e.name,
       dir: sdir,
       file: path.join(sdir, f),
-      raw: { trace: raws.includes("trace.zip"), har: raws.includes("session.har"), video: raws.some((x) => x.endsWith(".webm")) },
+      raw: { trace: raws.includes("trace.zip"), har: raws.includes("session.har"), video: raws.some((x) => x.endsWith(".webm")), details: raws.includes(DETAILS_FILE) },
     };
     try {
       item.session = await readSession(item.file);

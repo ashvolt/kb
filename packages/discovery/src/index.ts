@@ -29,7 +29,8 @@ export { docsPlugin, DOCS_PLUGIN_ID, DOCS_PROMPT_VERSION, checkAnswer, writtenSe
 export { readRepoFacts, stackTable, type RepoFacts, type StackItem } from "./docs/repo.js";
 export { debugLog, debugOn } from "@kbx/llm";
 export { recordSession, sessionSummary, showTrace, type RecordOptions, type RecorderControl, type RecordResult } from "./record/recorder.js";
-export { buildSession, canonicalJson, listSessions, readSession, writeSession, newSessionDir, slugOf, SESSION_SUFFIX, type RecordedSession, type SessionStep, type CallInfo, type RawEvent, type RawCall, type SessionListing } from "./record/session.js";
+export { appLabels, maskValue } from "./record/mask.js";
+export { buildRecording, DETAILS_FILE, type SessionDetails, type UiChange, buildSession, canonicalJson, listSessions, readSession, writeSession, newSessionDir, slugOf, SESSION_SUFFIX, type RecordedSession, type SessionStep, type CallInfo, type RawEvent, type RawCall, type SessionListing } from "./record/session.js";
 export { injectScript } from "./record/inject.js";
 export { parseSession } from "./journeys/recordings.js";
 export { autopilot, planWalk, fillRoute, routeFromLists, idsOfList, ensureLogin, DEFAULT_AVOID as AUTOPILOT_AVOID, type AutopilotOptions, type AutopilotResult, type ModuleWalk } from "./record/autopilot.js";

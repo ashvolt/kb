@@ -3,15 +3,18 @@
  *
  * Nothing is captured before Start. Logging in happens before recording, in its own browser context,
  * and only the resulting cookies (storage state) are carried over, so no typed credential ends up in
- * the trace, HAR or session. Raw artefacts (trace, HAR, video) stay in the session's `raw/` folder,
- * which is never imported into the KB.
+ * the trace, HAR or session. Raw artefacts (trace, HAR, video) and the real values and API data
+ * (`details.json`) stay in the session's `raw/` folder, which never leaves this machine by itself.
+ * When a password or payment field was used while recording, the trace and the HAR are not kept:
+ * they would hold it.
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Browser, BrowserContext, Page, Request } from "playwright-core";
+import type { Browser, BrowserContext, Page, Request, Response } from "playwright-core";
 import { launch, loadPlaywright, login, NEEDS_PLAYWRIGHT, type RoleLogin } from "../runtime/plugin.js";
 import { injectScript, RECORD_BINDING, STATE_BINDING } from "./inject.js";
-import { buildSession, newSessionDir, writeSession, type RawCall, type RawEvent, type RecordedSession } from "./session.js";
+import { DataWords, hasSensitive, parseBody } from "./mask.js";
+import { buildRecording, canonicalJson, DETAILS_FILE, newSessionDir, writeSession, type RawCall, type RawEvent, type RecordedSession } from "./session.js";
 
 export interface RecordOptions {
   title: string;
@@ -30,9 +33,17 @@ export interface RecordOptions {
   trace?: boolean;
   har?: boolean;
   video?: boolean;
+  /** Real values and API bodies in raw/details.json (default on), on this machine only. */
+  details?: boolean;
+  /** Read what is entered and shown in fields, and the API's bodies (default true). Written masked, except in the details. */
+  values?: boolean;
+  /** The app's own labels and messages (from the KB): never taken for data. */
+  knownLabels?: string[];
   screenshots?: boolean;
   maskSelectors?: string[];
   apiOrigins?: string[];
+  /** Other sites that are part of the app (it opens them in the same or a new tab). Elsewhere only the site's name is recorded. */
+  appOrigins?: string[];
   correlateMs?: number;
   settleMs?: number;
   keepBaseUrl?: boolean;
@@ -81,13 +92,19 @@ export interface RecordResult {
   session: RecordedSession;
   dir: string;
   file: string;
-  raw: { trace?: string; har?: string; video?: string };
+  raw: { trace?: string; har?: string; video?: string; details?: string };
+  /** The trace and HAR were dropped: a password or payment field was used while recording. */
+  secretUsed?: boolean;
   /** What ended it: the panel's Stop, the window closing, Ctrl+C, or the driver finishing. */
   stoppedBy: "panel" | "closed" | "signal" | "done";
 }
 
 const API_TYPES = /^(fetch|xhr|eventsource)$/;
-const SHOT_AFTER = new Set(["click", "submit", "select", "check", "route"]);
+const SHOT_AFTER = new Set(["click", "dblclick", "press", "submit", "select", "check", "route"]);
+const NOT_A_STEP = new Set(["value", "ui", "message"]);
+/** What a person does: in another tab than before, they switched to it first. */
+const BY_HAND = new Set(["click", "dblclick", "fill", "check", "select", "press", "submit"]);
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)$/i;
 
 export async function recordSession(o: RecordOptions): Promise<RecordResult> {
   const log = o.log ?? (() => {});
@@ -97,6 +114,9 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
   const rawDir = path.join(sdir, "raw");
   await mkdir(path.join(sdir, "shots"), { recursive: true });
   const keepRaw = { trace: o.trace !== false, har: o.har !== false, video: o.video !== false };
+  const readValues = o.values !== false;
+  const words = new DataWords(o.knownLabels);
+  const ours = new Set([base.origin, ...[...(o.apiOrigins ?? []), ...(o.appOrigins ?? [])].map((x) => new URL(x).origin)]);
   if (keepRaw.har || keepRaw.video || keepRaw.trace) await mkdir(rawDir, { recursive: true });
 
   const browser: Browser = o.launched ?? (await launch({ browser: o.browser, headless: o.headless ?? false }, log, o.repo));
@@ -141,8 +161,21 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     let lastNetwork = Date.now();
     let shooting: Promise<void> = Promise.resolve();
     let page!: Page;
+    /** Every tab: its number, and whether it opened while recording and has not reported its first screen. */
+    const tabs = new Map<Page, { n: number; born: number; fresh?: number; behind?: boolean }>();
+    /** The tab the person is in, and those before it. */
+    let active!: Page;
+    let visited: Page[] = [];
+    /** The latest click asked for a tab behind this one (Ctrl+click, middle click). */
+    let behindAt = 0;
+    let lastOpened = 0;
+    const otherSites = new Set<string>();
+    /** A password was typed on another site: it is in the trace all the same. */
+    let secretElsewhere = false;
 
-    const steps = () => events.length;
+    const steps = () => events.filter((e) => !NOT_A_STEP.has(e.kind)).length;
+    /** Bodies still being read. */
+    const reading = new Set<Promise<void>>();
     const stateOf = () => ({ recording, paused, steps: steps(), calls: calls.filter((c) => c.t >= startedAt).length, startedAt, message });
 
     const settle = async () => {
@@ -152,21 +185,84 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
         await new Promise((r) => setTimeout(r, 100));
       }
     };
-    const shoot = (index: number) => {
+    const shoot = (index: number, page: Page) => {
       if (o.screenshots === false) return;
       shooting = shooting.then(async () => {
         await settle();
-        if (!recording || page.isClosed()) return;
+        if (!recording || page.isClosed() || "site" in whereIs(page)) return;
         const rel = `shots/${String(shots.size + 1).padStart(3, "0")}.jpg`;
         try {
           const mask = (o.maskSelectors ?? ["input[type=password]", "[data-sensitive]"]).map((s) => page.locator(s));
-          const buf = await page.screenshot({ type: "jpeg", quality: 70, animations: "disabled", mask, timeout: 5_000, fullPage: !!o.fullPage, style: "kbx-recorder,kbx-login-prompt{visibility:hidden!important}" });
+          const buf = await page.screenshot({ type: "jpeg", quality: 70, animations: "disabled", mask, timeout: 5_000, fullPage: !!o.fullPage, style: "kbx-recorder,kbx-login-prompt{opacity:0!important}" });
           await writeFile(path.join(sdir, rel), buf);
           shots.set(index, rel);
         } catch {
           /* page navigated away or closed mid-shot: no screenshot for this step */
         }
       });
+    };
+
+    /** A site of the app, or on this machine. */
+    const allowed = (url: string) => {
+      const u = new URL(url);
+      return ours.has(u.origin) || LOCAL.test(u.hostname);
+    };
+    const whereIs = (p: Page): { path: string } | { site: string } => {
+      const url = p.url();
+      if (!/^https?:/.test(url)) return { path: "/(generated-document)" };
+      const u = new URL(url);
+      if (allowed(url)) return { path: u.pathname };
+      otherSites.add(u.origin);
+      return { site: u.hostname };
+    };
+    const goTo = (p: Page) => {
+      if (p === active) return;
+      visited = [...visited.filter((x) => x !== p && x !== active), active];
+      active = p;
+    };
+    /** The person is in another tab than before: a step of its own. */
+    const switchTo = (p: Page, t: number, closed?: number) => {
+      goTo(p);
+      events.push({ kind: "route", t, tab: tabs.get(p)!.n, ...whereIs(p), switched: true, ...(closed ? { closed } : {}) });
+      const i = events.length - 1;
+      shoot(i, p);
+      void p.title().then((title) => (events[i]!.title = title), () => {});
+    };
+    let pageScript = "";
+    const addTab = (p: Page) => {
+      if (tabs.has(p)) return;
+      // Chromium runs init scripts in a window.open() popup only for the blank page it starts as
+      const ensure = async () => {
+        if (!(await p.evaluate("!!window.__kbxRecorderLoaded"))) await p.evaluate(pageScript);
+      };
+      p.on("domcontentloaded", () => void ensure().catch(() => {}));
+      if (p.url() !== "about:blank") void ensure().catch(() => {});
+      const during = recording && !paused && !stoppedAt;
+      const behind = during && Date.now() - behindAt < 3000;
+      behindAt = 0;
+      tabs.set(p, { n: tabs.size + 1, born: Date.now(), ...(during ? { fresh: Date.now() } : {}), ...(behind ? { behind } : {}) });
+      if (!active) active = p;
+      else if (!behind) goTo(p);
+      p.on("close", () => {
+        const n = tabs.get(p)!.n;
+        visited = visited.filter((x) => x !== p);
+        if (p === active && visited.length) {
+          const back = visited[visited.length - 1]!;
+          if (recording && !paused && !stoppedAt) switchTo(back, Date.now(), n);
+          else goTo(back);
+          visited = visited.filter((x) => x !== p);
+        }
+        closed();
+      });
+      if (!during) return;
+      // a PDF, a generated document: nothing in it reports a screen
+      setTimeout(() => {
+        const tab = tabs.get(p)!;
+        if (!tab.fresh || p.isClosed() || !recording || paused || stoppedAt) return;
+        events.push({ kind: "route", t: tab.fresh, tab: tab.n, ...whereIs(p), opened: true });
+        delete tab.fresh;
+        shoot(events.length - 1, p);
+      }, 3000).unref();
     };
 
     const start = async () => {
@@ -176,11 +272,13 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       startedAt = Date.now();
       message = undefined;
       if (keepRaw.trace) await context!.tracing.start({ screenshots: true, snapshots: true }).catch(() => {});
-      // the screen the session starts on
-      const p = page.isClosed() ? undefined : new URL(page.url()).pathname;
-      if (p) {
-        events.push({ kind: "route", t: startedAt, path: p, title: await page.title().catch(() => undefined) });
-        shoot(events.length - 1);
+      // the screen the session starts on, in the tab the person is in
+      const page = active;
+      const at = page.isClosed() ? undefined : whereIs(page);
+      if (at) {
+        events.push({ kind: "route", t: startedAt, tab: tabs.get(page)!.n, ...at, title: await page.title().catch(() => undefined) });
+        shoot(events.length - 1, page);
+        await page.evaluate("window.__kbxRescan && window.__kbxRescan()").catch(() => {});
       }
       log("recording");
     };
@@ -190,8 +288,8 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       stopResolve();
     };
 
-    await context.exposeBinding(RECORD_BINDING, async (_src, input: unknown) => {
-      const ev = input as Omit<RawEvent, "kind"> & { kind: RawEvent["kind"] | "control"; action?: string; label?: string };
+    await context.exposeBinding(RECORD_BINDING, async (src, input: unknown) => {
+      const ev = input as Omit<RawEvent, "kind"> & { kind: RawEvent["kind"] | "control"; action?: string; label?: string; behind?: boolean };
       if (ev?.kind === "control") {
         if (ev.action === "start") await start();
         else if (ev.action === "stop") {
@@ -204,25 +302,90 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
         else if (ev.action === "mark" && ev.label && recording) marks.push({ t: Date.now(), label: String(ev.label).slice(0, 120) });
         return stateOf();
       }
-      if (!recording || paused || stoppedAt) return;
-      if (!ev || typeof ev.t !== "number") return;
+      if (!ev || typeof ev.t !== "number" || paused || stoppedAt) return;
+      const from = src.page;
+      addTab(from);
+      const tab = tabs.get(from)!;
+      const { kind } = ev as { kind: string };
+      if (!recording) {
+        if (kind === "active" || BY_HAND.has(kind)) goTo(from);
+        return;
+      }
       // the page's clock and ours can differ by a few ms: never before Start
-      events.push({ ...(ev as RawEvent), t: Math.max(ev.t, startedAt) });
-      if (SHOT_AFTER.has(ev.kind)) shoot(events.length - 1);
+      const t = Math.max(ev.t, startedAt);
+      if (ev.behind) {
+        // its tab may be known before the click that opened it
+        const just = [...tabs].find(([p, x]) => p !== from && x.fresh && Date.now() - x.born < 1500);
+        if (just) (just[1].behind = true), goTo(from);
+        else behindAt = Date.now();
+      }
+      // the click that opened the new tab can be reported after it: that is no way back
+      if (from !== active && t > (tabs.get(active)?.born ?? 0) && (BY_HAND.has(kind) || kind === "active")) {
+        // a move of the mouse just before the new tab covered this one is not a way back
+        const cover = tabs.get(active)?.fresh;
+        if (kind === "active" && (cover !== undefined || Date.now() - lastOpened < 700)) return;
+        switchTo(from, t);
+      }
+      if (kind === "active") return;
+      const where = whereIs(from);
+      // another site: that the person went there is a step; what they did there is not ours to keep
+      if ("site" in where && kind !== "route") {
+        if (ev.target?.sensitive) secretElsewhere = true;
+        return;
+      }
+      const { behind: _b, ...rest } = ev;
+      events.push({ ...(rest as RawEvent), t, tab: tab.n, ...(kind === "route" && "site" in where ? { path: undefined, title: undefined, heading: undefined, site: where.site } : {}), ...(kind === "route" && tab.fresh ? { opened: true } : {}) });
+      if (kind === "route" && tab.fresh) {
+        if (!tab.behind) lastOpened = Date.now();
+        delete tab.fresh;
+      }
+      if (SHOT_AFTER.has(ev.kind)) shoot(events.length - 1, from);
       return undefined;
     });
     await context.exposeBinding(STATE_BINDING, () => stateOf());
-    await context.addInitScript({ content: injectScript({ panel: o.panel !== false, title: `kbx · ${o.title}`, mode: o.mode === "manual" || !o.drive ? "manual" : "auto" }) });
+    pageScript = injectScript({ panel: o.panel !== false, title: `kbx · ${o.title}`, mode: o.mode === "manual" || !o.drive ? "manual" : "auto", values: readValues });
+    await context.addInitScript({ content: pageScript });
     if (o.blockMutations)
       await context.route("**/*", (route) => (["GET", "HEAD", "OPTIONS"].includes(route.request().method()) ? route.continue() : route.abort("blockedbyclient")));
 
-    // ---- network (only while recording; bodies and headers are never read)
+    // ---- network (only while recording; headers are never kept)
+    // what the API returns: its field names, and which words on the screen are data. Answers from before
+    // Start only tell data from the app's words
+    const readBody = async (r: Request, res: Response) => {
+      const type = res.headers()["content-type"] ?? "";
+      if (!allowed(r.url())) return;
+      if (r.resourceType() === "document" && /html/i.test(type)) {
+        // data a server-rendered page starts with (Next.js)
+        const m = (await res.text()).match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+        if (m) words.addJson(parseBody(m[1]));
+        return;
+      }
+      if (!/^(fetch|xhr)$/.test(r.resourceType()) || !/json/i.test(type) || Number(res.headers()["content-length"] ?? 0) > 2_000_000) return;
+      const c = started.get(r);
+      const body = parseBody(await res.text(), type);
+      if (body === undefined) return;
+      words.addJson(body);
+      if (c && startedAt && c.t >= startedAt) c.response = body;
+    };
     context.on("request", (r) => {
       lastNetwork = Date.now();
       inflight.add(r);
       // before Start, calls are kept only to recognise polling (never written); paused: nothing
       if (paused || stoppedAt || (!recording && calls.length > 2000)) return;
       const c: RawCall = { method: r.method(), url: r.url(), resourceType: r.resourceType(), t: Date.now() };
+      try {
+        const n = tabs.get(r.frame().page())?.n;
+        if (n) c.tab = n;
+      } catch {
+        /* a service worker, or a page that is only just opening */
+      }
+      if (recording && readValues && API_TYPES.test(c.resourceType) && allowed(c.url)) {
+        try {
+          c.request = parseBody(r.postData(), r.headers()["content-type"]);
+        } catch {
+          /* a binary body is not read */
+        }
+      }
       started.set(r, c);
       calls.push(c);
     });
@@ -242,22 +405,24 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
         .then((res) => {
           const c = started.get(r);
           if (c && res) c.status = res.status();
+          if (!res || !readValues || stoppedAt) return;
+          const p: Promise<void> = Promise.race([readBody(r, res).catch(() => {}), new Promise<void>((ok) => setTimeout(ok, 5000).unref())]).finally(() => reading.delete(p));
+          reading.add(p);
         })
         .catch(() => {})
         .finally(() => done(r));
     });
     context.on("requestfailed", (r) => done(r, r.failure()?.errorText ?? "failed"));
 
-    page = await context.newPage();
-    // full page loads report their route from the init script as well; popups are followed the same way
     const closed = () => {
       if (context && context.pages().length === 0 && !stoppedAt) {
         stoppedBy = "closed";
         void stop();
       }
     };
-    context.on("page", (p) => p.on("close", closed));
-    page.on("close", closed);
+    context.on("page", addTab);
+    page = await context.newPage();
+    addTab(page);
     const onDisconnect = () => {
       stoppedBy = "closed";
       void stop();
@@ -305,7 +470,19 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       }
     } else await stopped;
     if (!stoppedAt) stoppedAt = Date.now();
+    // closing the window closes its tabs one after the other: that is the end, not a way back
+    if ((stoppedBy as string) === "closed") while (events.length && events[events.length - 1]!.closed && events[events.length - 1]!.t > stoppedAt - 1500) events.pop();
+    if (otherSites.size) log(`other sites opened, recorded by name only: ${[...otherSites].join(", ")}. If one is part of the app, add it to record.appOrigins`);
     await shooting.catch(() => {});
+    await Promise.all([...reading]);
+
+    // a password typed or sent while recording is in the trace and the HAR: neither is kept
+    const secretUsed = secretElsewhere || events.some((e) => e.kind === "fill" && e.target?.sensitive) || calls.some((c) => c.t >= startedAt && hasSensitive(c.request));
+    if (startedAt && secretUsed) {
+      if (keepRaw.trace) await context.tracing.stop().catch(() => {});
+      keepRaw.trace = keepRaw.har = false;
+      log("a password or payment field was used while recording: the raw trace and HAR are not kept (they would hold it)");
+    }
 
     const raw: RecordResult["raw"] = {};
     if (keepRaw.trace && startedAt) {
@@ -317,6 +494,7 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     await context.close().catch(() => {});
     context = undefined;
     if (keepRaw.har) raw.har = path.join(rawDir, "session.har");
+    else await rm(path.join(rawDir, "session.har"), { force: true });
     if (video) raw.video = await video.path().catch(() => undefined);
 
     if (!startedAt) {
@@ -324,12 +502,13 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       await rm(sdir, { recursive: true, force: true });
       throw new Error("nothing recorded: Start was not pressed before the window closed");
     }
-    const session = buildSession({
+    const { session, details } = buildRecording({
+      words,
       title: o.title,
       mode: o.mode ?? (o.drive ? "auto" : "manual"),
       role: o.role?.name,
       baseUrl: o.baseUrl,
-      apiOrigins: o.apiOrigins,
+      apiOrigins: [...ours],
       startedAt,
       stoppedAt,
       events,
@@ -345,7 +524,12 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     const used = new Set(session.steps.map((s) => s.shot).filter(Boolean));
     for (const rel of shots.values()) if (!used.has(rel)) await rm(path.join(sdir, rel), { force: true });
     const file = await writeSession(sdir, session);
-    return { session, dir: sdir, file, raw, stoppedBy };
+    if (readValues && o.details !== false) {
+      raw.details = path.join(rawDir, DETAILS_FILE);
+      await mkdir(rawDir, { recursive: true });
+      await writeFile(raw.details, canonicalJson(details), "utf8");
+    }
+    return { session, dir: sdir, file, raw, stoppedBy, ...(secretUsed ? { secretUsed } : {}) };
   } finally {
     await context?.close().catch(() => {});
     if (!o.launched) await browser.close().catch(() => {});

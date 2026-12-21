@@ -4,11 +4,11 @@ import fg from "fast-glob";
 import { makeId, nodePath, uniqueId, type Edges, type KbNode, type NodeDraft } from "@kbx/spec";
 import { definePlugin, pluginAssetPath } from "../plugin.js";
 import { matchRoute, type Routable } from "../runtime/routes.js";
-import { describeTarget, normLabel, type RawJourney, type RawStep, type Target } from "./steps.js";
+import { describeScreenStep, describeTarget, describeUi, normLabel, SCREEN_STEP, type RawJourney, type RawStep, type Target } from "./steps.js";
 import { parseE2e } from "./tests.js";
 import { parseHar, parseSession, parseTrace, unzip } from "./recordings.js";
 import { RESULTS_FILE } from "./run.js";
-import { SESSION_SUFFIX } from "../record/session.js";
+import { SESSION_SUFFIX, type UiChange } from "../record/session.js";
 
 export const JOURNEYS_PLUGIN_ID = "discovery.journeys";
 
@@ -27,7 +27,15 @@ export interface JourneysOptions {
    * Default: the work dir's `recordings` folder (.kbx/recordings).
    */
   sessions?: string[];
-  /** Put session screenshots into the KB (_assets/discovery.journeys/flows/…). Default true. */
+  /**
+   * What the KB gets of the values entered in recorded sessions: "masked" (default, j***@x.com), "real" (test
+   * data only: they are committed with the KB) or "none".
+   */
+  valuesInKb?: "masked" | "real" | "none";
+  /**
+   * Put session screenshots into the KB (_assets/discovery.journeys/flows/…). They show real data, so by
+   * default only with valuesInKb "real".
+   */
   screenshotsInKb?: boolean;
   /**
    * Folders with Playwright test results (`kbx journeys run`), absolute or repo-relative: their
@@ -67,6 +75,18 @@ export interface FlowStep {
   mark?: string;
   /** Messages the app showed after the step. */
   shows?: string[];
+  /** What was entered or chosen (masked unless valuesInKb is "real"). */
+  value?: string;
+  /** press, submit: the key used. */
+  key?: string;
+  /** What changed on the screen after the step. */
+  ui?: UiChange[];
+  /** The browser tab, when the recording used more than one. */
+  tab?: number;
+  /** call: query parameter names, and the fields sent and returned with their types. */
+  query?: string[];
+  sends?: string[];
+  returns?: string[];
 }
 
 const DEFAULT_TESTS = ["**/*.{spec,test,e2e}.{ts,js,mjs,cjs,tsx,jsx}", "**/*.cy.{ts,js,tsx,jsx}"];
@@ -155,7 +175,7 @@ export const journeysPlugin = definePlugin({
       for (const abs of files) {
         const shown = path.relative(ctx.repo, abs).split(path.sep).join("/");
         try {
-          journeys.push(parseSession(await readFile(abs, "utf8"), shown, abs));
+          journeys.push(parseSession(await readFile(abs, "utf8"), shown, abs, o.valuesInKb));
           sessionCount++;
         } catch (e) {
           warnings.push(`${shown}: could not read the session (${(e as Error).message})`);
@@ -178,7 +198,7 @@ export const journeysPlugin = definePlugin({
 
     const { nodes } = await ctx.kb.loadAll();
     const shots: { path: string; from: string }[] = [];
-    const drafts = toDrafts(journeys, nodes, warnings, { shots, screenshotsInKb: o.screenshotsInKb !== false });
+    const drafts = toDrafts(journeys, nodes, warnings, { shots, screenshotsInKb: o.screenshotsInKb ?? o.valuesInKb === "real" });
     const assets: { path: string; data: Uint8Array }[] = [];
     for (const s of shots) {
       try {
@@ -316,8 +336,20 @@ function linkSteps(j: RawJourney, kb: Kb): FlowStep[] {
     ...(s.screen ? { screen: s.screen } : {}),
     ...(s.mark ? { mark: s.mark } : {}),
     ...(s.shows?.length ? { shows: s.shows } : {}),
+    ...(s.value !== undefined ? { value: s.value } : {}),
+    ...(s.key ? { key: s.key } : {}),
+    ...(s.ui?.length ? { ui: s.ui } : {}),
+    ...(s.tab ? { tab: s.tab } : {}),
   });
+  // each tab is on a page of its own
+  const pageIn = new Map<number, string | undefined>();
+  let tab = 1;
   for (const s of j.steps) {
+    if (s.tab && s.tab !== tab) {
+      pageIn.set(tab, page);
+      tab = s.tab;
+      page = pageIn.get(tab);
+    }
     switch (s.kind) {
       case "open": {
         page = pageFor(s.path);
@@ -326,10 +358,10 @@ function linkSteps(j: RawJourney, kb: Kb): FlowStep[] {
         break;
       }
       case "see": {
-        if (s.path) {
-          const p = pageFor(s.path);
+        if (s.path || s.site) {
+          const p = s.path ? pageFor(s.path) : undefined;
           if (p) page = p;
-          out.push({ kind: "see", text: `arrive at ${s.path}`, ...(p ? { page: p } : { unmatched: true }), ...timing(s) });
+          out.push({ kind: "see", text: describeScreenStep(s), ...(p ? { page: p } : s.site ? {} : { unmatched: true }), ...timing(s) });
           lastAction = out.length;
         } else out.push({ kind: "see", text: `see “${s.text ?? ""}”`, ...timing(s) });
         break;
@@ -355,13 +387,17 @@ function linkSteps(j: RawJourney, kb: Kb): FlowStep[] {
           ...(s.durationMs !== undefined ? { ms: s.durationMs } : {}),
           ...(s.failed ? { failed: s.failed } : {}),
           ...(s.caused ? { causedBy: lastAction } : {}),
+          ...(s.query ? { query: s.query } : {}),
+          ...(s.sends ? { sends: s.sends } : {}),
+          ...(s.returns ? { returns: s.returns } : {}),
           ...(s.t !== undefined ? { t: s.t } : {}),
         });
         break;
       }
       default: {
-        const act = findAct(kb, s.target, s.kind === "submit" ? "click" : s.kind, page);
-        out.push({ kind: s.kind, text: `${s.kind} ${describeTarget(s.target)}`, ...(act ? { interaction: act.id } : s.kind === "click" || s.kind === "submit" ? { unmatched: true } : {}), ...timing(s) });
+        const act = findAct(kb, s.target, s.kind === "submit" || s.kind === "dblclick" ? "click" : s.kind, page);
+        const verb = s.kind === "press" ? `press ${s.key ?? "a key"} in` : s.kind === "dblclick" ? "double-click" : s.kind;
+        out.push({ kind: s.kind, text: `${verb} ${describeTarget(s.target)}`, ...(act ? { interaction: act.id } : s.kind === "click" || s.kind === "dblclick" || s.kind === "submit" ? { unmatched: true } : {}), ...timing(s) });
         lastAction = out.length;
         if (act?.navigates.length === 1) page = act.navigates[0];
       }
@@ -508,6 +544,9 @@ const clock = (ms?: number) => {
 /** Mermaid label text: no characters that end a label or a statement. */
 const mm = (s: string) => s.replace(/["`;#<>{}[\]|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
 
+/** The screen in a step's text ("arrive at /orders" → "/orders"). */
+const screenName = (text: string) => text.match(SCREEN_STEP)?.[1] || text;
+
 function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): string {
   const from = path.posix.dirname(nodePath("UserFlow", id));
   const title = (target?: string) => (target ? kb.byId.get(target)?.fm.title ?? target : "");
@@ -533,6 +572,7 @@ function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
     ses ? clock(ses.durationMs) : "",
     `${actions.length} steps`,
     `${calls.length} calls`,
+    ...(new Set(actions.map((s) => s.tab).filter(Boolean)).size > 1 ? [`${new Set(actions.map((s) => s.tab).filter(Boolean)).size} browser tabs`] : []),
     slow?.ms !== undefined ? `slowest ${escapeMd(slow.text.replace(/ \(\d+\)$/, ""))} ${slow.ms} ms` : "",
   ].filter(Boolean);
   lines.push(`${head.join(", ")}. ${facts.join(" · ")}.`, "");
@@ -541,19 +581,29 @@ function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
 
   // ---- step table
   lines.push("| # | When | Step | Screen | Action | API | Status | ms | Shot |", "|---|---|---|---|---|---|---|---|---|");
-  let screen: string | undefined;
+  const tabs = new Set(actions.map((s) => s.tab).filter(Boolean)).size;
+  const screenIn = new Map<number, string>();
   let shownN = 0;
   for (const s of actions) {
     shownN++;
-    if (s.page) screen = s.page;
+    if (s.page) screenIn.set(s.tab ?? 1, s.page);
+    const screen = screenIn.get(s.tab ?? 1);
     const cs = byCause.get(s.n) ?? [];
     const api = cs.map((c) => `${escapeMd(c.text.replace(/ \(\d+\)$/, ""))}${c.endpoint ? ` → ${link(c.endpoint)}` : " _(not in the KB)_"}`).join("<br>");
     const status = cs.map((c) => (c.failed ? `failed: ${escapeMd(c.failed)}` : c.status !== undefined ? (c.status >= 400 ? `${c.status} (error)` : String(c.status)) : "")).join("<br>");
     const ms = cs.map((c) => (c.ms !== undefined ? String(c.ms) : "")).join("<br>");
     const shot = s.shot ? `![step ${shownN}](${path.posix.relative(from, s.shot)})` : "";
-    const step = `${s.mark ? `**${escapeMd(s.mark)}**<br>` : ""}${escapeMd(s.text)}${s.unmatched && s.kind !== "open" && s.kind !== "see" ? " _(not in the KB)_" : ""}${(s.shows ?? []).map((m) => `<br>shows “${escapeMd(m)}”`).join("")}`;
-    const scr = s.kind === "open" || s.kind === "see" ? (s.page ? link(s.page) : `${escapeMd(s.screen ?? "")} _(no page in the KB)_`) : screen ? link(screen) : "";
+    const step = `${s.mark ? `**${escapeMd(s.mark)}**<br>` : ""}${tabs > 1 && s.tab && s.kind !== "see" ? `_tab ${s.tab}:_ ` : ""}${escapeMd(s.text)}${s.value === undefined ? "" : s.value === "ticked" || s.value === "unticked" ? `: ${s.value}` : `: “${escapeMd(s.value.replace(/\s+/g, " ").slice(0, 200))}”`}${s.key && s.kind === "submit" ? ` with ${s.key}` : ""}${s.unmatched && s.kind !== "open" && s.kind !== "see" ? " _(not in the KB)_" : ""}${(s.shows ?? []).map((m) => `<br>shows “${escapeMd(m)}”`).join("")}${(s.ui ?? []).map((u) => `<br>→ ${escapeMd(describeUi(u))}`).join("")}`;
+    const scr = s.kind === "open" || s.kind === "see" ? (s.page ? link(s.page) : s.unmatched ? `${escapeMd(s.screen ?? "")} _(no page in the KB)_` : "") : screen ? link(screen) : "";
     lines.push(`| ${shownN} | ${clock(s.t)} | ${step} | ${scr} | ${s.interaction ? link(s.interaction) : ""} | ${api} | ${status} | ${ms} | ${shot} |`);
+  }
+
+  // ---- what the calls carried: names and types only
+  const carried = actions.flatMap((s, i) => (byCause.get(s.n) ?? []).filter((c) => c.sends || c.returns || c.query).map((c) => ({ c, n: i + 1 })));
+  if (carried.length) {
+    const some = (xs: string[] | undefined) => (xs?.length ? `${xs.slice(0, 12).map((x) => escapeMd(x)).join("<br>")}${xs.length > 12 ? `<br>… ${xs.length - 12} more` : ""}` : "");
+    lines.push("", "### Data exchanged", "", "Field names and types. The data itself stays on the machine that recorded it.", "", "| Step | Call | Query | Sends | Returns |", "|---|---|---|---|---|");
+    for (const { c, n } of carried) lines.push(`| ${n} | ${escapeMd(c.text)} | ${some(c.query)} | ${some(c.sends)} | ${some(c.returns)} |`);
   }
 
   // ---- sequence diagram
@@ -568,7 +618,7 @@ function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
   for (const s of actions) {
     if (s.mark) seq.push(`  Note over U: ${mm(s.mark)}`);
     if (s.kind === "open" || s.kind === "see") {
-      const p = part(s.page ?? `?${s.text}`);
+      const p = part(s.page ?? `?${screenName(s.text)}`);
       seq.push(cur ? `  ${cur}->>${p}: ${mm(s.text.replace(/^arrive at /, "go to "))}` : `  U->>${p}: ${mm(s.text)}`);
       cur = p;
     } else {
@@ -583,19 +633,22 @@ function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
     for (const m of s.shows ?? []) seq.push(`  ${cur ?? part(undefined)}-->>U: “${mm(m)}”`);
   }
   if (seq.length) {
-    const declared = [...parts].map(([k, alias]) => `  participant ${alias} as ${mm(k.startsWith("?") ? k.slice(1).replace(/^(open|arrive at) /, "") : title(k))}`);
+    const declared = [...parts].map(([k, alias]) => `  participant ${alias} as ${mm(k.startsWith("?") ? screenName(k.slice(1)) : title(k))}`);
     lines.push("", "### Sequence", "", "```mermaid", "sequenceDiagram", "  actor U as User", ...declared, "  participant API", ...seq, "```");
   }
 
   // ---- screen flow
-  const visits: { key: string; label: string; via?: string }[] = [];
+  // going back to a tab is a dotted arrow
+  const visits: { key: string; label: string; via?: string; back?: boolean }[] = [];
   let lastAct: string | undefined;
   for (const s of actions) {
     if (s.kind === "open" || s.kind === "see") {
-      const key = s.page ?? `?${s.text}`;
-      if (visits[visits.length - 1]?.key !== key) visits.push({ key, label: s.page ? title(s.page) : (s.screen ?? s.text.replace(/^(open|arrive at) /, "")), via: lastAct });
+      const key = s.page ?? `?${screenName(s.text)}`;
+      const back = /^(switch|close tab)/.test(s.text);
+      if (back) lastAct = s.text.replace(/:.*/, "");
+      if (visits[visits.length - 1]?.key !== key) visits.push({ key, label: s.page ? title(s.page) : (s.screen ?? screenName(s.text)), via: lastAct, ...(back ? { back } : {}) });
       lastAct = undefined;
-    } else if (s.kind === "click" || s.kind === "submit" || s.kind === "select") lastAct = s.text.replace(/^(click|submit|select) /, "");
+    } else if (/^(click|dblclick|submit|select|press)$/.test(s.kind)) lastAct = s.text.replace(/^(click|double-click|submit|select) /, "");
     // only the action right before an arrival led there (typing, a mark or a typed address did not)
     else if (s.kind !== "call") lastAct = undefined;
   }
@@ -606,7 +659,7 @@ function renderTimed(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
     for (let i = 1; i < visits.length; i++) {
       const a = nodeOf.get(visits[i - 1]!.key)!;
       const b = nodeOf.get(visits[i]!.key)!;
-      fl.push(visits[i]!.via ? `  ${a} -->|"${mm(visits[i]!.via!)}"| ${b}` : `  ${a} --> ${b}`);
+      fl.push(visits[i]!.via ? `  ${a} ${visits[i]!.back ? "-.->" : "-->"}|"${mm(visits[i]!.via!)}"| ${b}` : `  ${a} --> ${b}`);
     }
     lines.push("", "### Screen flow", "", "```mermaid", "flowchart LR", ...fl, "```");
   }

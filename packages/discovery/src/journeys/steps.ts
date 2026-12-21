@@ -1,8 +1,9 @@
 /**
  * Journey steps shared by the e2e test reader and the recording importers.
- * Typed values (what a test fills in, request bodies, headers, cookies, query strings) are never
- * kept: a step records *where* the user acted, not *what* they typed.
+ * Typed values in tests, HAR files and traces, headers, cookies and query strings are never kept: a
+ * step records *where* the user acted. Sessions from `kbx record` add what was entered, masked.
  */
+import type { UiChange } from "../record/session.js";
 
 export interface Target {
   /** Accessible name / visible text / label, e.g. "Save". */
@@ -29,14 +30,22 @@ export interface Timed {
   mark?: string;
   /** Messages the app showed after the step. */
   shows?: string[];
+  /** What was entered or chosen (masked, unless real values were asked for). */
+  value?: string;
+  /** The key pressed. */
+  key?: string;
+  /** What changed on the screen after the step. */
+  ui?: UiChange[];
+  /** The browser tab, when a recording used more than one. */
+  tab?: number;
 }
 
 export type RawStep = Timed &
   (
     | { kind: "open"; path: string }
-    | { kind: "click" | "fill" | "check" | "select" | "submit"; target: Target }
-    | { kind: "see"; text?: string; path?: string }
-    | { kind: "call"; method: string; path: string; status?: number; durationMs?: number; failed?: string; /** caused by the step before it (recorded sessions) */ caused?: true }
+    | { kind: "click" | "dblclick" | "fill" | "check" | "select" | "press" | "submit"; target: Target }
+    | { kind: "see"; text?: string; path?: string; /** in a new tab */ opened?: true; /** by going to a tab already open */ switched?: true; /** after closing this one */ closed?: number; /** another site, by name */ site?: string }
+    | { kind: "call"; method: string; path: string; status?: number; durationMs?: number; failed?: string; /** caused by the step before it (recorded sessions) */ caused?: true; query?: string[]; sends?: string[]; returns?: string[] }
   );
 
 export interface RawJourney {
@@ -111,6 +120,41 @@ export function normLabel(s: string): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+}
+
+/** A screen change in words, for documents. */
+export function describeUi(u: UiChange): string {
+  return u.tab ? `in tab ${u.tab}, ${changeText(u)}` : changeText(u);
+}
+
+/** How a recording got to a screen. The path stays in it: `journeys generate` reads it (SCREEN_STEP). */
+export function describeScreenStep(s: { path?: string; site?: string; tab?: number; opened?: true; switched?: true; closed?: number }): string {
+  const where = s.site ? `${s.site} (another site, not recorded)` : (s.path ?? "");
+  if (s.opened) return `open ${where} in a new tab${s.tab ? ` (tab ${s.tab})` : ""}`;
+  if (s.switched) return `${s.closed ? `close tab ${s.closed}, back` : "switch"} to tab ${s.tab ?? "?"}: ${where}`;
+  return s.site ? `continue on ${where}` : `arrive at ${where}`;
+}
+export const SCREEN_STEP = /^(?:arrive at|continue on|open|switch to tab \S+:|close tab \d+, back to tab \S+:) (\S+)/;
+
+function changeText(u: UiChange): string {
+  const name = u.name ? `“${u.name}”` : "";
+  switch (u.what) {
+    case "dialog-open":
+      return name ? `dialog ${name} opens` : "a dialog opens";
+    case "dialog-close":
+      return name ? `dialog ${name} closes` : "the dialog closes";
+    case "field-error":
+      return `${name || "a field"} ${u.text ? `shows the error “${u.text}”` : "is marked invalid"}`;
+    case "filled":
+      if (u.value === "ticked" || u.value === "unticked") return `${name || "a box"} is ${u.value} by the app`;
+      return u.value ? `${name || "a field"} is filled in with “${u.value}”` : u.value === "" ? `${name || "a field"} is emptied` : `${name || "a field"} is filled in by the app`;
+    case "rows":
+      return `${name || "the list"} ${u.from === undefined ? `shows ${u.to} row${u.to === 1 ? "" : "s"}` : `goes from ${u.from} to ${u.to} rows`}`;
+    case "enabled":
+      return `${name || "a button"} becomes available`;
+    case "disabled":
+      return `${name || "a button"} is no longer available`;
+  }
 }
 
 export function describeTarget(t: Target): string {

@@ -7,9 +7,9 @@
  */
 import { inflateRawSync } from "node:zlib";
 import path from "node:path";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { parseSelector, scrubPath, type RawJourney, type RawStep } from "./steps.js";
-import { parseSessionJson } from "../record/session.js";
+import { DETAILS_FILE, parseSessionJson, type SessionDetails } from "../record/session.js";
 
 interface HarEntry {
   startedDateTime?: string;
@@ -202,17 +202,36 @@ export function parseTrace(files: Map<string, string>, file: string): RawJourney
 /**
  * A kbx recorded session (`*.kbx-session.json`): observed actions with the calls each caused, in
  * order, with timings and screenshots. It is already scrubbed; paths are scrubbed again anyway.
+ *
+ * `values`: "masked" (default) as the session has them; "real" from the details file, when this machine
+ * has it (test data only: they go into the KB); "none" leaves values out.
  */
-export function parseSession(json: string, file: string, absFile: string): RawJourney {
+export function parseSession(json: string, file: string, absFile: string, values: "masked" | "real" | "none" = "masked"): RawJourney {
   const s = parseSessionJson(json);
   const dir = path.dirname(absFile);
+  const detailsFile = path.join(dir, "raw", DETAILS_FILE);
+  if (values === "real" && existsSync(detailsFile)) {
+    const real = new Map((JSON.parse(readFileSync(detailsFile, "utf8")) as SessionDetails).steps.map((x) => [x.n, x]));
+    for (const x of s.steps) {
+      // clicked row text and messages stay masked: `kbx journeys generate` sends those to the model
+      const d = real.get(x.n);
+      if (d?.value !== undefined) x.value = d.value;
+      if (d?.ui) x.ui = d.ui;
+    }
+  }
+  if (values === "none")
+    for (const x of s.steps) {
+      delete x.value;
+      if (x.ui) x.ui = x.ui.map(({ value: _v, ...u }) => u);
+    }
   const steps: RawStep[] = [];
   const markAt = new Map(s.marks.map((m) => [m.atStep, m.label]));
   for (const x of s.steps) {
-    const timed = { t: x.t, ...(x.shot ? { shot: x.shot } : {}), ...(markAt.has(x.n) ? { mark: markAt.get(x.n) } : {}), ...(x.shows?.length ? { shows: x.shows } : {}) };
+    const timed = { t: x.t, ...(x.shot ? { shot: x.shot } : {}), ...(markAt.has(x.n) ? { mark: markAt.get(x.n) } : {}), ...(x.shows?.length ? { shows: x.shows } : {}), ...(x.value !== undefined ? { value: x.value } : {}), ...(x.key ? { key: x.key } : {}), ...(x.ui?.length ? { ui: x.ui } : {}), ...(x.tab ? { tab: x.tab } : {}) };
     const screen = x.heading ?? x.title;
     if (x.kind === "open") steps.push({ kind: "open", path: scrubPath(x.path ?? "/"), ...timed, ...(screen ? { screen } : {}) });
-    else if (x.kind === "see") steps.push({ kind: "see", path: scrubPath(x.path ?? "/"), ...timed, ...(screen ? { screen } : {}) });
+    else if (x.kind === "see")
+      steps.push({ kind: "see", ...(x.site ? { site: x.site } : { path: scrubPath(x.path ?? "/") }), ...(x.opened ? { opened: true } : {}), ...(x.switched ? { switched: true } : {}), ...(x.closed ? { closed: x.closed } : {}), ...timed, ...(screen ? { screen } : {}) });
     else {
       const tg = x.target ?? {};
       const target = { label: tg.label, role: tg.role, testId: tg.testId, selector: tg.control ?? tg.selector, tag: tg.tag };
@@ -229,6 +248,9 @@ export function parseSession(json: string, file: string, absFile: string): RawJo
         ...(c.status !== undefined ? { status: c.status } : {}),
         ...(c.durationMs !== undefined ? { durationMs: c.durationMs } : {}),
         ...(c.failed ? { failed: c.failed } : {}),
+        ...(c.query?.length ? { query: c.query } : {}),
+        ...(c.sends?.length ? { sends: c.sends } : {}),
+        ...(c.returns?.length ? { returns: c.returns } : {}),
       });
   }
   const raw = path.join(dir, "raw");

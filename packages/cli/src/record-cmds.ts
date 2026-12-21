@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import type { Command } from "commander";
 import pc from "picocolors";
-import { autopilot, pickBrowser, generateJourneyTests, journeyRunCommand, listSessions, recordSession, reportDirOf, runJourneyTests, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
+import { appLabels, autopilot, pickBrowser, generateJourneyTests, journeyRunCommand, listSessions, recordSession, reportDirOf, runJourneyTests, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
 import { KbStore } from "@kbx/spec";
 import { loadConfig, type ResolvedConfig } from "./config.js";
 import { KBX_VERSION } from "./runinfo.js";
@@ -24,6 +24,8 @@ export interface RecordConfig {
   startTimeoutMs?: number;
   path?: string;
   apiOrigins?: string[];
+  /** Other sites that are part of the app (opened in the same or a new tab). */
+  appOrigins?: string[];
   roles?: RoleConf[];
   /** Recordings folder, relative to the project root (default <workDir>/recordings). */
   dir?: string;
@@ -31,6 +33,11 @@ export interface RecordConfig {
   har?: boolean;
   video?: boolean;
   screenshots?: boolean;
+  /** false: never read what is entered, nor what the API sends and returns. */
+  values?: boolean;
+  /** What the KB gets of entered values: "masked" (default), "real" (test data only) or "none". */
+  valuesInKb?: "masked" | "real" | "none";
+  /** Default: only with valuesInKb "real" (screenshots show real data). */
   screenshotsInKb?: boolean;
   maskSelectors?: string[];
   correlateMs?: number;
@@ -81,7 +88,8 @@ export function withRecordings(cfg: ResolvedConfig): Record<string, unknown> {
     ...j,
     sessions: (j.sessions as string[] | undefined) ?? [rc.dirAbs],
     traces: (j.traces as string[] | undefined) ?? [path.join(cfg.workAbs, "test-results")],
-    ...(rc.screenshotsInKb === false ? { screenshotsInKb: false } : {}),
+    ...(rc.valuesInKb !== undefined ? { valuesInKb: rc.valuesInKb } : {}),
+    ...(rc.screenshotsInKb !== undefined ? { screenshotsInKb: rc.screenshotsInKb } : {}),
   };
   return opts;
 }
@@ -110,7 +118,7 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
     .option("--start <cmd>", "start the app with this command first, stop it afterwards")
     .option("--no-import", "write the session only; import it later with kbx record --import")
     .option("--no-recheck", "do not judge features and capabilities again against the new session")
-    .option("--no-raw", "keep no trace, HAR or video")
+    .option("--no-raw", "keep no trace, HAR, video, real values or API data")
     .option("--list", "list the recorded sessions")
     .option("--import", "import the recorded sessions (all, or the ones named) into the KB, without a browser")
     .option("--open <session>", "open a session's raw trace in the Playwright trace viewer")
@@ -187,9 +195,12 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
             trace: o.raw && rc.trace !== false,
             har: o.raw && rc.har !== false,
             video: o.raw && rc.video !== false,
+            details: o.raw,
+            values: rc.values,
             screenshots: rc.screenshots,
             maskSelectors: rc.maskSelectors,
             apiOrigins: rc.apiOrigins,
+            appOrigins: rc.appOrigins,
             correlateMs: rc.correlateMs,
             settleMs: rc.settleMs,
             keepBaseUrl: rc.keepBaseUrl,
@@ -218,6 +229,10 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
           trace: o.raw && rc.trace !== false,
           har: o.raw && rc.har !== false,
           video: o.raw && rc.video !== false,
+          details: o.raw,
+          values: rc.values,
+          appOrigins: rc.appOrigins,
+          knownLabels: appLabels((await store.loadAll()).nodes),
           screenshots: rc.screenshots,
           maskSelectors: rc.maskSelectors,
           apiOrigins: rc.apiOrigins,
@@ -234,6 +249,7 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
       }
       console.log(`${pc.green("✓")} recorded: ${sessionSummary(r.session)}`);
       console.log(pc.dim(`  session: ${rel(r.file)}${r.raw.trace ? ` · raw trace: ${rel(r.raw.trace)}` : ""}`));
+      if (r.raw.details) console.log(pc.dim(`  real values and API data: ${rel(r.raw.details)} (this machine only; the KB gets ${rc.valuesInKb === "real" ? "the real values: valuesInKb is \"real\"" : rc.valuesInKb === "none" ? "none of the values" : "masked values and field names"})`));
       const unmatched = r.session.steps.filter((s) => s.kind !== "open" && s.kind !== "see" && !s.target).length;
       if (unmatched) console.log(pc.yellow(`  ⚠ ${unmatched} step(s) on elements with no name, test id or control: they will not link to actions`));
       if (doImport) await importSessions(cfg, store, importJourneys);

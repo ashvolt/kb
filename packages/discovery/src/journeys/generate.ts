@@ -221,7 +221,7 @@ export function journeyFacts(nodes: KbNode[], feature: KbNode): JourneyFacts | u
     for (const st of w.steps) {
       lines.push(`  - ${st.text}`);
       // a recorded click and the page it arrived at: where that click leads
-      const arrive = st.text.match(/^(?:arrive at|open) (\/\S*)/);
+      const arrive = st.text.match(/^(?:arrive at|open|switch to tab \S+:|close tab \d+, back to tab \S+:) (\/\S*)/);
       if (arrive) {
         const t = templateOf(arrive[1]!);
         if (clicked && t) add(f.leads, clicked, t);
@@ -313,6 +313,17 @@ export interface PlanTest {
   name: string;
   covers?: string[];
   steps: PlanStep[];
+}
+
+/** Text a recording masked because it is data (`J*** S***`, `####-##`, `<email>`): a test finds it by its shape, and never holds the data. */
+const MASKED = /\S\*\*\*|<email>/;
+export function seen(text: string): string {
+  if (!MASKED.test(text)) return JSON.stringify(text);
+  const re = text
+    .split(/(\*\*\*|#+|<email>|\s+|…)/)
+    .map((p) => (p === "***" ? "\\S*" : p === "<email>" ? "\\S+@\\S+" : p === "…" ? ".*" : /^#+$/.test(p) ? "\\d+" : /^\s+$/.test(p) ? "\\s+" : p.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")))
+    .join("");
+  return `/^\\s*${re}\\s*$/`;
 }
 
 /** Roles a tag gives an element; any other tag (a clickable <tr> or <div>) has none a test can rely on. */
@@ -486,9 +497,9 @@ function locator(l: Locator): string {
   // name: fall back to the first field after a label with exactly that text. The last match is the newest row
   // of a list a test has just added to ("Add Signer").
   if ("label" in l) return `page.getByLabel(${js(l.label)}).or(page.locator("label", { hasText: ${exactRe(l.label)} }).locator("xpath=following::*[self::input or self::textarea or self::select][1]")).last()`;
-  if ("clickable" in l) return `page.getByRole("link", { name: ${js(l.clickable)} }).or(page.getByRole("button", { name: ${js(l.clickable)} })).or(page.getByText(${js(l.clickable)}, { exact: true })).first()`;
+  if ("clickable" in l) return `page.getByRole("link", { name: ${seen(l.clickable)} }).or(page.getByRole("button", { name: ${seen(l.clickable)} })).or(page.getByText(${seen(l.clickable)}, { exact: true })).first()`;
   if ("control" in l) return `page.locator(${js(`[formcontrolname="${l.control}"], [name="${l.control}"]`)}).first()`;
-  return `page.getByText(${js(l.text)}, { exact: true })`;
+  return `page.getByText(${seen(l.text)}, { exact: true })${MASKED.test(l.text) ? ".first()" : ""}`;
 }
 
 /** A route template as a URL regex source (/projects/:id → ^/projects/[^/]+$). */
@@ -524,7 +535,7 @@ function renderTest(t: PlanTest): string[] {
     }
     else if ("select" in s) out.push(`    await ${locator(s.select as Locator)}.selectOption(${tpl(String(s.value))});`);
     else if ("expectUrl" in s) out.push(`    await expect(page).toHaveURL(new RegExp(${js(urlRe(String(s.expectUrl)))}));`);
-    else if ("expectText" in s) out.push(`    await expect(page.getByText(${js(String(s.expectText))})).toBeVisible();`);
+    else if ("expectText" in s) out.push(`    await expect(page.getByText(${seen(String(s.expectText))})).toBeVisible();`);
     else if ("expectApi" in s) continue; // handled with the action before it
     if (waits.length) {
       out.push(...waits);

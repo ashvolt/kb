@@ -461,7 +461,7 @@ Steps 18 and 19 open the running application in Edge or Chrome. They need no req
 
 4. If the app asks for a login, log in in the browser that opens, then press **Continue**. Nothing is recorded while you log in. The login is kept in `.kbx\auth\user.json` and reused while it works.
 
-kbx then visits each module's pages, opens tabs, menus and dialogs, and takes screenshots. It never submits a form, and it blocks requests that would change data.
+kbx then visits each module's pages, opens tabs, menus and dialogs, and takes screenshots (they stay on your machine). It never submits a form, and it blocks requests that would change data.
 
 At the end it lists the pages it could not reach, and why:
 
@@ -484,11 +484,14 @@ kbx record "Create project"
 
 1. A browser opens with a small kbx panel. Log in if needed.
 2. Press **Start**, do the workflow, then press **Stop**. Nothing is recorded before Start.
-3. Repeat the command with another name for the next workflow.
+3. If the workflow opens a new tab or window, continue there. Go back, switch or close tabs as you normally would: kbx records which tab each step was in. The panel is in every tab.
+4. Repeat the command with another name for the next workflow.
+
+If the application sends you to another site (payment, single sign-on), kbx records only the site's name. If that site belongs to your application, add it to `record` first: `"appOrigins": ["https://billing.example.com"]`.
 
 **What you do while recording really happens in the application.** Use a test environment and a test account. If the app is not on your machine, kbx refuses until you add `--yes`.
 
-Each recording becomes a page in `kb\functional\flows\` with its steps, API calls with timings, screenshots and diagrams. kbx then checks the features and modules again against it. This mostly reuses Kiro's earlier answers. Features you approved are only flagged, never changed.
+Each recording becomes a page in `kb\functional\flows\` with its steps, what was entered (masked), what changed on the screen, API calls with timings and field names, and diagrams. kbx then checks the features and modules again against it. This mostly reuses Kiro's earlier answers. Features you approved are only flagged, never changed.
 
 ```powershell
 kbx record --list                 # what is recorded
@@ -496,8 +499,10 @@ kbx record --open create-project  # the full trace of one recording
 ```
 
 **What is stored:**
-- The KB gets which element was used and which API was called, never what you typed. Screenshots show the screen as it was, with password fields masked, and are committed with the KB. To leave them out, set `"screenshotsInKb": false` in `record`.
-- The raw trace, network log and video stay in `.kbx\recordings\`. They contain real screen content. Never commit them.
+- **On your machine only,** in `.kbx\recordings\`: the real values you entered, the data the API sent and returned, screenshots, the raw trace, network log and video. Never commit them.
+- **In the KB, which you commit:** masked values (`j***@x.com`), the names and types of API fields, what changed on the screen. No screenshots, unless you set `"screenshotsInKb": true` in `record`.
+- **Nowhere:** passwords and payment fields. If you use one while recording, kbx does not keep the trace and network log either, and `--open` has nothing to show. Log in before you press **Start**.
+- **If the application holds real customer data,** read the new pages in `kb\functional\flows\` before you commit them. kbx masks names it saw in API answers or that you typed; a name it cannot recognize can remain. `"valuesInKb": "none"` leaves entered values out completely.
 
 ### Step 20. Group features into capabilities
 
@@ -700,7 +705,7 @@ Only what changed is sent to Kiro again. Pages someone edited by hand are not ov
 | `kbx discover` (code scan), `-p services`, `kbx interview`, `kbx docs`, `kbx export openapi`, `kbx verify`, `kbx check`, `kbx review`, `kbx studio` | No |
 | `kbx intake`, `kbx discover -p features`, `-p modules`, `-p capabilities`, `-p docs`, `--enrich`, `kbx verify --critique` | Yes, to Kiro: facts from the code (names, paths, routes, fields), document text for intake, and KB text, including your interview answers. Each run prints a `☁` line saying so |
 | `kbx record` | The recording stays on the machine. The check of features and modules after it may ask Kiro again, with the same kind of facts; `--no-recheck` skips it |
-| `kbx journeys generate` | Yes, to Kiro: facts from the code and the steps of your recordings (labels, routes, messages the app showed) |
+| `kbx journeys generate` | Yes, to Kiro: facts from the code and the steps of your recordings (labels, routes, messages the app showed, with data masked; never entered values or API data) |
 | `kbx journeys run` | The tests talk only to your application. The check afterwards is the same as for `kbx record` |
 
 kbx never sends whole source files, screenshots, traces or videos, and Kiro's agents have no tools to read them.

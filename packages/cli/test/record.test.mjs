@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,7 +70,15 @@ test("kbx record: --list, --import into a UserFlow, refusals before any browser 
     assert.match(r.out, /sessions=1/);
     r = kbx("record", "--list");
     assert.match(r.out, /● 2027-01-15-view-orders .*→ FLOW-view-orders/);
-    assert.deepEqual(await readdir(path.join(root, "kb", "_assets", "discovery.journeys", "flows", "FLOW-view-orders")), ["001.jpg"]);
+    const shots = path.join(root, "kb", "_assets", "discovery.journeys", "flows", "FLOW-view-orders");
+    assert.ok(!existsSync(shots), "screenshots show real data: not in the KB unless asked");
+    const cfgFile = path.join(root, "kbx.config.json");
+    const cfg = JSON.parse(await readFile(cfgFile, "utf8"));
+    cfg.discovery.options.record = { ...cfg.discovery.options.record, screenshotsInKb: true };
+    await writeFile(cfgFile, JSON.stringify(cfg));
+    r = kbx("record", "--import");
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(await readdir(shots), ["001.jpg"]);
     // kbx discover -p journeys reads the same folder
     r = kbx("discover", "-p", "journeys");
     assert.match(r.out, /sessions=1/);

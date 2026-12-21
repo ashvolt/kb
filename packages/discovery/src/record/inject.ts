@@ -3,9 +3,12 @@
  *
  * - a floating panel (Start · Pause · Mark step · Stop, a live counter) in a closed Shadow DOM, so
  *   the app's CSS cannot reach it and its CSS cannot leak out; draggable, collapsible to a dot;
- * - capture of what the person does: click, submit, select, check, and one "fill" per field per focus.
- *   Only the element's identity is sent (test id, accessible name, role, form control, a short
- *   selector). Values, typed text and file names are never read;
+ * - capture of what the person does: click, double-click, submit, select, check, Enter, and one "fill"
+ *   per field per focus, with the element's identity (test id, accessible name, role, form control, a
+ *   short selector) and, unless values are off, what was entered or chosen. Password and payment
+ *   fields are never read. Node masks values before anything but the local details file is written;
+ * - what changed on the screen: dialogs opening and closing, field errors, fields the app filled in,
+ *   tables growing or shrinking, buttons becoming available;
  * - route changes (pushState, replaceState, popstate, hashchange, full loads), with the page title
  *   and first heading.
  *
@@ -23,6 +26,8 @@ export interface InjectOptions {
   title: string;
   /** auto: the autopilot walks; the panel offers Pause, Skip page and Stop, and no Start. */
   mode?: "manual" | "auto";
+  /** Read what is entered and shown in fields (default true). Password and payment fields never are. */
+  values?: boolean;
 }
 
 export function injectScript(o: InjectOptions): string {
@@ -34,6 +39,8 @@ ${SCRIPT}
 
 const SCRIPT = String.raw`
 if (window.top !== window) return;               // frames: their parent records
+// a window.open() popup is about:blank first; the recorder adds the script to its page once that loads
+if (!/^https?:$/.test(location.protocol)) return;
 if (window.__kbxRecorderLoaded) return;
 window.__kbxRecorderLoaded = true;
 const send = (ev) => { try { window.__kbxRecord && window.__kbxRecord(ev); } catch (e) {} };
@@ -97,9 +104,39 @@ function describe(el) {
   const control = el.getAttribute("formcontrolname") || el.getAttribute("ng-reflect-name") || el.getAttribute("name");
   if (control) t.control = control.slice(0, 80);
   t.selector = selectorOf(el);
-  if ((el.type || "").toLowerCase() === "password" || /^cc-/.test(el.getAttribute("autocomplete") || "")) t.sensitive = true;
+  if (isField(el) && secret(el)) t.sensitive = true;
+  // a table's row or cell, or a link in one: its text is data unless the code knows it
+  if (el.matches("tr,td,[role=row],[role=gridcell],[role=cell]") || (el.matches("a,[role=link]") && el.closest("tr,[role=row]"))) t.row = true;
   return t;
 }
+// once a password, always a password ("show password" turns the field into a text field)
+const secrets = new WeakSet();
+const SECRET = /\bpass(word|wd|phrase|code)?\b|password|pwd|secret\b|cvv|cvc|card.?(num|no\b)|\b(otp|pin|ssn)\b|security.?code|one.?time.?code|iban/i;
+function secret(el) {
+  if (secrets.has(el)) return true;
+  const words = [el.getAttribute("name"), el.id, el.getAttribute("formcontrolname")].filter(Boolean).join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_.-]+/g, " ");
+  const is = (el.type || "").toLowerCase() === "password" || /^cc-|password|one-time-code/.test(el.getAttribute("autocomplete") || "") || SECRET.test(words) || el.hasAttribute("data-sensitive");
+  if (is) secrets.add(el);
+  return is;
+}
+const VALUES = OPTS.values !== false;
+const ids = new WeakMap();
+let lastId = 0;
+const page = Math.random().toString(36).slice(2, 8);
+const idOf = (el) => { if (!ids.has(el)) ids.set(el, page + ":" + ++lastId); return ids.get(el); };
+const isBox = (el) => el.tagName === "INPUT" && /^(checkbox|radio)$/i.test(el.type);
+// what a field holds, or undefined when it must not be read
+function valueOf(el) {
+  if (!VALUES || secret(el)) return undefined;
+  if (isBox(el)) return el.checked ? "ticked" : "unticked";
+  if (el.tagName === "SELECT") return Array.from(el.selectedOptions).map((o) => (o.textContent || "").replace(/\s+/g, " ").trim()).join(", ").slice(0, 500);
+  if (el.type === "file") return Array.from(el.files || []).map((f) => f.name).join(", ").slice(0, 500);
+  return String(el.isContentEditable ? el.innerText : el.value == null ? "" : el.value).slice(0, 2000);
+}
+const typeOf = (el) => (isBox(el) || el.tagName === "SELECT" ? "choice" : el.type === "file" ? "file" : "text");
+const withValue = (el, ev) => { const v = valueOf(el); mine.set(el, v); return v === undefined ? ev : Object.assign(ev, { value: v, valueType: typeOf(el) }); };
+// fields the person changed, with the value they left: the app did not fill those in
+const mine = new WeakMap();
 const actionable = (e) => {
   for (const n of e.composedPath()) {
     if (!(n instanceof Element)) continue;
@@ -110,15 +147,58 @@ const actionable = (e) => {
 
 // ------------------------------------------------------------- capture
 const filled = new WeakSet();
+// typing is one step; its value follows when the person pauses, leaves the field or presses Enter
+const typing = new Map();
+const flushValue = (el) => {
+  const timer = typing.get(el);
+  if (timer === undefined) return;
+  clearTimeout(timer);
+  typing.delete(el);
+  const v = valueOf(el);
+  if (v === undefined) return;
+  mine.set(el, v);
+  send({ kind: "value", t: now(), fid: idOf(el), value: v, valueType: typeOf(el) });
+};
+const flushAll = () => { for (const el of [...typing.keys()]) flushValue(el); };
 document.addEventListener("click", (e) => {
+  flushAll();
   if (inPanel(e) || !e.isTrusted) return;
   const el = actionable(e);
-  if (!el || isField(el)) return;                                  // focusing a field is not a step
+  if (!el || isField(el) || /^(HTML|BODY)$/.test(el.tagName)) return; // focusing a field, or the empty page, is not a step
   if (el.tagName === "INPUT" && /^(checkbox|radio)$/i.test(el.type)) return;   // reported as "check" on change
   if (el.tagName === "LABEL" && el.control && /^(checkbox|radio)$/i.test(el.control.type || "")) return;
-  send({ kind: "click", t: now(), target: describe(el) });
+  // Ctrl+click opens a link in a tab behind this one
+  send(Object.assign({ kind: "click", t: now(), target: describe(el) }, e.ctrlKey || e.metaKey ? { behind: true } : {}));
+  soon();
+}, true);
+document.addEventListener("auxclick", (e) => {
+  if (e.button !== 1 || inPanel(e) || !e.isTrusted) return;
+  const el = e.composedPath().find((n) => n instanceof Element && n.matches("a[href]"));
+  if (el) send({ kind: "click", t: now(), target: describe(el), behind: true });
+}, true);
+// the mouse moves only over the tab the person looks at: how a switch between tabs is noticed
+let lastActive = 0;
+addEventListener("pointermove", (e) => {
+  if (!e.isTrusted || Date.now() - lastActive < 1000) return;
+  lastActive = Date.now();
+  send({ kind: "active", t: now() });
+}, { capture: true, passive: true });
+document.addEventListener("dblclick", (e) => {
+  if (inPanel(e) || !e.isTrusted) return;
+  const el = actionable(e);
+  if (el && !isField(el)) send({ kind: "dblclick", t: now(), target: describe(el) });
+}, true);
+document.addEventListener("keydown", (e) => {
+  if (inPanel(e) || !e.isTrusted || e.isComposing || e.repeat || e.key !== "Enter") return;
+  const el = e.composedPath().find((n) => n instanceof Element && isField(n));
+  // Enter in a longer text is a new line, not an action
+  if (!el || el.tagName === "TEXTAREA" || el.isContentEditable) return;
+  flushValue(el);
+  send({ kind: "press", t: now(), key: "Enter", target: describe(el) });
+  soon();
 }, true);
 document.addEventListener("submit", (e) => {
+  flushAll();
   if (inPanel(e)) return;
   const el = e.submitter || e.target;
   send({ kind: "submit", t: now(), target: describe(el) });
@@ -127,18 +207,117 @@ document.addEventListener("change", (e) => {
   if (inPanel(e)) return;
   const el = e.target;
   if (!(el instanceof Element)) return;
-  if (el.tagName === "SELECT") send({ kind: "select", t: now(), target: describe(el) });
-  else if (el.tagName === "INPUT" && /^(checkbox|radio)$/i.test(el.type)) send({ kind: "check", t: now(), target: describe(el) });
-  else if (el.tagName === "INPUT" && el.type === "file") send({ kind: "fill", t: now(), target: describe(el) });
+  if (el.tagName === "SELECT") send(withValue(el, { kind: "select", t: now(), target: describe(el) }));
+  else if (isBox(el)) {
+    // the other radios of the group change with it: not the app's doing
+    if (el.type === "radio" && el.name) for (const r of document.querySelectorAll("input[type=radio]")) if (r.name === el.name) mine.set(r, valueOf(r));
+    send(withValue(el, { kind: "check", t: now(), target: describe(el) }));
+  } else if (el.tagName === "INPUT" && el.type === "file") send(withValue(el, { kind: "fill", t: now(), target: describe(el) }));
+  soon();
 }, true);
 document.addEventListener("input", (e) => {
   if (inPanel(e)) return;
   const el = e.composedPath().find((n) => n instanceof Element && isField(n));
-  if (!el || el.tagName === "SELECT" || filled.has(el)) return;
-  filled.add(el);
-  send({ kind: "fill", t: now(), target: describe(el) });
+  if (!el || el.tagName === "SELECT" || el.type === "file") return;
+  mine.set(el, valueOf(el));
+  if (!filled.has(el)) {
+    filled.add(el);
+    send({ kind: "fill", t: now(), fid: idOf(el), target: describe(el) });
+  }
+  if (typing.has(el)) clearTimeout(typing.get(el));
+  typing.set(el, setTimeout(() => flushValue(el), 400));
 }, true);
-document.addEventListener("focusout", (e) => { if (e.target instanceof Element) filled.delete(e.target); }, true);
+document.addEventListener("focusout", (e) => { if (e.target instanceof Element) { flushValue(e.target); filled.delete(e.target); soon(); } }, true);
+addEventListener("pagehide", flushAll);
+
+// ------------------------------------------------------------- what changed on the screen
+// the screen is described in a few facts (dialogs, fields, field errors, tables, buttons); a change
+// between two descriptions is reported
+const OWN = "kbx-recorder,kbx-login-prompt";
+const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+const all = (sel, max) => { const out = []; for (const el of document.querySelectorAll(sel)) { if (el.closest(OWN) || !visible(el)) continue; out.push(el); if (out.length >= max) break; } return out; };
+const headingBefore = (el) => {
+  let best;
+  for (const h of document.querySelectorAll("h1,h2,h3,h4,legend,caption")) { if (h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && visible(h)) best = h; }
+  return best ? clip(best.textContent) : undefined;
+};
+const nameOf = (el) => {
+  const by = (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => id && document.getElementById(id)).filter(Boolean).map((n) => n.textContent).join(" ");
+  return clip(el.getAttribute("aria-label")) || clip(by) || undefined;
+};
+const errorOf = (el) => {
+  for (const id of ((el.getAttribute("aria-errormessage") || "") + " " + (el.getAttribute("aria-describedby") || "")).split(/\s+/)) {
+    const n = id && document.getElementById(id);
+    if (n && visible(n) && (el.getAttribute("aria-invalid") === "true" || /error|invalid|danger/i.test(n.id + " " + n.className)) && clip(n.textContent)) return clip(n.textContent);
+  }
+  // or a text styled as an error in the box that holds this field and no other
+  for (let box = el.parentElement, i = 0; box && i < 3; box = box.parentElement, i++) {
+    if (box.querySelectorAll("input:not([type=hidden]),select,textarea").length > 1) break;
+    for (const n of box.querySelectorAll("mat-error,[role=alert],[class*=error i],[class*=invalid i],[class*=danger i],[class*=text-red]")) if (n !== el && !n.contains(el) && visible(n) && clip(n.textContent)) return clip(n.textContent);
+  }
+  return undefined;
+};
+const describeScreen = () => {
+  const s = { dialogs: new Map(), fields: new Map(), errors: new Map(), tables: new Map(), buttons: new Map() };
+  for (const el of all("[role=dialog],[role=alertdialog],dialog[open],[aria-modal=true]", 10)) {
+    const h = el.querySelector("h1,h2,h3,h4,[class*=title i]");
+    if (![...s.dialogs.keys()].some((k) => k.contains(el))) s.dialogs.set(el, nameOf(el) || (h && clip(h.textContent)));
+  }
+  for (const el of all("input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]):not([type=image]),select,textarea", 300)) {
+    const v = valueOf(el);
+    if (v !== undefined) s.fields.set(el, v);
+    const er = errorOf(el);
+    if (er || el.getAttribute("aria-invalid") === "true") s.errors.set(el, er || "");
+  }
+  for (const el of all("table,[role=grid],[role=table]", 20)) {
+    const rows = el.tagName === "TABLE" ? el.querySelectorAll("tbody > tr") : el.querySelectorAll("[role=row]:not(:has([role=columnheader]))");
+    s.tables.set(el, rows.length);
+  }
+  for (const el of all("ul,ol,[role=list]", 40)) if (!el.closest("nav,header,footer,aside,[role=menu],[role=listbox],[role=navigation],[role=tablist]")) s.tables.set(el, el.children.length);
+  for (const el of all("button,[role=button],input[type=submit]", 200)) s.buttons.set(el, !(el.disabled || el.getAttribute("aria-disabled") === "true"));
+  return s;
+};
+const EMPTY = () => ({ dialogs: new Map(), fields: new Map(), errors: new Map(), tables: new Map(), buttons: new Map() });
+let was = EMPTY();
+const fieldName = (el) => labelOf(el) || el.getAttribute("name") || el.id || undefined;
+const scan = () => {
+  if (!document.body) return;
+  let is;
+  try { is = describeScreen(); } catch (e) { return; }
+  const t = now();
+  const ui = (what, el, name, more) => send({ kind: "ui", t, ui: Object.assign({ what, name: clip(name) }, more) });
+  for (const [el, name] of is.dialogs) if (!was.dialogs.has(el)) ui("dialog-open", el, name);
+  for (const [el, name] of was.dialogs) if (!is.dialogs.has(el)) ui("dialog-close", el, name);
+  for (const [el, v] of is.fields) {
+    const before = was.fields.get(el);
+    if (v === before || mine.get(el) === v || document.activeElement === el && mine.has(el)) continue;
+    // a field that starts empty (or unticked) says nothing
+    if (before === undefined && (!v || v === "unticked")) continue;
+    // a list that shows its first option by itself was not filled in
+    if (before === undefined && el.tagName === "SELECT" && el.selectedIndex <= 0) continue;
+    ui("filled", el, fieldName(el), { value: v, valueType: typeOf(el) });
+  }
+  for (const [el, text] of is.errors) if (was.errors.get(el) !== text) ui("field-error", el, fieldName(el), { text: clip(text) });
+  for (const [el, n] of is.tables) {
+    const before = was.tables.get(el);
+    const list = !/^(TABLE)$/.test(el.tagName) && !/grid|table/.test(el.getAttribute("role") || "");
+    if (n === before || (before === undefined && (list || !n))) continue;
+    ui("rows", el, nameOf(el) || (el.caption && clip(el.caption.textContent)) || headingBefore(el), { from: before, to: n });
+  }
+  for (const [el, on] of is.buttons) if (was.buttons.has(el) && was.buttons.get(el) !== on) ui(on ? "enabled" : "disabled", el, labelOf(el));
+  was = is;
+};
+let scanTimer = null;
+let scanBy = 0;
+// after things calm down, but at least once a second while they do not
+const soon = () => {
+  const n = Date.now();
+  if (scanTimer) clearTimeout(scanTimer); else scanBy = n + 1000;
+  scanTimer = setTimeout(() => { scanTimer = null; scan(); }, Math.max(0, Math.min(250, scanBy - n)));
+};
+// Start asks for the whole screen again: what it shows is part of the first step
+window.__kbxRescan = () => { was = EMPTY(); soon(); };
+setInterval(() => { if (!document.hidden) soon(); }, 1500); // values set by code change nothing the page announces
 
 // ------------------------------------------------------------- messages the app shows (toasts, alerts)
 // only their text, once each, and only from regions the page marks as announcements
@@ -163,14 +342,16 @@ const queue = (el) => {
   flush = flush || setTimeout(() => { flush = null; const els = [...pending]; pending.clear(); for (const x of els) announce(x); }, 200);
 };
 const watcher = new MutationObserver((ms) => {
+  if (ms.some((m) => !(m.target instanceof Element && m.target.closest(OWN)))) soon();
   for (const m of ms) {
+    if (m.type === "attributes") continue;
     const n = m.type === "characterData" ? m.target.parentElement : m.target;
     if (n instanceof Element && n.closest(LIVE)) queue(n);
     for (const a of m.addedNodes || []) if (a instanceof Element) { if (a.matches(LIVE)) queue(a); else for (const x of a.querySelectorAll(LIVE)) queue(x); }
   }
 });
 // the init script runs before the document has an element to watch
-const watch = () => (document.documentElement ? watcher.observe(document.documentElement, { childList: true, subtree: true, characterData: true }) : setTimeout(watch, 20));
+const watch = () => (document.documentElement ? watcher.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["disabled", "aria-disabled", "aria-invalid", "open", "hidden", "class", "style"] }) : setTimeout(watch, 20));
 watch();
 
 // ------------------------------------------------------------- routes
@@ -179,6 +360,8 @@ const route = () => {
   const p = location.pathname + (location.hash.startsWith("#/") ? location.hash.slice(1).split("?")[0] : "");
   if (p === lastPath) return;
   lastPath = p;
+  was = EMPTY(); // a new screen is described from scratch
+  soon();
   const t = now();
   // let the new screen render its title and heading
   setTimeout(() => {

@@ -256,25 +256,42 @@ kbx record --open 2026-12-17-create-project # the raw trace in the Playwright tr
 
 - **The panel:** Start, Pause, Mark (name the next step), Stop. Keyboard: Ctrl+Alt+R to start and stop, Ctrl+Alt+M to mark. Ctrl+C in the terminal stops and keeps what was recorded.
 - **What is kept:**
-  - which element you used (label, role, test id), never what you typed;
-  - every API call with status and duration, attached to the step that caused it;
-  - the messages the app showed (toasts, alerts) with emails and long numbers scrubbed;
+  - which element you used (label, role, test id) and what you typed, selected or ticked;
+  - what the screen did after it: dialogs opened or closed, field errors, fields the app filled in, table row counts, buttons enabled or disabled;
+  - every API call with status and duration, attached to the step that caused it, with what it sent and returned;
+  - the messages the app showed (toasts, alerts);
   - a screenshot after each step (password fields masked);
   - polling, listed apart as background calls.
+- **Several browser tabs:** if the workflow opens a new tab or popup window, just carry on there, switch back and forth, or close it. The flow page says which tab each step was in ("open /invoice in a new tab (tab 2)", "close tab 2, back to tab 1"). The panel is in every tab and controls the same recording.
+- **Other sites:** when the app sends you to another site (payment, single sign-on), only the site's name is recorded. If that site is part of your app, add it to `appOrigins`: `["https://billing.example.com"]`.
+- **Where real data goes:**
+
+  | | Real values | Masked values | API data | API field names and types | Screenshots |
+  |---|---|---|---|---|---|
+  | `.kbx/recordings/` (your machine) | yes | yes | yes | yes | yes |
+  | The KB (committed) | no | yes (`j***@x.com`) | no | yes | no |
+  | The model (`kbx journeys generate`) | no | only in clicked row text and messages | no | no | no |
+
+  - Passwords and payment fields are never kept. If you use one while recording, kbx drops the trace and HAR, because they would hold it.
+  - Text in clicked table rows and messages is masked where the API returned it or you typed it. Data kbx cannot recognize (for example, a name in a heading of a server-rendered page) can remain: read a flow page before you commit it.
+  - `valuesInKb: "real"` puts real values and screenshots in the KB. Use it only with made-up test data.
 - **The flow page** (`kb/functional/flows/FLOW-<title>.md`) has:
-  - a timed step table linked to the pages, actions and endpoints from the code, with the screenshots;
+  - a timed step table linked to the pages, actions and endpoints from the code, with values and screen changes (and screenshots, if `screenshotsInKb` is on);
+  - a "Data exchanged" table: the fields each call sent and returned;
   - a sequence diagram (user → page → API with times and messages);
   - a screen-flow diagram;
   - the background calls.
-- **Raw files:** the trace, HAR and video stay in `.kbx/recordings/<session>/raw/` on your machine. They contain real screen content and request data; never commit them (`kbx check` warns if you do). Add `--no-raw` to keep none.
+- **Raw files:** the real values and API data (`details.json`), trace, HAR and video stay in `.kbx/recordings/<session>/raw/` on your machine. They contain real screen content and request data; never commit them (`kbx check` warns if you do). Add `--no-raw` to keep none.
 - **Options:**
   - `--url`, `--path` (first page), `--role`;
   - `--start <cmd>` (start the app first, stop it after);
   - `--no-import`;
   - `--yes` to record an app that is not on this machine.
 - **Settings:** `discovery.options.record` (falls back to `runtime`):
-  - `baseUrl`, `start`, `roles`, `apiOrigins` (an API on another port or host);
-  - `maskSelectors`, `correlateMs` (1500), `screenshotsInKb`, `video`, `trace`, `har`.
+  - `baseUrl`, `start`, `roles`, `apiOrigins` (an API on another port or host), `appOrigins` (other sites that are part of the app);
+  - `values` (`false`: read no values or API bodies), `valuesInKb` (`masked`, `real` or `none`), `screenshotsInKb` (off by default);
+  - `maskSelectors`, `correlateMs` (1500), `video`, `trace`, `har`.
+- **Not recorded yet:** what happens inside iframes, WebSocket messages, GraphQL operation names. Generated journey tests use one tab.
 
 **Example:** a recorded Documenso session, as written to the flow page:
 
@@ -555,11 +572,11 @@ A `kbx.config.json` for an existing app with a test environment, a login and a l
 
 ## 7. Data and safety
 
-- **The KB holds descriptions, never data.** No typed values, request bodies, cookies or tokens:
-  - recordings keep which element was used, never what was typed;
+- **The KB holds descriptions, never data.** No real values, request bodies, cookies or tokens:
+  - recordings put masked values and API field names in the KB; the real ones stay in `.kbx/`;
   - URLs have ids replaced by `:param`;
   - messages have emails and long numbers scrubbed.
-- **Raw recordings stay local.** Traces, HAR files and videos stay in `.kbx/` and contain real data; never commit them. Use a test account: screenshots show the screen.
+- **Raw recordings stay local.** Traces, HAR files and videos stay in `.kbx/` and contain real data; never commit them. Use a test account.
 - **Local by default.** With `llm.localOnly: true`, nothing goes to a cloud model; a step that would is refused or must be approved. Kiro and other cloud profiles say when data leaves the machine.
 - **Read-only by default.** The crawler and the autopilot never send changing requests. Journey tests change data, so they need `testEnvironment: true`. An app that is not on this machine needs `--yes` to be recorded.
 - **Nothing is deleted automatically.** What discovery no longer finds becomes `stale`; a rejected proposal becomes `deprecated`.
