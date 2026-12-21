@@ -64,20 +64,21 @@ test("review: queues, actions, globs, change-request scope", async () => {
 
 test("next steps: empty KB, then review / interview / change requests", () => {
   const empty = suggestNext({ nodes: [node("PRD-shop", "Product", "Shop", "draft")], openQuestions: 3, git: true });
-  assert.deepEqual(empty.map((s) => s.cmd), ["kbx discover", "kbx intake <files…>", "kbx interview"]);
+  assert.deepEqual(empty.map((s) => s.cmd), ["kbx map", "kbx ask <files…>", "kbx ask"]);
 
   const nodes = [node("PRD-shop", "Product", "Shop", "draft"), node("FEAT-a", "Feature", "A", "proposed"), node("CR-x", "CR", "X", "approved")];
   assert.deepEqual(
     suggestNext({ nodes, openQuestions: 2, git: true }).map((s) => [s.cmd, s.why]),
     [
       ["kbx review", "1 page(s) wait for a decision"],
-      ["kbx interview", "2 question(s) about what the KB is missing"],
+      ["kbx ask", "2 question(s) about what the KB is missing"],
+      ["kbx status", "where each step stands and what to run next"],
       ["kbx studio", "read and edit the KB, composed documents, board and graph"],
       ["kbx cr list", "1 change request(s) in progress"],
     ],
   );
-  assert.deepEqual(suggestNext({ nodes: nodes.slice(0, 2), openQuestions: 0, git: false }).map((s) => s.cmd), ["kbx review", "kbx studio"]);
+  assert.deepEqual(suggestNext({ nodes: nodes.slice(0, 2), openQuestions: 0, git: false }).map((s) => s.cmd), ["kbx review", "kbx status", "kbx studio"]);
   // a KB that git ignores comes first, and change requests are not suggested
-  assert.deepEqual(suggestNext({ nodes: nodes.slice(0, 2), openQuestions: 0, git: true, kbIgnored: "kb" }).map((s) => s.cmd), ["edit .gitignore", "kbx review", "kbx studio"]);
+  assert.deepEqual(suggestNext({ nodes: nodes.slice(0, 2), openQuestions: 0, git: true, kbIgnored: "kb" }).map((s) => s.cmd), ["edit .gitignore", "kbx review", "kbx status", "kbx studio"]);
   assert.equal(suggestNext({ nodes: [], openQuestions: 0, git: true, kbIgnored: "kb" })[0].cmd, "edit .gitignore");
 });

@@ -262,6 +262,21 @@ The order matters, because each step uses what the ones before it found:
 
 Run Steps 11 to 14 first: they show whether kbx reads your code well, before any Kiro call.
 
+**The commands of Part 3.** kbx builds the KB in eight steps, one command each. The guide's steps below use them:
+
+| Command | What it does | Guide steps |
+|---|---|---|
+| `kbx connect` | settings, KB folder, checks Kiro and the browser | 11 |
+| `kbx map` | reads the code: pages, APIs, data, services | 12 |
+| `kbx watch` | walks the running app (`--auto`) or records a workflow; the only step that logs in | 18–19 |
+| `kbx group` | features, modules and capabilities, for you to approve | 16, 17, 20 |
+| `kbx understand` | Kiro reads the code of each workflow (coming in a later version) | |
+| `kbx verify` | checks every page against the code and the recordings | 14, 23 |
+| `kbx ask` | the questions the code cannot answer; with files, reads your documents | 15, 22 |
+| `kbx book` | summaries, use cases, BRD and TDD sections, documents, `openapi.json` | 21, 22, 25 |
+
+At any time, **`kbx status`** shows where each step stands (done, partly, to do, again because something changed since) and the command to run next. The older commands (`kbx discover`, `kbx record`, `kbx interview`, `kbx intake`, `kbx docs`) still work and print which step they belong to now.
+
 ### Step 10. Update kbx
 
 Get the latest kbx (folder A):
@@ -292,8 +307,10 @@ Remove-Item -Recurse -Force kb
 ### Step 11. Check the setup
 
 ```powershell
-kbx doctor
+kbx connect
 ```
+
+With `kbx.config.json` already written (Step 6), this only checks the setup (the same as `kbx doctor`). In an empty folder it writes `kbx.config.json` and `kb\kb.yaml` first.
 
 Look for these lines:
 
@@ -314,9 +331,10 @@ Look for these lines:
 ### Step 12. Scan the code and find the services
 
 ```powershell
-kbx discover
-kbx discover -p services
+kbx map
 ```
+
+This runs `kbx discover -p static services`: the code scan, then the codebases the repository holds and how they connect.
 
 Expected:
 
@@ -384,7 +402,7 @@ If you have BRDs, PRDs, plans, notes or meeting transcripts:
 3. Run this, naming your files:
 
    ```powershell
-   kbx intake intake\REQUIREMENTS.md intake\implementation-plan.pdf
+   kbx ask intake\REQUIREMENTS.md intake\implementation-plan.pdf
    ```
 
 This is the first Kiro run (or Step 16, if you skip this one). You will see a line like this, which is expected:
@@ -408,7 +426,7 @@ How intake handles a document:
 ### Step 16. Propose features
 
 ```powershell
-kbx discover -p features
+kbx group --only features
 ```
 
 Check that features appear in `kb\` and that no errors are printed. Note how long it takes.
@@ -418,7 +436,7 @@ Each feature gets a kind from its code (access, workflow, change, system, read),
 **Faster: split the work across several Kiro instances.** The model steps send many calls, one per module or page. kbx runs 3 kiro-cli processes at once by default; the progress line shows `features 23/80 (3 running)`. To choose the number for one run:
 
 ```powershell
-kbx discover -p features --jobs 4
+kbx group --only features --jobs 4
 ```
 
 or for every run, in `kbx.config.json`: `"llm": { "concurrency": 4, ... }`. The result is the same whatever the number. More is faster until Kiro's rate limit: when Kiro answers "too many requests", kbx waits and retries by itself (shown in the debug log). If that happens often, use a lower number.
@@ -426,7 +444,7 @@ or for every run, in `kbx.config.json`: `"llm": { "concurrency": 4, ... }`. The 
 ### Step 17. Group the code into modules
 
 ```powershell
-kbx discover -p modules
+kbx group --only modules
 ```
 
 The scan cuts the code into small areas by URL (`login`, `signup`, `sessions`). This step groups them into modules ("Authentication"), and the BRDs and TDDs are written per module. It uses the features, so run it after Step 16. The code decides the groups; Kiro only names them.
@@ -456,7 +474,7 @@ Steps 18 and 19 open the running application in Edge or Chrome. They need no req
 
    ```powershell
    cd D:\work\my-app-kb
-   kbx record --auto --role user
+   kbx watch --auto --role user
    ```
 
 4. If the app asks for a login, log in in the browser that opens, then press **Continue**. Nothing is recorded while you log in. The login is kept in `.kbx\auth\user.json` and reused while it works.
@@ -496,8 +514,10 @@ After a change in data, settings or server code, which kbx cannot see in a page'
 The walk in Step 18 shows which screens open. It does not show how people work, so its walks don't count as evidence when kbx groups features. Record the 3 to 5 workflows that matter most:
 
 ```powershell
-kbx record "Create project"
+kbx watch "Create project"
 ```
+
+(`kbx watch` is the new name of `kbx record`; both work, with the same options.)
 
 1. A browser opens with a small kbx panel. Log in if needed.
 2. Press **Start**, do the workflow, then press **Stop**. Nothing is recorded before Start.
@@ -526,15 +546,17 @@ To read a recording as a report, run `kbx studio`, open **Runtime**, and select 
 ### Step 20. Group features into capabilities
 
 ```powershell
-kbx discover -p capabilities
+kbx group --only capabilities
 ```
+
+`kbx group` without `--only` runs all three (features, modules, capabilities) in order; answers Kiro gave before are reused.
 
 Kiro proposes what the business can do ("Document signing", "Billing"), and kbx checks each group against the code and your recordings. There is one BRD per capability. Run it after Step 19, so the recordings count.
 
 ### Step 21. Summaries, use cases, the system overview and screen descriptions
 
 ```powershell
-kbx discover --enrich
+kbx book
 ```
 
 This is the long step: a medium-sized application takes a few hundred Kiro calls. It writes:
@@ -542,7 +564,8 @@ This is the long step: a medium-sized application takes a few hundred Kiro calls
 - a plain-language summary of each page (not of single buttons or tests);
 - a use case per feature: actor, preconditions, main flow, alternative flows, outcome;
 - the system overview for the BRD and HLD;
-- a "How it works" description of each screen with user actions.
+- a "How it works" description of each screen with user actions;
+- the BRD and TDD sections, and the documents in `kb\_docs\` with `openapi.json`.
 
 Each answer is checked before it is written. An answer that names a screen, button, message, API path or status code the facts do not contain is refused, and the model gets one more try.
 
@@ -553,8 +576,8 @@ If the step stops partway (a timeout, a usage limit), run the same command again
 Code and recordings show what the application does, not why. Goals, users, rules and acceptance criteria come from your documents (Step 15) or from you:
 
 ```powershell
-kbx interview              # answer what you can; "skip" leaves a question, "quit" stops
-kbx discover -p docs       # writes the BRD and TDD sections
+kbx ask                    # answer what you can; "skip" leaves a question, "quit" stops
+kbx book                   # writes the BRD and TDD sections again with your answers
 kbx check --docs           # lists the sections that are still empty or TBD
 ```
 
@@ -606,9 +629,11 @@ It prints a link with your IP and the token, for example `http://192.168.1.20:43
 ### Step 25. Build the documents again
 
 ```powershell
-kbx docs --layout sdlc
-kbx export openapi
+kbx book
+kbx docs --layout sdlc     # only if you want the 00–15 documentation tree as files
 ```
+
+`kbx book` reuses every answer Kiro gave before; only what changed is written again.
 
 The documents now include the business items, use cases, recordings and descriptions. They are written to `D:\work\my-app-kb\kb\_docs\`:
 
@@ -699,16 +724,12 @@ cd D:\work\my-app
 git pull
 
 cd D:\work\my-app-kb
-kbx discover
-kbx discover -p services
-kbx discover -p features
-kbx discover -p modules
-kbx discover -p capabilities
-kbx discover --enrich
-kbx discover -p docs
+kbx map
+kbx watch --auto --role user   # walks only the pages whose code changed
+kbx group
 kbx verify --critique
-kbx docs --layout sdlc
-kbx export openapi
+kbx book
+kbx status                     # anything left to do?
 git add -A
 git commit -m "kb: refresh"
 ```
@@ -721,9 +742,9 @@ Only what changed is sent to Kiro again. Pages someone edited by hand are not ov
 
 | Step | Leaves the machine? |
 |---|---|
-| `kbx discover` (code scan), `-p services`, `kbx interview`, `kbx docs`, `kbx export openapi`, `kbx verify`, `kbx check`, `kbx review`, `kbx studio` | No |
-| `kbx intake`, `kbx discover -p features`, `-p modules`, `-p capabilities`, `-p docs`, `--enrich`, `kbx verify --critique` | Yes, to Kiro: facts from the code (names, paths, routes, fields), document text for intake, and KB text, including your interview answers. Each run prints a `☁` line saying so |
-| `kbx record` | The recording stays on the machine. The check of features and modules after it may ask Kiro again, with the same kind of facts; `--no-recheck` skips it |
+| `kbx connect`, `kbx map`, `kbx ask` (questions), `kbx docs`, `kbx export openapi`, `kbx verify`, `kbx check`, `kbx review`, `kbx status`, `kbx studio` | No (`kbx connect` asks Kiro for its version only) |
+| `kbx ask <files…>` (intake), `kbx group`, `kbx book`, `kbx verify --critique` | Yes, to Kiro: facts from the code (names, paths, routes, fields), document text for intake, and KB text, including your interview answers. Each run prints a `☁` line saying so |
+| `kbx watch` (`kbx record`) | The recording stays on the machine. The check of features and modules after it may ask Kiro again, with the same kind of facts; `--no-recheck` skips it |
 | `kbx journeys generate` | Yes, to Kiro: facts from the code and the steps of your recordings (labels, routes, messages the app showed, with data masked; never entered values or API data) |
 | `kbx journeys run` | The tests talk only to your application. The check afterwards is the same as for `kbx record` |
 

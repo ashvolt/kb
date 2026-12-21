@@ -168,6 +168,7 @@ Status: ✅ automated and passing · 🟡 covered by the benchmark only · ⬜ n
 | ID | Case | Expected | Automated in | Status |
 |---|---|---|---|---|
 | K-01 | Rerun on unchanged input is byte-identical | no file changes | reconcile.test; pipeline.test | ✅ |
+| K-20 | Step commands and `kbx status`: older commands count for their step; each step's state (done, partly, to do, again) and the next command from the KB, the recordings, open questions and the run history (a failed run does not count); an app over 40 pages without modules groups them before the walk; `connect` + `map` in a new folder; an older command run by hand names its step on stderr, one run by a step does not | as described | cli steps.test | ✅ |
 | K-02 | Human content and edges survive regeneration | as described | reconcile.test | ✅ |
 | K-03 | Vanished things become stale, never deleted; flow statuses never changed by discovery (except a tool's unreviewed guess, K-04) | as described | reconcile.test | ✅ |
 | K-04 | A tool's unreviewed guess (proposed, inferred) is withdrawn when no longer made, even if others link to it; made again, it returns to review; its confidence follows the producer until reviewed | as described | reconcile.test | ✅ |

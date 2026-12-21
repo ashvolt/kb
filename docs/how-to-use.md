@@ -65,26 +65,27 @@ Each task has a route: `llm.routes.summarize`, `generate`, `critique` and `code`
 
 You have code (and maybe a running test environment). kbx describes what is there, and you confirm it.
 
-| # | Step | Command | You get |
-|---|---|---|---|
-| 1 | Scan the code | `kbx discover` | Pages, components, user actions, form checks, API endpoints, data entities and the database, linked; the documents in `kb/_docs` |
-| 2 | Services, modules, features, capabilities | `kbx discover -p services`, then `-p features`, `-p modules`, `-p capabilities` (in this order: modules are grouped by the features they share) | The codebases and what calls what (no model), then proposed features each linked to what implements it, modules, and capabilities. Run them before `--enrich`: their prompts hold code facts only, so a rerun reuses the model's answers |
-| 3 | Plain-language text | `kbx discover --enrich` | Summaries, a use case per feature, a system overview, a "How it works" per screen (all checked against the code facts) |
-| 4 | See it running | `kbx record --auto --role <role>` | One recorded walk per module: timed flows with screenshots, the pages it could not reach. Run it again after code changes: it walks only what is missing |
-| 5 | Record the real workflows | `kbx record "Create project" --role <role>` | A UserFlow page per workflow: steps, API calls with timings, messages shown, screenshots, diagrams |
-| 6 | Check everything | `kbx verify` | A Verification section per page; code and recordings compared; problems to the review queue |
-| 7 | Decide | `kbx review` or `kbx studio` | Approve, reject, flag; nothing becomes "verified" without evidence |
-| 8 | Fill business gaps | `kbx interview`, `kbx intake <docs>` | Roles, capabilities, acceptance criteria, rules: what the code cannot say |
-| 9 | BRD/TDD sections | `kbx discover -p docs`, `kbx check --docs` | Template sections filled from sources and the KB; TBD with a question where nothing states it |
-| 10 | Documents | `kbx docs`, `kbx docs --layout sdlc`, `kbx export openapi` | Composed documents, the SDLC folder tree, OpenAPI |
-| 11 | Tests for changing workflows | `kbx journeys generate <FEAT>`, then `kbx journeys run --role <role>` | Playwright tests checked against the KB, run with tracing, imported as test runs |
-| 12 | Share | `kbx studio`, `kbx export confluence` | The studio for the team; Confluence pages if needed |
+kbx builds the KB in eight steps, one command each. **`kbx status`** shows where each one stands and the command to run next, so you can stop and come back at any time.
 
-From then on, every change goes through a change request ([section 5.8](#58-change-requests-spec-first)). After code changes, run `kbx discover && kbx verify` again (in CI if you like). Pages whose code changed show up as `changed` in the review queue.
+| # | Command | What it does | You get |
+|---|---|---|---|
+| 1 | `kbx connect` | Writes `kbx.config.json` and `kb/kb.yaml` (first time), checks the models and the browser | The settings; what works and what is missing |
+| 2 | `kbx map` | Reads the code (`discover -p static services`) | Pages, components, user actions, form checks, API endpoints, data entities and the database, linked; the codebases and what calls what. No model |
+| 3 | `kbx watch --auto --role <role>`, then `kbx watch "Create project" --role <role>` | Walks the running app module by module, then records the workflows that matter (`kbx record`). The only step that logs in | One walk per module with the pages it could not reach; a UserFlow page per workflow: steps, API calls with timings, messages, screenshots, diagrams. Run again after code changes: it walks only what is missing |
+| 4 | `kbx group` | Proposes features, modules and capabilities (`discover -p features modules capabilities`), judged against the code and the recordings | Proposals for you to approve (`kbx review`) |
+| 5 | `kbx understand` | Kiro reads the code of each workflow (coming in a later version) | |
+| 6 | `kbx verify` | Checks every page against the code and the recordings | A Verification section per page; problems to the review queue |
+| 7 | `kbx ask`, `kbx ask <docs…>` | The questions the code cannot answer (`interview`); your documents (`intake`) | Roles, capabilities, acceptance criteria, rules |
+| 8 | `kbx book` | Summaries and use cases (`discover --enrich`), BRD and TDD sections (`discover -p docs`), documents, OpenAPI | Composed documents in `kb/_docs`; TBD with a question where nothing states it (`kbx check --docs` lists them) |
+
+Then: decide with `kbx review` or `kbx studio` (nothing becomes "verified" without evidence); tests for workflows that change data with `kbx journeys generate <FEAT>` and `kbx journeys run --role <role>`; share with `kbx studio` or `kbx export confluence`. The older commands named in brackets still work.
+
+From then on, every change goes through a change request ([section 5.8](#58-change-requests-spec-first)). After code changes, run `kbx map && kbx verify` again (in CI if you like), and `kbx status` for the rest. Pages whose code changed show up as `changed` in the review queue.
 
 **Order matters a little:**
-- The autopilot (step 4) walks the modules and pages the scan found, so scan first.
-- Journey tests (step 11) need features (step 2), and get much better with a recorded workflow of the same feature (step 5): the recording gives the model the way into pages with an id, the real labels, and the messages the app shows.
+- The autopilot (step 3) walks the modules and pages the scan found, so map first. On an app with more than 40 pages, group the modules before the walk (`kbx group --only features modules`): without modules it walks only 40 pages. `kbx status` says so when it applies.
+- Capabilities (step 4) are judged against your recordings, so record the main workflows first.
+- Journey tests need features, and get much better with a recorded workflow of the same feature: the recording gives the model the way into pages with an id, the real labels, and the messages the app shows.
 
 ## 4. The flow for a new application
 

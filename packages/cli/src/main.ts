@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import pc from "picocolors";
 import { KbIndex, KbStore, SPEC_VERSION, checkKb, checkSpecCompat, readManifest, writeManifest, type KbNode, type Manifest, type ReconcileReport } from "@kbx/spec";
 import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, writeUseCases, writeOverview, writeComponentSpecs, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery, debugLog, writtenSections } from "@kbx/discovery";
@@ -20,6 +20,7 @@ import { printReviewHint, registerReviewCommands } from "./review-cmds.js";
 import { reviewHint } from "./review.js";
 import { suggestNext } from "./next.js";
 import { recordRuns, versionLine, versionReport } from "./runinfo.js";
+import { oldCommandHint, registerStepCommands } from "./steps-cmds.js";
 
 const program = new Command();
 program
@@ -52,6 +53,7 @@ program
     const args = process.argv.slice(2);
     if (g.debug || process.env.KBX_DEBUG) startDebugLog(workAbs, command, args);
     recordRuns(workAbs, command, args);
+    oldCommandHint(command, args);
   });
 
 // ---------------------------------------------------------------- version
@@ -91,7 +93,7 @@ program
     else console.log(`  LLM: local-only (Ollama at ${pc.cyan(local.baseUrl)}, not running now; then ollama pull ${local.model}).`);
     const ignored = await kbIgnoredByGit(kbAbs);
     if (ignored) warn(`git ignores ${ignored}: remove it from .gitignore. The KB is meant to be committed (team review, change requests).`);
-    console.log(`  Next: ${pc.bold("kbx discover")}`);
+    if (!process.env.KBX_STEP) console.log(`  Next: ${pc.bold("kbx connect")} ${pc.dim("(checks models and browser), then kbx map")}`);
   });
 
 /** The KB folder relative to its repository when git ignores it; undefined otherwise (or outside git). */
@@ -112,11 +114,13 @@ program
   .option("--enrich", "write plain-language summaries with the 'summarize' LLM route")
   .option("--force-enrich", "re-summarise nodes that already have a generated summary")
   .option("--no-docs", "skip regenerating composed documents")
-  .action(async (o: { plugin?: string[]; enrich?: boolean; forceEnrich?: boolean; docs: boolean }) => {
+  // kbx book: summaries only, without scanning the code again
+  .addOption(new Option("--no-scan", "run no discovery plugin (with --enrich)").hideHelp())
+  .action(async (o: { plugin?: string[]; enrich?: boolean; forceEnrich?: boolean; docs: boolean; scan: boolean }) => {
     const cfg = await loadConfig();
     const manifest = await requireManifest(cfg);
     const store = new KbStore(cfg.kbAbs);
-    await runPlugins(cfg, store, o.plugin ?? cfg.discovery.plugins);
+    if (o.scan) await runPlugins(cfg, store, o.plugin ?? cfg.discovery.plugins);
     if (o.enrich || o.forceEnrich) await enrich(cfg, store, !!o.forceEnrich);
     if (o.docs) {
       tty(() => "writing documents")();
@@ -598,6 +602,20 @@ registerAgentCommands(program);
 registerExportCommands(program);
 registerReviewCommands(program);
 registerKiroCommands(program);
+registerStepCommands(program);
+program.addHelpText(
+  "after",
+  `
+Building a KB for an existing application, step by step (kbx status shows where each stands):
+  1 kbx connect     settings, KB folder, models and browser
+  2 kbx map         read the code: pages, APIs, data, services
+  3 kbx watch       walk the running app (--auto) or record a workflow; logging in happens here
+  4 kbx group       features, modules and capabilities, for you to approve
+  5 kbx understand  (coming) Kiro reads the code of each workflow
+  6 kbx verify      check every page against the code and the recordings
+  7 kbx ask         the questions the code cannot answer; with files, your documents
+  8 kbx book        summaries, BRD and TDD sections, documents`,
+);
 registerRecordCommands(program, (cfg, store, plugins, options) => runPlugins(cfg, store, plugins, options));
 
 // ---------------------------------------------------------------- helpers

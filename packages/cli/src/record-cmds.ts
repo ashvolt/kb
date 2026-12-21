@@ -119,7 +119,8 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
   registerJourneyCommands(program, importJourneys);
   program
     .command("record")
-    .description("record a workflow in the running app (visible browser, Start/Stop panel) and turn it into a UserFlow page with timings, diagrams and screenshots")
+    .alias("watch")
+    .description("step 3 (watch is its new name): record a workflow in the running app (visible browser, Start/Stop panel) and turn it into a UserFlow page with timings, diagrams and screenshots")
     .argument("[title...]", 'name of the workflow, e.g. "Create project" (with --auto: the modules to walk, e.g. MOD-projects)')
     .option("--url <baseUrl>", "where the app runs (default: discovery.options.record.baseUrl or runtime.baseUrl)")
     .option("--path <path>", "page to open first (default /)")

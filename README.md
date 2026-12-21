@@ -58,6 +58,15 @@ pnpm install && pnpm build && pnpm test
 pnpm pack:all && npm i -g ./packs/*.tgz    # checked tarballs → a global `kbx` (nothing is published)
 
 cd path/to/your/app
+kbx status                                 # the eight steps below, where each stands, what to run next
+kbx connect                                # 1 settings + KB folder, checks models and browser
+kbx map                                    # 2 read the code
+kbx watch --auto                           # 3 walk the running app; kbx watch "Create project" records a workflow
+kbx group                                  # 4 features, modules, capabilities to approve
+kbx verify                                 # 6 check pages against code and recordings (5, understand, comes later)
+kbx ask                                    # 7 questions the code cannot answer; kbx ask <docs…> reads documents
+kbx book                                   # 8 summaries, BRD/TDD sections, documents
+# the commands each step runs, also usable on their own:
 kbx init                                   # kbx.config.json + kb/kb.yaml
 kbx discover                               # run discovery plugins → reconcile → render documents
 kbx discover --enrich                      # + plain-language summaries from a local LLM

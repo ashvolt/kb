@@ -48,6 +48,8 @@ export const STEP_VERSIONS = {
   journeys: "3.1.0",
   /** kbx journeys generate: Playwright journey tests from the KB, every name checked against it */
   "journeys-generate": "1.5.1",
+  /** kbx connect, map, watch, group, ask, book and status: the steps of building a KB, and where each stands */
+  steps: "1.0.0",
   /** llm: providers, routing, concurrency, retries */
   llm: "1.2.0",
 } as const;
