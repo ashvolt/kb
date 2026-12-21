@@ -68,7 +68,7 @@ You have code (and maybe a running test environment). kbx describes what is ther
 | # | Step | Command | You get |
 |---|---|---|---|
 | 1 | Scan the code | `kbx discover` | Pages, components, user actions, form checks, API endpoints, data entities and the database, linked; the documents in `kb/_docs` |
-| 2 | Services, modules, features, capabilities | `kbx discover -p services`, then `-p modules`, `-p features`, `-p capabilities` (in this order) | The codebases and what calls what (no model), then modules, proposed features each linked to what implements it, and capabilities. Run them before `--enrich`: their prompts hold code facts only, so a rerun reuses the model's answers |
+| 2 | Services, modules, features, capabilities | `kbx discover -p services`, then `-p features`, `-p modules`, `-p capabilities` (in this order: modules are grouped by the features they share) | The codebases and what calls what (no model), then proposed features each linked to what implements it, modules, and capabilities. Run them before `--enrich`: their prompts hold code facts only, so a rerun reuses the model's answers |
 | 3 | Plain-language text | `kbx discover --enrich` | Summaries, a use case per feature, a system overview, a "How it works" per screen (all checked against the code facts) |
 | 4 | See it running | `kbx record --auto --role <role>` | One recorded walk per module: timed flows with screenshots, the pages it could not reach |
 | 5 | Record the real workflows | `kbx record "Create project" --role <role>` | A UserFlow page per workflow: steps, API calls with timings, messages shown, screenshots, diagrams |

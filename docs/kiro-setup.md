@@ -4,7 +4,7 @@ This guide sets up kbx on a machine that has **Kiro (kiro-cli) but no local or c
 
 You create two small files by hand. One command writes the Kiro agents, and kbx writes everything else.
 
-kbx only reads your application's repository; it never writes to it.
+kbx only reads your application's repository. The one exception is Step 27, which is optional and writes test files into it.
 
 You don't write prompts. kbx builds the prompt for every task (for example "summarize this API from these facts") and sends it to Kiro. The two Kiro agents hold only fixed rules: answer only, use only the given facts, use no tools.
 
@@ -27,9 +27,10 @@ D:\work\my-app-kb\
     .kbx\kiro\.kiro\agents\
         kbx-writer.json                 kbx kiro init writes it (Step 8)
         kbx-critic.json                 kbx kiro init writes it (Step 8)
+    .kbx\recordings\, .kbx\auth\       your recordings and saved logins (Steps 18 and 19), never committed
     intake\                             optional: your BRDs, notes, transcripts
     kb\                                 kbx writes it: the knowledge base
-        _docs\                          kbx writes it: BRD, specs, HLD, LLD, UI spec, test strategy, openapi.json
+        _docs\                          kbx writes it: BRDs and TDDs, specs, HLD, LLD, UI spec, test strategy, openapi.json
         _sdlc\                          kbx writes it: the 00–15 documentation tree
 ```
 
@@ -153,7 +154,7 @@ Create `D:\work\my-app-kb\.gitignore` with this one line:
 .kbx/
 ```
 
-`.kbx\` holds caches and is not committed.
+`.kbx\` holds caches, recordings of your application and saved logins. Never commit it.
 
 ### Step 8. Create the Kiro agents
 
@@ -217,7 +218,7 @@ kbx kiro models --set    # asks: writer model, then critic model (a number, an i
 ```
 
 - **Writer**: summaries, feature proposals, document intake, use cases, BRD and TDD sections.
-- **Critic**: `kbx verify --critique`. A different model than the writer catches more of its mistakes.
+- **Critic**: `kbx verify --critique`, and accepting merged features, modules and capabilities. A different model than the writer catches more of its mistakes.
 - Without a pick, Kiro uses the agent's model or its own default (`chat.defaultModel`).
 - The choice is saved in `kbx.config.json` (the `kiro` profile) and passed to every call as `kiro-cli chat --model <id>`.
 
@@ -231,7 +232,7 @@ kbx kiro models --critic default                       # back to Kiro's default
 For one run only, without saving:
 
 ```powershell
-kbx --kiro-model auto discover -p features --enrich
+kbx --kiro-model auto discover --enrich
 kbx --kiro-critic-model claude-opus-4.6 verify --critique
 ```
 
@@ -247,9 +248,21 @@ Run every command from folder C:
 cd D:\work\my-app-kb
 ```
 
-Steps 11 to 14 use no model and send nothing off the machine. Run them first: they show whether kbx reads your code well, before any Kiro call.
+The order matters, because each step uses what the ones before it found:
 
-### Step 10. Update kbx, and start again if you ran it before
+| Steps | What happens | Needs |
+|---|---|---|
+| 10–14 | Scan the code, find the services, check the result | Nothing else: no model, nothing leaves the machine |
+| 15 | Read your requirement documents, if you have any | Kiro |
+| 16–17 | Propose features, group the code into modules | Kiro |
+| 18–19 | Walk the running application, record your main workflows | The application running, a test login |
+| 20–23 | Capabilities, descriptions, BRD and TDD sections, the critic | Kiro, and your answers in Step 22 |
+| 24–26 | Review, build the documents, commit | You |
+| 27 | Generate and run journey tests (optional) | Kiro, a test environment |
+
+Run Steps 11 to 14 first: they show whether kbx reads your code well, before any Kiro call.
+
+### Step 10. Update kbx
 
 Get the latest kbx (folder A):
 
@@ -264,21 +277,17 @@ kbx version
 
 `kbx version` shows the kbx version, the commit it was built from and the version of each step. The changes are listed in `CHANGELOG.md` in folder A. Include its output when you report a problem.
 
-If you described this repository before and want a clean run, delete what kbx wrote and keep your own files:
+**If you described this repository before,** you normally don't need to start again. Run the steps from Step 12 on: kbx updates its pages, keeps your edits and reuses Kiro's earlier answers. Pages it no longer finds are marked `stale` for you to retire in Step 24.
+
+**To start again from nothing,** commit C first, then delete the KB:
 
 ```powershell
-Remove-Item -Recurse -Force kb, .kbx
-kbx kiro init
+Remove-Item -Recurse -Force kb
 ```
 
-- **Deleted:**
-  - `kb\`: the knowledge base;
-  - `.kbx\`: the caches and the agents.
-- **Kept:**
-  - `kbx.config.json`;
-  - `.gitignore`;
-  - `intake\`.
-- `kbx kiro init` writes the agents again (Step 8). You can skip it if they are in `$HOME\.kiro\agents`.
+- **Lost:** everything in `kb\`, including pages you edited, your approvals and rejections, and your interview answers. Copy `kb\_assets\interview\answers.md` somewhere first to keep the answers.
+- **Kept:** `kbx.config.json`, `.gitignore`, `intake\` and `.kbx\`.
+- **Don't delete `.kbx\`.** It holds your recordings, which can't be made again without redoing them, and Kiro's cached answers. After Step 17, `kbx record --import` puts the recordings back into the KB.
 
 ### Step 11. Check the setup
 
@@ -302,10 +311,11 @@ Look for these lines:
 - **`repo` shows the wrong folder:** fix `repo` in `kbx.config.json`.
 - **A route says `unreachable`:** kiro-cli is not on your PATH, or you are not logged in. Go back to Step 2.
 
-### Step 12. Scan the code
+### Step 12. Scan the code and find the services
 
 ```powershell
 kbx discover
+kbx discover -p services
 ```
 
 Expected:
@@ -314,6 +324,7 @@ Expected:
 created kb\kb.yaml (product "my-app"; rename it there)
 ✓ discovery.static brownfield files=… endpoints=… uiRoutes=… components=… apiCalls=… entities=…
 ✓ documents: … written, 0 unchanged (kb\_docs)
+✓ discovery.services brownfield services=… cross-calls=… calls found=… state moves=…
 ```
 
 Check that the counts look like your application:
@@ -322,6 +333,7 @@ Check that the counts look like your application:
   - If it is much lower, some routes probably ended up with the same path (`/`, `/:id`), because kbx could not see where their router is mounted. Note the pattern and report it.
   - `kbx ls -t Endpoint` lists what was found.
 - **`entities`** counts your tables or models, from migrations (`.sql`), ORM models and schema files.
+- **`services`** counts the codebases in the repository: a web app, an API, a worker, shared packages. This step also links screens to the APIs they call through shared helpers, so run it before Step 16.
 - **Other files:**
   - Open `kb\index.md` to see what was found: APIs, pages, components, user actions and data.
   - The product name comes from B's folder name. To rename it, edit the `product:` line in `kb\kb.yaml`.
@@ -333,7 +345,7 @@ kbx docs --layout sdlc
 kbx export openapi
 ```
 
-- `kb\_docs\` gets the composed documents, listed in Step 20.
+- `kb\_docs\` gets the composed documents, listed in Step 25.
 - `kb\_sdlc\` gets the documentation tree, folders `00-Home` to `15`, with the documents placed where they belong.
 - `kb\_docs\openapi.json` describes every API: parameters, request body fields, the server's checks, and responses.
   - If the team already has an OpenAPI or Swagger file, compare it with the code: `kbx export openapi --compare path\to\openapi.json`.
@@ -346,13 +358,16 @@ kbx check
 ```
 
 - **`kbx verify`** checks every page against the code.
-  - It ends with a line like `checked 376 pages, 661 checks: 516 passed · 4 warnings · 0 failed`.
+  - It ends with a line like `checked 376 pages, 661 checks: 516 passed · 4 warnings · 0 failed · 141 notes`.
+  - It may say `no runtime crawl yet`. That is expected here.
   - The warnings are worth reading. For example, an insert that leaves out a required column, or a call from the UI to a path no API has.
 - **`kbx check`** validates the KB against the format specification.
 
 ### Step 15. Add requirement documents
 
-Without a README or requirement documents, the BRD can only describe what the code shows. If you have BRDs, PRDs, plans, notes or meeting transcripts:
+**No documents? Skip to Step 16.** The running application (Steps 18 and 19) shows how the product is used, and the interview (Step 22) asks you for the goals and rules the code can't show.
+
+If you have BRDs, PRDs, plans, notes or meeting transcripts:
 
 1. Create the folder:
 
@@ -372,7 +387,7 @@ Without a README or requirement documents, the BRD can only describe what the co
    kbx intake intake\REQUIREMENTS.md intake\implementation-plan.pdf
    ```
 
-This is the first Kiro run. You will see a line like this, which is expected:
+This is the first Kiro run (or Step 16, if you skip this one). You will see a line like this, which is expected:
 
 ```
 ☁ generate: data for this step goes to kiro (provider "kiro-writer")
@@ -398,23 +413,109 @@ kbx discover -p features
 
 Check that features appear in `kb\` and that no errors are printed. Note how long it takes.
 
-**Faster: split the work across several Kiro instances.** The model steps (Steps 15–18) send many calls, one per module or page. kbx runs 3 kiro-cli processes at once by default; the progress line shows `features 23/80 (3 running)`. To choose the number for one run:
+Each feature gets a kind from its code (access, workflow, change, system, read), and pieces of one goal are merged when the code supports it. Everything is `proposed` until you approve it in Step 24.
+
+**Faster: split the work across several Kiro instances.** The model steps send many calls, one per module or page. kbx runs 3 kiro-cli processes at once by default; the progress line shows `features 23/80 (3 running)`. To choose the number for one run:
 
 ```powershell
 kbx discover -p features --jobs 4
 ```
 
-or for every run, in `kbx.config.json`: `"llm": { "concurrency": 4, ... }`. The result is the same whatever the number. More is faster until Kiro's rate limit: when Kiro answers "too many requests", kbx waits and retries by itself (shown in the debug log). If that happens often, use a lower number. With a local Ollama model the default is 1, because one GPU gains little from it.
+or for every run, in `kbx.config.json`: `"llm": { "concurrency": 4, ... }`. The result is the same whatever the number. More is faster until Kiro's rate limit: when Kiro answers "too many requests", kbx waits and retries by itself (shown in the debug log). If that happens often, use a lower number.
 
-### Step 17. Summaries, use cases, the system overview and screen descriptions
+### Step 17. Group the code into modules
 
 ```powershell
-kbx discover -p features --enrich
+kbx discover -p modules
+```
+
+The scan cuts the code into small areas by URL (`login`, `signup`, `sessions`). This step groups them into modules ("Authentication"), and the BRDs and TDDs are written per module. It uses the features, so run it after Step 16. The code decides the groups; Kiro only names them.
+
+**If you followed an older version of this guide** and have just finished its Step 16, run `kbx discover -p services` first (new in Step 12), then continue here.
+
+### Step 18. Let kbx walk the running app
+
+Steps 18 and 19 open the running application in Edge or Chrome. They need no requirement documents. If you can't run the application, skip to Step 20: everything else still works, but it rests on the code alone.
+
+1. Tell kbx where the app runs. In `kbx.config.json`, replace `"options": {}` with:
+
+   ```json
+   "options": {
+     "record": {
+       "baseUrl": "http://localhost:3000",
+       "roles": [{ "name": "user" }]
+     }
+   }
+   ```
+
+   `baseUrl` is the address you open in the browser. `roles` names the login to use; add one entry per kind of user (`admin`, `user`).
+
+2. Start the application the way you normally do, and leave it running.
+
+3. In a second PowerShell window:
+
+   ```powershell
+   cd D:\work\my-app-kb
+   kbx record --auto --role user
+   ```
+
+4. If the app asks for a login, log in in the browser that opens, then press **Continue**. Nothing is recorded while you log in. The login is kept in `.kbx\auth\user.json` and reused while it works.
+
+kbx then visits each module's pages, opens tabs, menus and dialogs, and takes screenshots. It never submits a form, and it blocks requests that would change data.
+
+At the end it lists the pages it could not reach, and why:
+
+| Reason | What to do |
+|---|---|
+| turned away (sent to the login page) | The login has expired, or this role may not open the page. Run again, or use another role |
+| needs an id (`/orders/:id`) | Give one in `record`: `"sampleIds": { "/orders/:id": ["42"] }` |
+| HTTP 500 or 404 | Open the page yourself: the app, or its database, has a problem |
+| the login page is not recognized | Name its path in `record`: `"loginPaths": ["/my-login"]` |
+
+To walk one module only: `kbx record --auto MOD-orders --role user`.
+
+### Step 19. Record your main workflows
+
+The walk in Step 18 shows which screens open. It does not show how people work, so its walks don't count as evidence when kbx groups features. Record the 3 to 5 workflows that matter most:
+
+```powershell
+kbx record "Create project"
+```
+
+1. A browser opens with a small kbx panel. Log in if needed.
+2. Press **Start**, do the workflow, then press **Stop**. Nothing is recorded before Start.
+3. Repeat the command with another name for the next workflow.
+
+**What you do while recording really happens in the application.** Use a test environment and a test account. If the app is not on your machine, kbx refuses until you add `--yes`.
+
+Each recording becomes a page in `kb\functional\flows\` with its steps, API calls with timings, screenshots and diagrams. kbx then checks the features and modules again against it. This mostly reuses Kiro's earlier answers. Features you approved are only flagged, never changed.
+
+```powershell
+kbx record --list                 # what is recorded
+kbx record --open create-project  # the full trace of one recording
+```
+
+**What is stored:**
+- The KB gets which element was used and which API was called, never what you typed. Screenshots show the screen as it was, with password fields masked, and are committed with the KB. To leave them out, set `"screenshotsInKb": false` in `record`.
+- The raw trace, network log and video stay in `.kbx\recordings\`. They contain real screen content. Never commit them.
+
+### Step 20. Group features into capabilities
+
+```powershell
+kbx discover -p capabilities
+```
+
+Kiro proposes what the business can do ("Document signing", "Billing"), and kbx checks each group against the code and your recordings. There is one BRD per capability. Run it after Step 19, so the recordings count.
+
+### Step 21. Summaries, use cases, the system overview and screen descriptions
+
+```powershell
+kbx discover --enrich
 ```
 
 This is the long step: a medium-sized application takes a few hundred Kiro calls. It writes:
 
-- a plain-language summary of each page;
+- a plain-language summary of each page (not of single buttons or tests);
 - a use case per feature: actor, preconditions, main flow, alternative flows, outcome;
 - the system overview for the BRD and HLD;
 - a "How it works" description of each screen with user actions.
@@ -423,23 +524,37 @@ Each answer is checked before it is written. An answer that names a screen, butt
 
 If the step stops partway (a timeout, a usage limit), run the same command again. Answers already received are cached and not asked for again.
 
-### Step 18. Check the results with the critic
+### Step 22. Say what the code cannot, and fill the BRD and TDD
+
+Code and recordings show what the application does, not why. Goals, users, rules and acceptance criteria come from your documents (Step 15) or from you:
+
+```powershell
+kbx interview              # answer what you can; "skip" leaves a question, "quit" stops
+kbx discover -p docs       # writes the BRD and TDD sections
+kbx check --docs           # lists the sections that are still empty or TBD
+```
+
+- `kbx interview` uses no model. Your answers are kept in `kb\_assets\interview\answers.md`. `kbx interview --list` shows the open questions.
+- Business sections are written only from your documents and answers, and must quote them. What no source covers stays **TBD**, with a question. Answer it and run the three commands again.
+
+### Step 23. Check the results with the critic
 
 ```powershell
 kbx verify --critique
 ```
 
-The critic compares each summary with the code it describes, and each screen description with the actions found in that screen's code.
+The critic compares each summary with the code it describes, and each screen description with the actions found in that screen's code. `verify` also compares your recordings with the code: actions or calls the scan did not find, failed calls, slow calls.
 
 If some checks fail, the command ends with exit code 1. That is normal: the failures go to the review queue.
 
-### Step 19. Review
+### Step 24. Review
 
 ```powershell
 kbx review                       # list what waits for you
-kbx review approve 'FEAT-*'      # accept proposals (an id or a pattern)
+kbx review approve 'FEAT-*'      # accept proposals (an id or a pattern; also 'MOD-*', 'CAP-*')
 kbx review reject FEAT-some-id   # turn one down; it is not proposed again
 kbx review verify API-some-id    # confirm a machine-written page is right
+kbx review deprecate FEAT-old    # retire a page marked stale (no longer found)
 ```
 
 Or review in the browser:
@@ -447,6 +562,14 @@ Or review in the browser:
 ```powershell
 kbx studio                       # then open http://localhost:4321
 ```
+
+Start with the three views under **Lenses** in the left menu:
+
+| View | Shows |
+|---|---|
+| **Business** | Capabilities and their features, and what shows each one working: tested, test failing, recorded, walked, or no runs |
+| **Technical** | Services and what they depend on; modules with their screens, components, APIs and data |
+| **Runtime** | Your recordings, the walks and the test runs, each opening as a page with its steps |
 
 To let other people on your network open the studio from your machine:
 
@@ -456,18 +579,23 @@ kbx studio --host 0.0.0.0 --token pick-a-long-secret
 
 It prints a link with your IP and the token, for example `http://192.168.1.20:4321/?token=pick-a-long-secret`. Send that link to the people you want. Anyone who has the link can edit the KB, so share it only with them. Without `--token`, a new token is made at each start and old links stop working. The first time, Windows asks whether to allow Node.js through the firewall. Allow it for **Private** networks only. If others still cannot connect, open the port: `New-NetFirewallRule -DisplayName "kbx studio" -Direction Inbound -Protocol TCP -LocalPort 4321 -Action Allow -Profile Private` (in an administrator PowerShell).
 
-### Step 20. Build the documents again
+### Step 25. Build the documents again
 
 ```powershell
 kbx docs --layout sdlc
 kbx export openapi
 ```
 
-The documents now include the business items, use cases and descriptions. They are written to `D:\work\my-app-kb\kb\_docs\`:
+The documents now include the business items, use cases, recordings and descriptions. They are written to `D:\work\my-app-kb\kb\_docs\`:
 
 | File | Document |
 |---|---|
-| `brd.md` | Business requirements |
+| `application\brd.md`, `application\tdd.md` | Short product BRD with a map of all documents; application technical design |
+| `services\<id>\tdd.md` | Technical design of each service |
+| `capabilities\<id>\brd.md` | Business requirements of each capability |
+| `modules\<id>\brd.md`, `tdd.md` | Business requirements and technical design of each module |
+| `modules\<id>\features\<id>\brd.md`, `tdd.md` | The same for each feature |
+| `brd.md`, `tdd.md` | Business requirements and technical design, whole product in one file |
 | `functional-spec.md` | Functional specification: each feature with its use case |
 | `hld.md` | High-level design |
 | `lld.md` | Low-level design: each API's parameters, responses and access checks; data dictionary |
@@ -477,18 +605,29 @@ The documents now include the business items, use cases and descriptions. They a
 | `test-strategy.md` | Test strategy and test scenarios |
 | `openapi.json` | OpenAPI 3.1 description of the APIs |
 
-The same content, arranged as the 00–15 documentation tree, is in `kb\_sdlc\`.
+If the `application`, `services` or `modules` folder is missing, your KB was started with an older kbx and its `kb\kb.yaml` lists the documents of that time. Add these lines under `docs:` and run the step again:
 
-To read the tree in the studio, click **SDLC** under **Documentation trees** in the left menu. The studio builds every page from the KB as it is now, so you don't have to run `kbx docs` first. In the tree:
+```yaml
+  - brd-product
+  - tdd-application
+  - tdd-service
+  - brd-module
+  - tdd-module
+  - brd-feature
+  - tdd-feature
+```
 
-- ⚙️ pages are built from the KB and you can't edit them. When part of a page is empty, a yellow box names the kind of KB page that is missing and the command that adds it, for example "Persona: kbx interview (people questions)".
-- ✍️ folders are written by people, because kbx can't find that content in code. Open the folder and click **+ Add page here**. The new page starts as a copy of the folder's template, and the folder's README lists it.
-- 📋 templates, 💡 samples and 📝 pages you added open with an **Edit** button. Saving writes the file in `kb\_sdlc\`.
-- ⚙️ and 📄 pages have **Edit layout** (or **Edit template**): it opens the page's template as text, so you can change headings, wording and which tables it shows. Saving writes the KB's own copy in `kb\_templates\`, used from then on; **Back to built-in** removes it. The content still comes from the KB.
+In the documents, _(proposed)_ or _(draft)_ after a link means nobody has approved that item yet, _(drafted)_ marks a section Kiro wrote, and **TBD** means no source covers it.
 
-The left menu opens the tree in place: click ▸ next to **SDLC** to see the 00–15 folders. Under **Documents**, the documents made per page are grouped: **Business Requirements** lists one BRD per capability and **Change request** one page per CR.
+The same content, arranged as the 00–15 documentation tree, is in `kb\_sdlc\`. To read it in the studio, click **SDLC** under **Documentation trees** in the left menu; the folders are in the tree beside the page. The studio builds every page from the KB as it is now, so you don't have to run `kbx docs` first. In the tree:
 
-### Step 21. Commit the KB
+- **Pages with no mark** are built from the KB. When part of a page is empty, a yellow box names the kind of KB page that is missing and the command that adds it, for example "Persona: kbx interview (people questions)".
+- **"doc"** marks a composed document such as the BRD or HLD, also built from the KB.
+- **"people"** marks folders written by people, because kbx can't find that content in code. Open the folder and click **+ Add page here**. The new page starts as a copy of the folder's template, and the folder's README lists it.
+- **"template", "sample" and "page"** open with an **Edit** button. Saving writes the file in `kb\_sdlc\`.
+- **Edit layout** (or **Edit template** on a document) opens the page's template as text, so you can change headings, wording and which tables it shows. Saving writes the KB's own copy in `kb\_templates\`, used from then on; **Back to built-in** removes it. The content still comes from the KB.
+
+### Step 26. Commit the KB
 
 ```powershell
 git add -A
@@ -496,7 +635,7 @@ git commit -m "kb: my-app described"
 ```
 
 - **Committed:** `kbx.config.json`, `.gitignore`, `intake\` and `kb\`.
-- **Not committed:** `.kbx\`. After a fresh clone of C, run `kbx kiro init` again to recreate the agents. You can skip that if they are in `$HOME\.kiro\agents`.
+- **Not committed:** `.kbx\`. It holds the caches, the raw recordings, the saved logins and the agents. After a fresh clone of C, run `kbx kiro init` again to recreate the agents. You can skip that if they are in `$HOME\.kiro\agents`.
 
 To share the KB, add a remote and push:
 
@@ -504,6 +643,26 @@ To share the KB, add a remote and push:
 git remote add origin <url>
 git push -u origin main
 ```
+
+### Step 27. Optional: generate and run journey tests
+
+For workflows that change data, kbx can write Playwright tests from the KB and your recordings, then run them.
+
+**Two things differ from the steps before:** the test files are written into **folder B** (`e2e\kbx\`), and running them **creates and changes data**. Use a test environment you can reset.
+
+1. Folder B needs Playwright's test runner: `npm i -D @playwright/test` in `D:\work\my-app`, or your package manager's equivalent.
+2. In `kbx.config.json`, add `"testEnvironment": true` inside `record`. Without it, kbx refuses to run the tests.
+3. Record the workflow first (Step 19). The tests get much better: Kiro sees the real path, labels and messages.
+4. From folder C:
+
+   ```powershell
+   kbx journeys generate FEAT-create-project   # an id from kbx ls -t Feature
+   kbx journeys run --role user                # uses the login saved in Step 18
+   ```
+
+Read each generated test before you rely on it. A test that names a label, route or message the KB does not hold is refused.
+
+The results are in the studio under **Runtime**, with a link to Playwright's report (`.kbx\playwright-report\index.html`). **Business** shows each feature as tested or failing. Commit C again afterwards.
 
 ---
 
@@ -517,7 +676,12 @@ git pull
 
 cd D:\work\my-app-kb
 kbx discover
-kbx discover -p features --enrich
+kbx discover -p services
+kbx discover -p features
+kbx discover -p modules
+kbx discover -p capabilities
+kbx discover --enrich
+kbx discover -p docs
 kbx verify --critique
 kbx docs --layout sdlc
 kbx export openapi
@@ -525,7 +689,7 @@ git add -A
 git commit -m "kb: refresh"
 ```
 
-Only what changed is sent to Kiro again. Pages someone edited by hand are not overwritten.
+Only what changed is sent to Kiro again. Pages someone edited by hand are not overwritten. When a workflow's screens changed, record it again under the same name: the newest recording is used.
 
 ---
 
@@ -533,10 +697,13 @@ Only what changed is sent to Kiro again. Pages someone edited by hand are not ov
 
 | Step | Leaves the machine? |
 |---|---|
-| `kbx discover` (code scan), `kbx docs`, `kbx export openapi`, `kbx verify`, `kbx check`, `kbx review`, `kbx studio` | No |
-| `kbx intake`, `kbx discover -p features`, `--enrich`, `kbx verify --critique` | Yes, to Kiro: facts from the code (names, paths, routes, fields), document text for intake, and KB text. Each run prints a `☁` line saying so |
+| `kbx discover` (code scan), `-p services`, `kbx interview`, `kbx docs`, `kbx export openapi`, `kbx verify`, `kbx check`, `kbx review`, `kbx studio` | No |
+| `kbx intake`, `kbx discover -p features`, `-p modules`, `-p capabilities`, `-p docs`, `--enrich`, `kbx verify --critique` | Yes, to Kiro: facts from the code (names, paths, routes, fields), document text for intake, and KB text, including your interview answers. Each run prints a `☁` line saying so |
+| `kbx record` | The recording stays on the machine. The check of features and modules after it may ask Kiro again, with the same kind of facts; `--no-recheck` skips it |
+| `kbx journeys generate` | Yes, to Kiro: facts from the code and the steps of your recordings (labels, routes, messages the app showed) |
+| `kbx journeys run` | The tests talk only to your application. The check afterwards is the same as for `kbx record` |
 
-kbx never sends whole source files, and Kiro's agents have no tools to read them.
+kbx never sends whole source files, screenshots, traces or videos, and Kiro's agents have no tools to read them.
 
 ## Limits of this setup
 
@@ -544,9 +711,7 @@ kbx never sends whole source files, and Kiro's agents have no tools to read them
   - `kbx cr …`, `kbx work …` and `kbx agent …` create branches in the repository the KB sits in. Here that is C, not B.
   - To use them, put the KB inside B instead: run kbx from B, with `"repo": "."` in `kbx.config.json`.
 - **Code links point into B.** Keep B at the same path on every machine that reads the KB, or the links won't open.
-- **No crawl of the running app.**
-  - The steps above read the code only.
-  - To also crawl the running app, see Runtime discovery in kbx's README. It needs the app running and a login, and it changes data only in an environment you mark as a test environment.
+- **Recordings stay on the machine that made them.** Others see the flow pages in the KB, but not the raw traces or Playwright's report.
 - **Supported stacks.**
   - Full detail (APIs, screens, user actions, parameters, server checks, status codes, access checks, data reads and writes) for:
     - **Front ends:** Angular, React (including Redux), Next.js.
@@ -574,8 +739,13 @@ kbx never sends whole source files, and Kiro's agents have no tools to read them
 | `no readable text in the PDF` | The PDF is a scan, or its fonts have no text map. Export it from the original as `.docx` or `.txt`, or run OCR first. |
 | `the PDF is encrypted` | Export it again without a password. |
 | `kbx` is not recognized | Run Step 4 again in this window. |
+| `nothing answers at http://…` | The application is not running, or `baseUrl` in `record` is wrong (Step 18). |
+| `no role "user" in …` | Add `"roles": [{ "name": "user" }]` to `record` (Step 18), or leave out `--role`. |
+| `no login for user` | Run `kbx record --auto --role user` once and log in (Step 18). |
+| No browser opens for `kbx record` | Install Edge or Chrome. |
+| The studio has no **Business** or **Runtime** view | kbx is older than these views. Update it (Step 10) and start the studio again. |
 
-kbx's connection to Kiro has only been tested with a stand-in for kiro-cli, not with the real service. Steps 9 and 15 are the first real checks.
+kbx's connection to Kiro has only been tested with a stand-in for kiro-cli, not with the real service. Steps 9 and 15 (or 16) are the first real checks.
 
 ---
 
