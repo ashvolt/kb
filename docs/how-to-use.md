@@ -258,7 +258,7 @@ kbx record --open 2026-12-17-create-project # the raw trace in the Playwright tr
 ```
 
 - **The panel:** Start, Pause, Mark (name the next step), Stop. Keyboard: Ctrl+Alt+R to start and stop, Ctrl+Alt+M to mark. Ctrl+C in the terminal stops and keeps what was recorded.
-- **Moving it:** drag it by its title line (collapsed, by the dot). It stays inside the window and in the same place on the next page and in new tabs. It is shown over the app's own dialogs and popups, and its clicks and keys never reach the app.
+- **Moving it:** drag it by its title line (collapsed, by the dot). It stays inside the window and in the same place on the next page and in new tabs. It is shown over the app's own dialogs and popups, and its clicks and keys never reach the app. It is never put inside the app's own elements, so the app's page looks as it does without kbx. While the app shows a modal dialog the browser keeps clicks inside that dialog: press Ctrl+Alt+R to start or stop then.
 - **What is kept:**
   - which element you used (label, role, test id) and what you typed, selected or ticked;
   - what the screen did after it: dialogs opened or closed, field errors, fields the app filled in, table row counts, buttons enabled or disabled;

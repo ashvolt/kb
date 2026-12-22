@@ -1,5 +1,6 @@
-// The recording panel: visible over the app's own dialog and transforms, inside the window, draggable,
-// in the same place on the next page, put back when the app removes it; its clicks never reach the app.
+// The recording panel: visible over the app's own dialog and transforms, never inside the app's elements,
+// inside the window, draggable, in the same place on the next page, put back when the app removes it;
+// its clicks never reach the app.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -39,12 +40,26 @@ test("the panel is on top of the app, inside the window, draggable, kept where i
         const pg = c.page;
         await pg.goto(url);
         await pg.waitForTimeout(1500);
-        const a = await pg.evaluate(findPanel);
-        seen.first = a;
-        // Start, clicked over the app's modal dialog
-        await pg.mouse.click(a.l + 25, a.t + 48);
+        // drawn over the app's modal: its corner looks unlike an empty corner of the modal (the modal keeps the clicks)
+        const corner = (x, y) => pg.screenshot({ clip: { x, y, width: 280, height: 130 } });
+        seen.overModal = !(await corner(900 - 290, 600 - 140)).equals(await corner(900 - 290, 40));
+        // nothing of kbx inside the app's own elements
+        seen.places = await pg.evaluate(() => ({
+          hosts: [...document.querySelectorAll("kbx-recorder")].map((h) => h.parentNode === document.documentElement),
+          inDialog: document.getElementById("d").children.length,
+          inBody: [...document.body.children].map((e) => e.tagName.toLowerCase()),
+        }));
+        // the modal keeps clicks to itself: Ctrl+Alt+R starts
+        await pg.keyboard.press("Control+Alt+KeyR");
         await pg.waitForTimeout(800);
         seen.recording = c.recording;
+        // the app closes its dialog: the panel takes clicks again, and they stay its own
+        await pg.evaluate(() => document.getElementById("d").close());
+        await pg.waitForTimeout(300);
+        const h = await pg.evaluate(findPanel);
+        seen.first = h;
+        await pg.mouse.click(h.l + 100, h.t + 14);
+        await pg.waitForTimeout(300);
         seen.appClicks = await pg.evaluate(() => window.appClicks);
         // dragged by its title line to the top left (recording, it is taller: found again)
         const b = await pg.evaluate(findPanel);
@@ -58,6 +73,9 @@ test("the panel is on top of the app, inside the window, draggable, kept where i
         // the next page shows it there too
         await pg.goto(url + "/two");
         await pg.waitForTimeout(1500);
+        // the app's modal keeps clicks inside it: closed, the panel can be dragged again
+        await pg.evaluate(() => document.getElementById("d").close());
+        await pg.waitForTimeout(300);
         seen.next = await pg.evaluate(findPanel);
         // dragged far out of the window: it stays inside
         const n = seen.next;
@@ -74,10 +92,11 @@ test("the panel is on top of the app, inside the window, draggable, kept where i
         await c.stop();
       },
     });
-    const { first, dragged, next, clamped, back } = seen;
-    assert.ok(first, "seen over the app's modal dialog and its transformed page");
-    assert.ok(first.l >= 0 && first.t >= 0 && first.r < 900 && first.b < 600, JSON.stringify(first));
-    assert.equal(seen.recording, true, "Start works over the app's dialog");
+    const { dragged, next, clamped, back } = seen;
+    assert.ok(seen.overModal, "seen over the app's modal dialog and its transformed page");
+    assert.ok(seen.first && seen.first.l >= 0 && seen.first.t >= 0 && seen.first.r < 900 && seen.first.b < 600, JSON.stringify(seen.first));
+    assert.deepEqual(seen.places, { hosts: [true], inDialog: 0, inBody: ["h1", "dialog", "script"] }, "the panel is never inside the app's elements");
+    assert.equal(seen.recording, true, "Ctrl+Alt+R starts while the app's dialog is open");
     assert.equal(seen.appClicks, 0, "the app never saw the panel's click");
     assert.ok(Math.abs(dragged.l - (200 - 60)) < 12 && Math.abs(dragged.t - (150 - 14)) < 12, JSON.stringify([seen.grab, dragged]));
     assert.ok(Math.abs(next.l - dragged.l) <= 4 && Math.abs(next.t - dragged.t) <= 4, `same place on the next page: ${JSON.stringify([dragged, next])}`);

@@ -438,22 +438,17 @@ const mount = () => {
       : "<div class=b><button class=go data-a=start>Start</button><button data-a=pause disabled>Pause</button><button data-a=mark disabled>Mark step</button><button class=st data-a=stop disabled>Stop</button></div>") +
     "<div class=m><input placeholder='Step name, e.g. Step 2: details' maxlength=120><button data-a=markok>Add</button></div>" +
     "<div class=c></div></div>";
-  document.documentElement.appendChild(host);
+  // never inside the app's own elements (its dialogs, its body): its CSS and its framework see nothing new.
+  // The first child of <html>, in the top layer: it takes no room and no rule of the app reaches it
+  document.documentElement.insertBefore(host, document.documentElement.firstChild);
   const p = root.querySelector(".p"), title = root.querySelector("b"), count = root.querySelector(".c"), m = root.querySelector(".m"), input = root.querySelector("input");
   title.textContent = OPTS.title;
   // on top of the top layer: again when the app opens a dialog or popup of its own
   let layered = -1;
   const lift = () => { try { if (host.matches(":popover-open")) host.hidePopover(); host.showPopover(); } catch (e) {} };
   const others = () => document.querySelectorAll("dialog[open], :popover-open").length - (host.matches(":popover-open") ? 1 : 0);
-  // while the app shows a modal dialog everything outside it is inert, even the top layer: the panel goes inside it, and back out after
-  const home = () => {
-    let modal = null;
-    try { const all = document.querySelectorAll("dialog:modal"); modal = all.length ? all[all.length - 1] : null; } catch (e) {}
-    const to = modal || document.documentElement;
-    if (to && host.parentNode !== to) { to.appendChild(host); lift(); }
-  };
+  // while the app shows a modal dialog the browser keeps clicks inside it: the panel is still seen, and Ctrl+Alt+R still starts and stops
   lift();
-  home();
   layered = others();
   // the panel's clicks, keys and drags are its own: the app (a menu that closes on an outside click) never sees them
   for (const t of ["click", "dblclick", "pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "keydown", "keyup", "keypress", "input", "focusin", "focusout", "wheel", "contextmenu"]) host.addEventListener(t, (e) => e.stopPropagation());
@@ -521,11 +516,9 @@ const mount = () => {
     if (e.key.toLowerCase() === "r") { e.preventDefault(); act(state.recording ? "stop" : "start"); }
     if (e.key.toLowerCase() === "m" && state.recording) { e.preventDefault(); m.classList.add("on"); input.focus(); }
   }, true);
-  setInterval(() => { if (host.isConnected) home(); }, 250);
   const poll = async () => {
     try { const s = await window.__kbxState(); if (s) state = s; } catch (e) {}
     paint();
-    home();
     const n = others();
     if (n !== layered || !host.matches(":popover-open")) { lift(); layered = others(); }
   };
