@@ -128,7 +128,7 @@ export const runtimePlugin = definePlugin({
       const observations: Observation[] = [];
       for (const role of roles) {
         const context = await browser.newContext({
-          ...pageOptions(browserConfig(o.browser)),
+          ...pageOptions(browserConfig(o.browser), o.headless ?? true),
           storageState: role.storageState ? path.resolve(ctx.repo, role.storageState) : undefined,
         });
         try {

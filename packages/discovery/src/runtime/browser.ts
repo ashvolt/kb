@@ -75,17 +75,30 @@ const fromEnv = (s: string | undefined) =>
     return v;
   });
 
+/** A window someone looks at opens maximized, as a browser does, unless its size or place is set. */
+export const windowArgs = (c: BrowserConfig, headless: boolean): string[] => {
+  const args = c.args ?? [];
+  if (headless || viewportOf(c, headless) || args.some((a) => /^--(start-|window-size|window-position)/.test(a))) return args;
+  return [...args, "--start-maximized"];
+};
+
 const launchOptions = (c: BrowserConfig, name: string, headless: boolean) => ({
   headless,
   ...(c.path ? { executablePath: c.path } : name === "chromium" ? {} : { channel: name }),
   ...(c.proxy ? { proxy: { ...c.proxy, username: fromEnv(c.proxy.username), password: fromEnv(c.proxy.password) } } : {}),
-  ...(c.args ? { args: c.args } : {}),
+  ...(windowArgs(c, headless).length ? { args: windowArgs(c, headless) } : {}),
   ...(c.slowMo ? { slowMo: c.slowMo } : {}),
 });
 
-/** How a page looks to the app. */
-export const pageOptions = (c: BrowserConfig): BrowserContextOptions => ({
-  viewport: c.viewport === "window" ? null : (c.viewport ?? PAGE),
+/**
+ * The page's size: a set size, else the window's in a window someone looks at (it follows the window and
+ * zooms as in their own browser), else 1280×800 (headless: screenshots of the same size each run).
+ */
+const viewportOf = (c: BrowserConfig, headless: boolean) => (c.viewport === "window" ? null : (c.viewport ?? (headless ? PAGE : null)));
+
+/** How a page looks to the app. `headless`: no window (the default). */
+export const pageOptions = (c: BrowserConfig, headless = true): BrowserContextOptions => ({
+  viewport: viewportOf(c, headless),
   ...(c.locale ? { locale: c.locale } : {}),
   ...(c.timezone ? { timezoneId: c.timezone } : {}),
   ...(c.ignoreCertificateErrors ? { ignoreHTTPSErrors: true } : {}),
@@ -143,7 +156,7 @@ export async function browserHost(o: { browser?: BrowserSetting; headless?: bool
       config: c,
       hasProfile: () => false,
       async open({ login, options }) {
-        const ctx = await browser.newContext({ ...pageOptions(c), ...options, ...(login ? { storageState: login } : {}) });
+        const ctx = await browser.newContext({ ...pageOptions(c, o.headless ?? true), ...options, ...(login ? { storageState: login } : {}) });
         await restoreSession(ctx, login);
         return ctx;
       },
@@ -161,7 +174,7 @@ export async function browserHost(o: { browser?: BrowserSetting; headless?: bool
     async open({ login, role, options }) {
       const dir = dirOf(role);
       await mkdir(dir, { recursive: true });
-      const r = await firstThat(c, (name) => pw.chromium.launchPersistentContext(dir, { ...launchOptions(c, name, o.headless ?? false), ...pageOptions(c), ...options }));
+      const r = await firstThat(c, (name) => pw.chromium.launchPersistentContext(dir, { ...launchOptions(c, name, o.headless ?? false), ...pageOptions(c, o.headless ?? false), ...options }));
       open = r.it;
       if (!said) log(`browser: ${r.name}, profile ${dir}`);
       said = true;

@@ -589,6 +589,7 @@ At the end it lists the pages it could not reach, and why:
 | the login page is not recognized | Name its path in `record`: `"loginPaths": ["/my-login"]` |
 | after the login the pages ask for it again, or stay empty | Look for `blocked POST /api/…` lines: a call the app needs to get its token or read its data. Allow it in `record`: `"allowPosts": ["/api/that/path"]`. The `login saved` line says what was kept (names only) |
 | pages walked or shot before they finish loading | In `record`: `"busySelectors": [".app-loader"]` (your app's loading indicator), or `"readySelector": "text=Dashboard"` (shown only when ready); a slow app: `"settleMs": 20000` |
+| the watch window looks unlike your browser: page cut off, buttons below the screen, zoom odd | Update kbx (record 2.5.3 or later): the window opens maximized and the page follows it. If `record.browser.viewport` is set to a size, remove it, or set one that fits your screen |
 
 **Microsoft or company login.** Log in in the browser that opens, on Microsoft's page, as you always do. kbx waits until your app is back. If you have to log in on every run, or kbx does not notice that you are logged in, add this to `record` (use a text your app shows only when logged in):
 

@@ -375,7 +375,7 @@ The full example, with screenshots and diagrams, is in [reports/recorder-documen
 
 - `path`: a browser program, instead of `name`.
 - `profile`: `true` keeps it in `.kbx/browser-profile/<role>`; or give a folder. Never your everyday browser profile: it is in use, and browsers refuse it. Only one kbx window can use a profile at a time.
-- `viewport`: `"window"` makes the page as large as the window.
+- `viewport`: a fixed page size, e.g. `{ "width": 1440, "height": 900 }`. Without it a window you see opens maximized and its page is the window's size, as in your own browser (zoom works as usual); a headless run is 1280×800. `"window"` is the window's size in both.
 - `${NAME}` in the proxy's user name and password is read from the environment.
 
 ### 5.7 Tests and recordings you already have (journeys)
