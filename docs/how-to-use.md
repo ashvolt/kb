@@ -338,7 +338,8 @@ The full example, with screenshots and diagrams, is in [reports/recorder-documen
   - clicks anything that matches `avoid` (delete, logout, pay, …).
 - **Pages with an id** (`/documents/:id`): the id comes from a link on a page walked before, or from the app's own list answers (`GET /api/documents`), or from `sampleIds` in the settings.
 - **The report lists every page it could not reach and why:** redirected, needs an id, HTTP error, turned away to the login.
-- **Settings:** `loginPaths`, `authDir`, `sampleIds`, `maxPagesPerModule`, `maxActionsPerPage`, `pageTimeoutMs`, `avoid`, `fullPage`.
+- **Settings:** `loginPaths`, `authDir`, `sampleIds`, `maxPagesPerModule`, `maxActionsPerPage`, `pageTimeoutMs`, `avoid`, `fullPage`, `settleMs`, `readySelector`, `busySelectors`.
+- **Waiting for a page:** before it clicks, scrolls or takes a screenshot, kbx waits until the page has loaded and painted: the scripts, chunks, images and API calls it needs are done (a long poll is not waited for), no loading indicator shows (`aria-busy`, progress bars, spinners, skeletons), and nothing on it has changed for 400 ms. At most `settleMs` (default 10000). If your app's loader is not one of the usual ones, name it: `"busySelectors": [".app-loader"]`. If a page is ready only when something shows, name that: `"readySelector": "text=Dashboard"`. A page that polls all the time waits the whole `settleMs`: lower it.
 - `--headless` for CI, with a configured login or a saved one.
 
 **Login on another site.** Usually nothing needs setting. If it does, in `discovery.options.record`:

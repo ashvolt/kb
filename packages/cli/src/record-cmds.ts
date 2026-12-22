@@ -43,6 +43,10 @@ export interface RecordConfig {
   maskSelectors?: string[];
   correlateMs?: number;
   settleMs?: number;
+  /** Shown only when a page is ready: autopilot and screenshots wait for it. */
+  readySelector?: string;
+  /** Loading indicators to wait out, besides the usual ones. */
+  busySelectors?: string[];
   slowMs?: number;
   /** "msedge", "chrome", "chromium", or settings: name, path, profile, viewport, locale, timezone, proxy, ignoreCertificateErrors, args, slowMo. */
   browser?: BrowserSetting;
@@ -226,6 +230,8 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
             appOrigins: rc.appOrigins,
             correlateMs: rc.correlateMs,
             settleMs: rc.settleMs,
+            readySelector: rc.readySelector,
+            busySelectors: rc.busySelectors,
             keepBaseUrl: rc.keepBaseUrl,
             kbxVersion: KBX_VERSION,
             signal: stop.signal,
@@ -266,6 +272,8 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
           apiOrigins: rc.apiOrigins,
           correlateMs: rc.correlateMs,
           settleMs: rc.settleMs,
+          readySelector: rc.readySelector,
+          busySelectors: rc.busySelectors,
           keepBaseUrl: rc.keepBaseUrl,
           kbxVersion: KBX_VERSION,
           signal: stop.signal,

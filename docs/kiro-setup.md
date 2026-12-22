@@ -587,6 +587,7 @@ At the end it lists the pages it could not reach, and why:
 | needs an id (`/orders/:id`) | Give one in `record`: `"sampleIds": { "/orders/:id": ["42"] }` |
 | HTTP 500 or 404 | Open the page yourself: the app, or its database, has a problem |
 | the login page is not recognized | Name its path in `record`: `"loginPaths": ["/my-login"]` |
+| pages walked or shot before they finish loading | In `record`: `"busySelectors": [".app-loader"]` (your app's loading indicator), or `"readySelector": "text=Dashboard"` (shown only when ready); a slow app: `"settleMs": 20000` |
 
 **Microsoft or company login.** Log in in the browser that opens, on Microsoft's page, as you always do. kbx waits until your app is back. If you have to log in on every run, or kbx does not notice that you are logged in, add this to `record` (use a text your app shows only when logged in):
 

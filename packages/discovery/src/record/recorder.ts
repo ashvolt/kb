@@ -53,7 +53,12 @@ export interface RecordOptions {
   /** Other sites that are part of the app (it opens them in the same or a new tab). Elsewhere only the site's name is recorded. */
   appOrigins?: string[];
   correlateMs?: number;
+  /** The longest wait for a page to finish loading and painting (default 10 s). */
   settleMs?: number;
+  /** Shown only when the page is ready (e.g. "#app-loaded", "text=Dashboard"): waited for, up to settleMs. */
+  readySelector?: string;
+  /** Loading indicators to wait out, besides the usual ones (aria-busy, progress bars, spinners, skeletons). */
+  busySelectors?: string[];
   keepBaseUrl?: boolean;
   kbxVersion?: string;
   mode?: RecordedSession["mode"];
@@ -89,7 +94,7 @@ export interface RecorderControl {
   mark(label: string): void;
   /** Show a message in the panel (autopilot: "Log in as admin, then press Continue"). */
   say(message?: string): void;
-  /** Wait until the page has no API call in flight for a moment (capped at settleMs). */
+  /** Wait until the page has loaded and painted: requests done, no spinner, the DOM still (capped at settleMs). */
   settle(): Promise<void>;
   /** The person pressed "Skip page" since the last call (autopilot). */
   takeSkip(): boolean;
@@ -112,6 +117,41 @@ export interface RecordResult {
 }
 
 const API_TYPES = /^(fetch|xhr|eventsource)$/;
+/** What a page is still loading when one of these is in flight (a stream or a long poll is not waited for). */
+const LOADING_TYPES = /^(document|script|stylesheet|image|font|fetch|xhr)$/;
+/** A request open longer than this is a long poll or a stream: not waited for. */
+const LONG_POLL_MS = 5_000;
+export const DEFAULT_BUSY = ['[aria-busy="true"]', '[role="progressbar"]', ".spinner", ".loading", ".loader", ".skeleton", '[class*="spinner"]', '[class*="skeleton"]', '[class*="shimmer"]', ".MuiCircularProgress-root", ".ant-spin-spinning"];
+
+/**
+ * In the page: is it ready? Which loading indicator shows, if any, and how long since the DOM last changed.
+ * Installs a watcher of changes on its first call.
+ */
+function readiness(a: { busy: string[] }) {
+  const w = window as unknown as { __kbxChanged?: number };
+  if (w.__kbxChanged === undefined) {
+    w.__kbxChanged = performance.now();
+    new MutationObserver(() => (w.__kbxChanged = performance.now())).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  }
+  const shown = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    const s = getComputedStyle(el);
+    return s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0.05;
+  };
+  let busy = "";
+  for (const sel of a.busy) {
+    try {
+      if (Array.from(document.querySelectorAll(sel)).some(shown)) {
+        busy = sel;
+        break;
+      }
+    } catch {
+      /* a selector this browser does not know */
+    }
+  }
+  return { busy, quietFor: performance.now() - w.__kbxChanged, complete: document.readyState === "complete" };
+}
 const SHOT_AFTER = new Set(["click", "dblclick", "press", "submit", "select", "check", "route"]);
 const NOT_A_STEP = new Set(["value", "ui", "message"]);
 /** What a person does: in another tab than before, they switched to it first. */
@@ -179,7 +219,8 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     let stoppedBy: RecordResult["stoppedBy"] = "done";
     let stopResolve!: () => void;
     const stopped = new Promise<void>((r) => (stopResolve = r));
-    const inflight = new Set<Request>();
+    /** Requests in flight, with when they started. */
+    const inflight = new Map<Request, number>();
     const started = new Map<Request, RawCall>();
     let lastNetwork = Date.now();
     let shooting: Promise<void> = Promise.resolve();
@@ -201,17 +242,36 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     const reading = new Set<Promise<void>>();
     const stateOf = () => ({ recording, paused, steps: steps(), calls: calls.filter((c) => c.t >= startedAt).length, startedAt, message });
 
-    const settle = async () => {
-      const cap = Date.now() + (o.settleMs ?? 2000);
+    const busy = [...DEFAULT_BUSY, ...(o.busySelectors ?? [])];
+    /**
+     * Wait until the page has loaded and painted: no request it needs in flight for a moment, the load event fired,
+     * no loading indicator showing, the ready mark there, the DOM still for 400 ms, then one frame painted. At most settleMs.
+     */
+    const settle = async (on?: Page) => {
+      const cap = Date.now() + (o.settleMs ?? 10_000);
+      const p = on ?? active ?? page;
+      const loading = () => {
+        const now = Date.now();
+        for (const [r, t] of inflight) if (now - t < LONG_POLL_MS && LOADING_TYPES.test(r.resourceType())) return true;
+        return false;
+      };
+      let readyMark = !o.readySelector;
       while (Date.now() < cap) {
-        if (![...inflight].some((r) => API_TYPES.test(r.resourceType())) && Date.now() - lastNetwork >= 300) return;
         await new Promise((r) => setTimeout(r, 100));
+        if (loading() || Date.now() - lastNetwork < 300) continue;
+        if (!p || p.isClosed()) return;
+        if (!readyMark) readyMark = await p.locator(o.readySelector!).first().isVisible().catch(() => false);
+        const r = await p.evaluate(readiness, { busy }).catch(() => undefined);
+        if (!r || !r.complete || r.busy || r.quietFor < 400 || !readyMark) continue;
+        // one frame painted after the last change
+        await p.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))).catch(() => {});
+        return;
       }
     };
     const shoot = (index: number, page: Page) => {
       if (o.screenshots === false) return;
       shooting = shooting.then(async () => {
-        await settle();
+        await settle(page);
         if (!recording || page.isClosed() || "site" in whereIs(page)) return;
         const rel = `shots/${String(shots.size + 1).padStart(3, "0")}.jpg`;
         try {
@@ -395,7 +455,7 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     };
     context.on("request", (r) => {
       lastNetwork = Date.now();
-      inflight.add(r);
+      inflight.set(r, Date.now());
       // before Start, calls are kept only to recognise polling (never written); paused: nothing
       if (paused || stoppedAt || (!recording && calls.length > 2000)) return;
       const c: RawCall = { method: r.method(), url: r.url(), resourceType: r.resourceType(), t: Date.now() };
