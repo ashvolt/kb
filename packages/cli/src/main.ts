@@ -22,6 +22,7 @@ import { suggestNext } from "./next.js";
 import { recordRuns, versionLine, versionReport } from "./runinfo.js";
 import { oldCommandHint, registerStepCommands } from "./steps-cmds.js";
 import { registerReportCommands } from "./report-cmds.js";
+import { registerUnderstandCommand } from "./understand-cmds.js";
 
 const program = new Command();
 program
@@ -605,6 +606,7 @@ registerReviewCommands(program);
 registerKiroCommands(program);
 registerStepCommands(program);
 registerReportCommands(program);
+registerUnderstandCommand(program);
 program.addHelpText(
   "after",
   `
@@ -613,7 +615,7 @@ Building a KB for an existing application, step by step (kbx status shows where 
   2 kbx map         read the code: pages, APIs, data, services
   3 kbx watch       walk the running app (--auto) or record a workflow; logging in happens here
   4 kbx group       features, modules and capabilities, for you to approve
-  5 kbx understand  (coming) Kiro reads the code of each workflow
+  5 kbx understand  a model reads the code of each workflow; every claim is checked against it
   6 kbx verify      check every page against the code and the recordings
   7 kbx ask         the questions the code cannot answer; with files, your documents
   8 kbx book        summaries, BRD and TDD sections, documents

@@ -63,7 +63,8 @@ kbx connect                                # 1 settings + KB folder, checks mode
 kbx map                                    # 2 read the code
 kbx watch --auto                           # 3 walk the running app; kbx watch "Create project" records a workflow
 kbx group                                  # 4 features, modules, capabilities to approve
-kbx verify                                 # 6 check pages against code and recordings (5, understand, comes later)
+kbx understand                             # 5 a model reads each workflow's code; every claim names its file and lines, checked
+kbx verify                                 # 6 check pages against code and recordings
 kbx ask                                    # 7 questions the code cannot answer; kbx ask <docs…> reads documents
 kbx book                                   # 8 summaries, BRD/TDD sections, documents
 kbx debt                                   # technical debt: packages, large files, circular imports, copies, untested workflows

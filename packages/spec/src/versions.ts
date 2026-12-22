@@ -49,7 +49,9 @@ export const STEP_VERSIONS = {
   /** kbx journeys generate: Playwright journey tests from the KB, every name checked against it */
   "journeys-generate": "1.5.1",
   /** kbx connect, map, watch, group, ask, book and status: the steps of building a KB, and where each stands */
-  steps: "1.0.0",
+  steps: "1.1.0",
+  /** kbx understand: a model reads the code of each workflow; claims with file and lines, each checked against the code */
+  understand: "1.0.0",
   /** kbx sla: the speed report from the recordings (levels, causes, fixes, decisions) */
   sla: "1.0.0",
   /** kbx debt: the technical debt report from the code (packages, files, circles, copies, notes, tests) */

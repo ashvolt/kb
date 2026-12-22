@@ -62,18 +62,25 @@ test("status: each step from what the KB holds, and the next command", () => {
 
   const approved = [...mapped, node("CAP-a", "Capability", "approved")];
   const t = (iso) => new Date(iso);
-  const runs = new Map([["map", t("2026-12-20T09:00:00Z")], ["group", t("2026-12-20T10:00:00Z")], ["verify", t("2026-12-20T11:00:00Z")]]);
-  assert.equal(nextStep(stepStatus({ ...recorded, nodes: approved, runs, openQuestions: 2 })).next, "kbx ask");
-  assert.equal(nextStep(stepStatus({ ...recorded, nodes: approved, runs })).next, "kbx book");
+  const before = new Map([["map", t("2026-12-20T09:00:00Z")], ["group", t("2026-12-20T10:00:00Z")]]);
+  const u0 = stepStatus({ ...recorded, nodes: approved, runs: before });
+  assert.equal(u0.find((x) => x.id === "understand").state, "todo");
+  assert.equal(nextStep(u0).next, "kbx understand");
+  assert.equal(stepStatus({ ...recorded, nodes: grouped, runs: before }).find((x) => x.id === "understand").detail, "no approved capability yet");
+  const runs = new Map([...before, ["understand", t("2026-12-20T10:30:00Z")], ["verify", t("2026-12-20T11:00:00Z")]]);
+  const understood = { workflows: 2, claims: 9 };
+  assert.equal(stepStatus({ ...recorded, nodes: approved, runs, understood }).find((x) => x.id === "understand").detail, "9 checked claims on 2 workflows");
+  assert.equal(nextStep(stepStatus({ ...recorded, nodes: approved, runs, understood, openQuestions: 2 })).next, "kbx ask");
+  assert.equal(nextStep(stepStatus({ ...recorded, nodes: approved, runs, understood })).next, "kbx book");
   // the code was read again after the check: verify again
   const later = new Map([...runs, ["map", t("2026-12-20T12:00:00Z")]]);
-  const v = stepStatus({ ...recorded, nodes: approved, runs: later });
+  const v = stepStatus({ ...recorded, nodes: approved, runs: later, understood });
   assert.equal(v.find((x) => x.id === "verify").state, "redo");
   assert.equal(v.find((x) => x.id === "group").state, "redo");
-  assert.equal(v.find((x) => x.id === "understand").state, "later");
+  assert.equal(v.find((x) => x.id === "understand").state, "redo");
 
   const done = new Map([...runs, ["book", t("2026-12-20T12:00:00Z")], ["verify", t("2026-12-20T13:00:00Z")]]);
-  assert.equal(nextStep(stepStatus({ ...recorded, nodes: approved, runs: done, docsWritten: true })), undefined);
+  assert.equal(nextStep(stepStatus({ ...recorded, nodes: approved, runs: done, understood, docsWritten: true })), undefined);
 });
 
 test("steps: connect, map and status in a new folder; older commands name their step", { timeout: 120_000 }, async () => {

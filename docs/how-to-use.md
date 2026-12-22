@@ -73,7 +73,7 @@ kbx builds the KB in eight steps, one command each. **`kbx status`** shows where
 | 2 | `kbx map` | Reads the code (`discover -p static services`) | Pages, components, user actions, form checks, API endpoints, data entities and the database, linked; the codebases and what calls what. No model |
 | 3 | `kbx watch --auto --role <role>`, then `kbx watch "Create project" --role <role>` | Walks the running app module by module, then records the workflows that matter (`kbx record`). The only step that logs in | One walk per module with the pages it could not reach; a UserFlow page per workflow: steps, API calls with timings, messages, screenshots, diagrams. Run again after code changes: it walks only what is missing |
 | 4 | `kbx group` | Proposes features, modules and capabilities (`discover -p features modules capabilities`), judged against the code and the recordings | Proposals for you to approve (`kbx review`) |
-| 5 | `kbx understand` | Kiro reads the code of each workflow (coming in a later version) | |
+| 5 | `kbx understand` | A model reads the code of each workflow of the approved capabilities (5.23) | Claims with file and lines, each checked against the code; a "How it works in the code" section per workflow and capability |
 | 6 | `kbx verify` | Checks every page against the code and the recordings | A Verification section per page; problems to the review queue |
 | 7 | `kbx ask`, `kbx ask <docs…>` | The questions the code cannot answer (`interview`); your documents (`intake`) | Roles, capabilities, acceptance criteria, rules |
 | 8 | `kbx book` | Summaries and use cases (`discover --enrich`), BRD and TDD sections (`discover -p docs`), documents, OpenAPI | Composed documents in `kb/_docs`; TBD with a question where nothing states it (`kbx check --docs` lists them) |
@@ -654,7 +654,23 @@ Access checks: an endpoint is judged only when the scan found checks in other en
 
 `kbx security --share` also writes the full report to `kb/_reports/security.md`, to commit it. Do it only if everyone who can read the repository may know where the problems are. Decisions work as in the other reports (`kbx security set SEC-… --status accepted --note "…"`) and are kept by id only.
 
-### 5.23 Versions and logs
+### 5.23 How it works in the code (kbx understand)
+
+```bash
+kbx review approve 'CAP-*'     # only approved capabilities are read
+kbx understand                 # every approved capability
+kbx understand CAP-billing     # one capability (or a workflow id)
+```
+
+For each workflow of an approved capability (the journeys you recorded or tested that touch its features; the features' code when there is none yet), kbx picks the code the workflow touches: its screens, the actions on them, the components, the APIs they call and the data those read or write. A file that only passes code on (a re-export like `export { handler as default } from '@acme/lib/…'`) is followed to the code it imports, also into the repository's own packages; database migrations are left out. It sends numbered excerpts (700 lines at most, `--max-lines`) to the code model, and the model answers with claims: a step, a rule or check, data stored or read, who may do it, what fails, an outside service. Each claim names a file and lines and copies the code it rests on.
+
+**Every claim is checked.** kbx keeps a claim only when the code it copies is on the lines it names, in a file that was shown. Layout and quote marks do not count, and `...` may stand for code left out when every other part is there in order. A miscounted line is moved to where the code is; guesses ("probably", "typically") are dropped. The critic (route `critique`) then drops claims their lines do not support, unless its reason names numbers or code those lines do not hold; `--no-critic` skips it. Dropped claims are counted on the page.
+
+**What the model sees.** Excerpts of the application's code, with secret-shaped values replaced by `[masked]` (the patterns of the security report). The model may ask once for up to three more files; kbx sends them only from inside the repository, and never `.env` files, keys and certificates, tests, dependency or build folders, or the KB. The model gets no tools and cannot open files itself.
+
+Answers are cached in `.kbx/understand`. Cached claims are checked against the code again on every run, so a claim whose code changed is dropped, and a workflow whose code changed is asked again. The results are in `kb/_understand/understanding.json` and `understanding.md`, and in a "How it works in the code" section on each workflow and capability page; `--proposed` includes capabilities not approved yet.
+
+### 5.24 Versions and logs
 
 - `kbx version` prints the tool version, its commit, and each step's version.
 - Every run is logged in `.kbx/runs.jsonl`; `--debug` writes a step-by-step log to `.kbx/logs/`.

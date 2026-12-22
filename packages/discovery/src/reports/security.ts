@@ -137,6 +137,26 @@ export function findSecrets(text: string): { kind: string; line: number; strong:
   return out;
 }
 
+/**
+ * The same text with every secret-shaped value replaced by [masked], line for line, so code can be shown to a
+ * model or written to the KB. Strong patterns are masked whole; for settings and connection strings only the value.
+ */
+export function maskSecrets(text: string): string {
+  // a key's body spans lines: each of its lines becomes [masked], so line numbers stay
+  const keys = text.replace(/-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, (m) => m.replace(/[^\r\n]+/g, "[masked]"));
+  return keys
+    .split(/(\r?\n)/)
+    .map((line) => {
+      if (line.length > 4000 || /^\r?\n$/.test(line)) return line;
+      for (const p of SECRET_PATTERNS) {
+        const g = new RegExp(p.re.source, p.re.flags.includes("g") ? p.re.flags : p.re.flags + "g");
+        line = line.replace(g, (m: string, v?: unknown) => (p.strong || typeof v !== "string" ? "[masked]" : m.replace(v, "[masked]")));
+      }
+      return line;
+    })
+    .join("");
+}
+
 // ---------------------------------------------------------------- obfuscation
 
 /** Signs that code hides what it does: a decoded string run as code, long encoded blobs, packed scripts. */

@@ -270,7 +270,7 @@ Run Steps 11 to 14 first: they show whether kbx reads your code well, before any
 | `kbx map` | reads the code: pages, APIs, data, services | 12 |
 | `kbx watch` | walks the running app (`--auto`) or records a workflow; the only step that logs in | 18–19 |
 | `kbx group` | features, modules and capabilities, for you to approve | 16, 17, 20 |
-| `kbx understand` | Kiro reads the code of each workflow (coming in a later version) | |
+| `kbx understand` | Kiro reads the code of each workflow of the approved capabilities; every claim is checked against the code | 24b |
 | `kbx verify` | checks every page against the code and the recordings | 14, 23 |
 | `kbx ask` | the questions the code cannot answer; with files, reads your documents | 15, 22 |
 | `kbx book` | summaries, use cases, BRD and TDD sections, documents, `openapi.json` | 21, 22, 25 |
@@ -705,6 +705,18 @@ kbx studio --host 0.0.0.0 --token pick-a-long-secret
 
 It prints a link with your IP and the token, for example `http://192.168.1.20:4321/?token=pick-a-long-secret`. Send that link to the people you want. Anyone who has the link can edit the KB, so share it only with them. Without `--token`, a new token is made at each start and old links stop working. The first time, Windows asks whether to allow Node.js through the firewall. Allow it for **Private** networks only. If others still cannot connect, open the port: `New-NetFirewallRule -DisplayName "kbx studio" -Direction Inbound -Protocol TCP -LocalPort 4321 -Action Allow -Profile Private` (in an administrator PowerShell).
 
+### Step 24b. Let Kiro read the code of each workflow
+
+After you approve capabilities in Step 24:
+
+```powershell
+kbx understand
+```
+
+For each workflow of an approved capability, kbx sends Kiro the code the workflow touches (its screens, actions, APIs and data; 700 lines at most) and Kiro writes what happens, which rules apply, what is stored and who may do it. Each claim names a file and lines. kbx keeps it only when the code Kiro copied is really on those lines; the critic then drops what the lines do not support. The result is a "How it works in the code" section on each workflow and capability page, and `kb/_understand/understanding.md`.
+
+This step sends code to Kiro: excerpts, with secret-shaped values masked. `.env` files, keys, tests and anything outside the repository are never sent, and Kiro has no tools to open files. Run it again after the code changes; unchanged workflows reuse Kiro's earlier answers.
+
 ### Step 25. Build the documents again
 
 ```powershell
@@ -823,13 +835,14 @@ Only what changed is sent to Kiro again. Pages someone edited by hand are not ov
 |---|---|
 | `kbx connect`, `kbx map`, `kbx ask` (questions), `kbx sla`, `kbx debt`, `kbx security`, `kbx docs`, `kbx export openapi`, `kbx verify`, `kbx check`, `kbx review`, `kbx status`, `kbx studio` | No (`kbx connect` asks Kiro for its version only) |
 | `kbx ask <files…>` (intake), `kbx group`, `kbx book`, `kbx verify --critique` | Yes, to Kiro: facts from the code (names, paths, routes, fields), document text for intake, and KB text, including your interview answers. Each run prints a `☁` line saying so |
+| `kbx understand` | Yes, to Kiro: excerpts of the application's code for each workflow (700 lines at most per workflow), with secret-shaped values masked; never `.env` files, keys, tests or files outside the repository |
 | `kbx security --online` | Yes, to OSV.dev: the names and exact versions of the public packages in the lockfile (nothing else) |
 | `kbx debt --online` | Yes, to the npm registry: the names of the public packages in `package.json` (nothing else) |
 | `kbx watch` (`kbx record`) | The recording stays on the machine. The check of features and modules after it may ask Kiro again, with the same kind of facts; `--no-recheck` skips it |
 | `kbx journeys generate` | Yes, to Kiro: facts from the code and the steps of your recordings (labels, routes, messages the app showed, with data masked; never entered values or API data) |
 | `kbx journeys run` | The tests talk only to your application. The check afterwards is the same as for `kbx record` |
 
-kbx never sends whole source files, screenshots, traces or videos, and Kiro's agents have no tools to read them.
+Apart from `kbx understand` (and short excerpts in `kbx book`'s summaries), kbx never sends source code; it never sends screenshots, traces or videos, and Kiro's agents have no tools to read files.
 
 ## Limits of this setup
 

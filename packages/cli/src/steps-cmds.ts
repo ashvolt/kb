@@ -5,7 +5,7 @@
  *   2 kbx map         read the code: pages, APIs, data, services
  *   3 kbx watch       record the running app (record); logging in happens only here
  *   4 kbx group       features, modules, capabilities, for you to approve
- *   5 kbx understand  (not built yet) Kiro reads the code of each workflow
+ *   5 kbx understand  a model reads the code of each workflow; every claim is checked against it
  *   6 kbx verify      check every page against the code and the recordings
  *   7 kbx ask         questions the code cannot answer (interview), documents (intake)
  *   8 kbx book        summaries, BRD and TDD sections, documents
@@ -34,7 +34,7 @@ export const STEPS: { n: number; id: StepId; what: string; built: boolean }[] = 
   { n: 2, id: "map", what: "read the code: pages, APIs, data, services", built: true },
   { n: 3, id: "watch", what: "record the running app (you log in here)", built: true },
   { n: 4, id: "group", what: "features, modules and capabilities, for you to approve", built: true },
-  { n: 5, id: "understand", what: "Kiro reads the code of each workflow", built: false },
+  { n: 5, id: "understand", what: "a model reads the code of each workflow, claims checked", built: true },
   { n: 6, id: "verify", what: "check every page against the code and the recordings", built: true },
   { n: 7, id: "ask", what: "what the code cannot say: questions, documents", built: true },
   { n: 8, id: "book", what: "summaries, BRD and TDD sections, documents", built: true },
@@ -77,7 +77,7 @@ function nextLine(cmd: string, why: string) {
 }
 
 /** After a step: the next command, from where every step stands now. */
-async function printNext() {
+export async function printNext() {
   const cfg = await loadConfig().catch(() => undefined);
   const next = nextStep(stepStatus(await gatherFacts(cfg)));
   if (next) nextLine(next.next!, next.why ?? "");
@@ -196,6 +196,8 @@ export interface StatusFacts {
   docsWritten: boolean;
   /** Pages the autopilot walks per module (record.maxPagesPerModule). */
   walkPages?: number;
+  /** What kbx understand wrote last (kb/_understand/understanding.json). */
+  understood?: { workflows: number; claims: number };
 }
 
 const count = (nodes: KbNode[], type: string) => nodes.filter((n) => n.fm.type === type).length;
@@ -260,7 +262,13 @@ export function stepStatus(f: StatusFacts): StepStatus[] {
   else push("group", { state: "done", detail: groupDetail });
 
   // 5 understand
-  push("understand", { state: "later", detail: "coming in a later version of kbx" });
+  const approved = groups[2]!.all.filter((c) => c.fm.status === "approved" || c.fm.status === "verified").length;
+  const u = f.understood;
+  const uDetail = u ? `${plural(u.claims, "checked claim")} on ${plural(u.workflows, "workflow")}` : "";
+  if (!approved) push("understand", { state: "todo", detail: "no approved capability yet", why: "after kbx group and your approval (kbx review approve 'CAP-*')" });
+  else if (!u || !f.runs.get("understand")) push("understand", { state: "todo", detail: `${plural(approved, "approved capability", "approved capabilities")}`, next: "kbx understand", why: "a model reads the code of each workflow; kbx checks every claim against the code" });
+  else if (after("understand", "map", "watch", "group")) push("understand", { state: "redo", detail: uDetail, next: "kbx understand", why: "the code, the recordings or the capabilities changed since (unchanged workflows reuse earlier answers)" });
+  else push("understand", { state: "done", detail: uDetail });
 
   // 6 verify
   const needs = nodes.filter((n) => n.fm.status === "needs-review").length;
@@ -277,7 +285,7 @@ export function stepStatus(f: StatusFacts): StepStatus[] {
   // 8 book
   if (!mapped) push("book", { state: "todo", detail: "", why: "after the steps above" });
   else if (!f.docsWritten || !f.runs.get("book")) push("book", { state: "todo", detail: f.docsWritten ? "documents written, summaries and sections not yet" : "no documents yet", next: "kbx book", why: "write summaries, the BRD and TDD sections and the documents" });
-  else if (after("book", "map", "watch", "group", "ask")) push("book", { state: "redo", detail: "the KB changed since the documents were written", next: "kbx book", why: "write them again (earlier answers are reused)" });
+  else if (after("book", "map", "watch", "group", "understand", "ask")) push("book", { state: "redo", detail: "the KB changed since the documents were written", next: "kbx book", why: "write them again (earlier answers are reused)" });
   else push("book", { state: "done", detail: "documents are up to date" });
 
   return out;
@@ -311,7 +319,18 @@ async function gatherFacts(cfg: ResolvedConfig | undefined): Promise<StatusFacts
     openQuestions: openQuestions(nodes, await readAnswers(store)).filter((q) => !q.optional).length,
     docsWritten: existsSync(docsDir) && statSync(docsDir).isDirectory(),
     walkPages: rc.maxPagesPerModule,
+    understood: readUnderstood(cfg.kbAbs),
   };
+}
+
+function readUnderstood(kbAbs: string): StatusFacts["understood"] {
+  try {
+    const u = JSON.parse(readFileSync(path.join(kbAbs, "_understand", "understanding.json"), "utf8")) as { workflows?: Record<string, { claims?: unknown[] }> };
+    const ws = Object.values(u.workflows ?? {});
+    return { workflows: ws.length, claims: ws.reduce((n, w) => n + (w.claims?.length ?? 0), 0) };
+  } catch {
+    return undefined;
+  }
 }
 
 const MARK: Record<StepState, string> = { done: pc.green("done  "), partly: pc.yellow("partly"), todo: pc.dim("to do "), redo: pc.yellow("again "), later: pc.dim("later ") };
