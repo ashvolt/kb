@@ -9,6 +9,7 @@ import { Graph, linker } from "./query.js";
 import { threadCsv, threadRows } from "./rtm.js";
 import { generateLayout } from "./layout.js";
 import { buildOpenApi } from "./openapi.js";
+import { loadBookData, type BookData } from "./book.js";
 import { applyConditions, eachOutPath, parseTemplate, singleOutPath, type TemplateMeta } from "./fills.js";
 import { getPath } from "./query.js";
 import fg from "fast-glob";
@@ -51,6 +52,8 @@ export interface RenderOptions {
   self?: KbNode;
   /** The per-node documents of each node (capability BRDs, CR pages), for the `docs` column. */
   docs?: NodeDocs;
+  /** Reports and checked claims for the book's directives (loadBookData). */
+  book?: BookData;
 }
 
 /** A document generated for one node by a per-node template (`each:`). */
@@ -131,6 +134,7 @@ export function renderTemplate(template: string, opts: RenderOptions & { graph?:
     vars["self.title"] = opts.self.fm.title;
     vars["self.id"] = opts.self.fm.id;
     vars["self.status"] = opts.self.fm.status;
+    vars["self.docs"] = docLinks(opts.docs?.get(opts.self.fm.id), opts.outPath) || "none yet";
   }
 
   let source: string;
@@ -145,7 +149,7 @@ export function renderTemplate(template: string, opts: RenderOptions & { graph?:
     try {
       const spec = YAML.parse(yaml);
       if (!spec || typeof spec !== "object") throw new Error("empty directive");
-      return renderDirective(spec as Record<string, unknown>, { g, link, self: opts.self, docs: (n) => docLinks(opts.docs?.get(n.fm.id), opts.outPath) });
+      return renderDirective(spec as Record<string, unknown>, { g, link, self: opts.self, docs: (n) => docLinks(opts.docs?.get(n.fm.id), opts.outPath), book: opts.book });
     } catch (e) {
       const msg = `${opts.templateName}: ${(e as Error).message}`;
       warnings.push(msg);
@@ -163,6 +167,15 @@ function docLinks(docs: NodeDoc[] | undefined, outPath: string): string {
   return (docs ?? []).filter((d) => d.path !== outPath).map((d) => `[${d.label}](${path.posix.relative(dir, d.path)})`).join(", ");
 }
 
+/** The book and the capability pages are always written, unless kb.yaml says `book: false`. */
+export const BOOK_DOCS = ["book", "capability"];
+
+/** The documents a KB gets: those kb.yaml lists, and the book. */
+export function docsOf(manifest: Manifest): string[] {
+  const off = (manifest as { book?: unknown }).book === false;
+  return [...manifest.docs, ...(off ? [] : BOOK_DOCS.filter((d) => !manifest.docs.includes(d)))];
+}
+
 export interface GenerateReport {
   written: string[];
   unchanged: string[];
@@ -176,10 +189,11 @@ export async function generateDocs(opts: { store: KbStore; manifest: Manifest; o
   const { nodes, issues } = await opts.store.loadAll();
   const graph = new Graph(nodes);
   const templates = new Map((await listTemplates(opts.store.root)).map((t) => [t.name, t]));
-  const wanted = opts.only ?? opts.manifest.docs;
+  const wanted = opts.only ?? docsOf(opts.manifest);
   const report: GenerateReport = { written: [], unchanged: [], removed: [], warnings: issues.map((i) => `${i.path}: ${i.message}`) };
   // links to per-node documents point at the ones the manifest generates, whatever `only` renders now
-  const docs = await nodeDocs(templates, opts.manifest.docs, graph);
+  const docs = await nodeDocs(templates, docsOf(opts.manifest), graph);
+  const book = await loadBookData(opts.store.root);
 
   const emit = async (rel: string, name: string, self?: KbNode) => {
     const t = templates.get(name);
@@ -187,7 +201,7 @@ export async function generateDocs(opts: { store: KbStore; manifest: Manifest; o
       report.warnings.push(`no template named "${name}" (built-in or kb/${TEMPLATES_DIR}/${name}.md)`);
       return;
     }
-    const r = renderTemplate(await readFile(t.file, "utf8"), { nodes, graph, manifest: opts.manifest, outPath: rel, templateName: name, self, docs });
+    const r = renderTemplate(await readFile(t.file, "utf8"), { nodes, graph, manifest: opts.manifest, outPath: rel, templateName: name, self, docs, book });
     report.warnings.push(...r.warnings);
     const abs = opts.store.abs(rel);
     const cur = existsSync(abs) ? await readFile(abs, "utf8") : undefined;
@@ -262,7 +276,7 @@ export async function generateDocs(opts: { store: KbStore; manifest: Manifest; o
   if (!opts.only) await emit("index.md", "index");
   // documentation trees (layouts) over the same graph
   for (const name of opts.layouts ?? (opts.only ? [] : opts.manifest.layouts)) {
-    const r = await generateLayout({ store: opts.store, manifest: opts.manifest, name, nodes, graph, docs });
+    const r = await generateLayout({ store: opts.store, manifest: opts.manifest, name, nodes, graph, docs, book });
     report.written.push(...r.written);
     report.unchanged.push(...r.unchanged);
     report.warnings.push(...r.warnings);

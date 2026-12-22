@@ -59,7 +59,7 @@ test("fill shows the generated text without its stamp, TBD with the owner, and w
   assert.match(md, /^Orders are re-keyed by hand twice a day\.$/m);
   assert.doesNotMatch(md, /inputs=aaaa/);
   assert.match(md, /_TBD: the sources do not say the value\._ Owner: \[Ops team\]/);
-  assert.match(md, /_TBD: not written yet\. Run `kbx discover -p docs`/);
+  assert.match(md, /_TBD: not written yet\. Run `kbx book`/);
   assert.match(render("```kbx\nfill: Bad Key\nheading: x\nask: y\n```").warnings[0], /kebab-case/);
   // a person wrote the section on the page (no markers): their text is the section
   assert.match(render("```kbx\nfill: root-cause\nheading: Root cause\nask: why\n```").markdown, /^The ERP has no order API\.$/m);
@@ -126,7 +126,7 @@ test("generateDocs writes one document per capability and removes the one of a r
     await mkdir(store.abs("_docs/capabilities/CAP-x"), { recursive: true });
     await writeFile(store.abs("_docs/capabilities/CAP-x/brd.md"), "# mine\n");
     const r2 = await generateDocs({ store, manifest: m });
-    assert.deepEqual(r2.removed, ["_docs/capabilities/CAP-billing/brd.md"]);
+    assert.deepEqual(r2.removed, ["_docs/capabilities/CAP-billing/brd.md", "_docs/capabilities/CAP-billing/index.md"]);
     assert.ok(!existsSync(store.abs("_docs/capabilities/CAP-billing/brd.md")));
     assert.ok(existsSync(store.abs("_docs/capabilities/CAP-x/brd.md")));
   } finally {

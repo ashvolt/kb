@@ -4,6 +4,7 @@ import { blockText, control, dictionary, endpoints, features, moduleOf, overview
 import { threadRows, threadTable } from "./rtm.js";
 import { capabilityMap, deployment, label, mid, screenFlow, sequence, states, useCases, type Figure } from "./diagrams.js";
 import { fillSpec, fillText, isTbd } from "./fills.js";
+import { capmap, gaps, health, nextSteps, proof, understood, workflows, type BookData } from "./book.js";
 
 export interface DirectiveCtx {
   g: Graph;
@@ -12,9 +13,11 @@ export interface DirectiveCtx {
   self?: KbNode;
   /** Links to a node's per-node documents (its capability BRD, CR page), for the `docs` column. */
   docs?: (n: KbNode) => string;
+  /** Reports and checked claims the book shows (loaded once per run). */
+  book?: BookData;
 }
 
-const KINDS = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions", "control", "scope", "overview", "features", "endpoints", "dictionary", "testideas", "thread", "fill", "changes", "block", "docmap", "facts", "moduledeps"];
+const KINDS = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions", "control", "scope", "overview", "features", "endpoints", "dictionary", "testideas", "thread", "fill", "changes", "block", "docmap", "facts", "moduledeps", "health", "proof", "understood", "capmap", "gaps", "nextsteps", "workflows"];
 
 /** `within: this` (at any depth) becomes the template node's id. */
 function resolveThis(v: unknown, self: KbNode | undefined, key = ""): unknown {
@@ -88,6 +91,20 @@ export function renderDirective(raw: Spec, ctx: DirectiveCtx): string {
       return facts(ctx);
     case "moduledeps":
       return moduleDeps(ctx, empty);
+    case "health":
+      return health({ ...ctx, data: ctx.book ?? {} }, spec.health, empty);
+    case "proof":
+      return proof({ ...ctx, data: ctx.book ?? {} }, spec.proof, empty);
+    case "understood":
+      return understood({ ...ctx, data: ctx.book ?? {} }, empty);
+    case "capmap":
+      return capmap({ ...ctx, data: ctx.book ?? {} }, empty);
+    case "gaps":
+      return gaps({ ...ctx, data: ctx.book ?? {} }, spec.gaps, empty);
+    case "workflows":
+      return workflows({ ...ctx, data: ctx.book ?? {} }, empty);
+    case "nextsteps":
+      return nextSteps({ ...ctx, data: ctx.book ?? {} }, empty);
     case "block": {
       // a generated block of a page as it is (without its stamp): `of: this` (default) or `of: product`
       const target = spec.of === "product" || !ctx.self ? ctx.g.select("Product")[0] : ctx.self;
@@ -387,10 +404,10 @@ function fill(ctx: DirectiveCtx, spec: Spec): string {
   const f = fillSpec(spec);
   const product = ctx.g.select("Product")[0];
   const target = f.of === "product" || !ctx.self ? product : ctx.self;
-  if (!target) return "_No product page yet: run `kbx init` or `kbx interview`._";
+  if (!target) return "_No product page yet: run `kbx connect`._";
   const text = fillText(target, f.key, f.heading);
   const where = `${ctx.link(target)}, section "${f.heading}"`;
-  if (!text) return `_TBD: not written yet. Run \`kbx discover -p docs\` (needs a model), or write it on ${where}._`;
+  if (!text) return `_TBD: not written yet. Run \`kbx book\` (needs a model), or write it on ${where}._`;
   if (!isTbd(text)) return text;
   const owners = ctx.g.out(target.fm.id, "owned_by");
   const owner = owners.length ? owners.map(ctx.link).join(", ") : target.fm.owner;

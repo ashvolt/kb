@@ -6,7 +6,7 @@ import { Command, Option } from "commander";
 import pc from "picocolors";
 import { KbIndex, KbStore, SPEC_VERSION, checkKb, checkSpecCompat, readManifest, writeManifest, type KbNode, type Manifest, type ReconcileReport } from "@kbx/spec";
 import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, writeUseCases, writeOverview, writeComponentSpecs, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery, debugLog, writtenSections } from "@kbx/discovery";
-import { fillGaps, generateDocs, layoutDir, listLayouts, listTemplates } from "@kbx/docs";
+import { docsOf, fillGaps, generateDocs, layoutDir, listLayouts, listTemplates } from "@kbx/docs";
 import { LLM_TASKS, ollamaModels, pickLocalModel } from "@kbx/llm";
 import { llmRouter } from "./llm.js";
 import { verifyKb } from "@kbx/verify";
@@ -383,7 +383,7 @@ program
     const manifest = await requireManifest(cfg);
     if (o.list) {
       for (const t of await listTemplates(cfg.kbAbs))
-        console.log(`${t.name.padEnd(18)} ${t.title.padEnd(36)} ${pc.dim(t.source)}${manifest.docs.includes(t.name) || t.name === "index" ? "" : pc.dim(" (not in kb.yaml docs)")}`);
+        console.log(`${t.name.padEnd(18)} ${t.title.padEnd(36)} ${pc.dim(t.source)}${docsOf(manifest).includes(t.name) || t.name === "index" ? "" : pc.dim(" (not in kb.yaml docs)")}`);
       for (const l of await listLayouts(cfg.kbAbs))
         console.log(`${l.name.padEnd(18)} ${`layout → kb/${layoutDir(l.name)}`.padEnd(36)} ${pc.dim(l.source)}${manifest.layouts.includes(l.name) ? "" : pc.dim(" (not in kb.yaml layouts)")}`);
       return;
@@ -631,7 +631,7 @@ registerRecordCommands(program, (cfg, store, plugins, options) => runPlugins(cfg
 
 /** Document sections still empty or TBD, per page, with what fills them. */
 async function printDocGaps(cfg: ResolvedConfig, manifest: Manifest, nodes: KbNode[]) {
-  const templates = (await listTemplates(cfg.kbAbs)).filter((t) => manifest.docs.includes(t.name));
+  const templates = (await listTemplates(cfg.kbAbs)).filter((t) => docsOf(manifest).includes(t.name));
   const gaps = fillGaps(await Promise.all(templates.map(async (t) => ({ name: t.name, text: await readFile(t.file, "utf8") }))), nodes);
   if (!gaps.length) {
     ok("documents: every generated section has content");

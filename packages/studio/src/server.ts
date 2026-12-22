@@ -25,7 +25,7 @@ import {
   type Manifest,
   type NodeType,
 } from "@kbx/spec";
-import { Graph, editableTemplate, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, summaryOf, firstSentence } from "@kbx/docs";
+import { Graph, editableTemplate, loadBookData, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, summaryOf, firstSentence } from "@kbx/docs";
 import type { StudioFlow } from "./flow.js";
 import { businessLens, technicalLens } from "./lens.js";
 import { buildReport, isRun, localRecording, runKind, shotFile } from "./report.js";
@@ -366,7 +366,7 @@ export function createApp(opts: StudioOptions & { token?: string }) {
       self = hit.d.single ? undefined : nodes.find((n) => n.fm.id === hit.id);
       if (!t || (!self && !hit.d.single)) return undefined;
     }
-    const r = renderTemplate(await readFile(t.file, "utf8"), { nodes, graph, manifest, outPath, templateName: t.name, self, docs });
+    const r = renderTemplate(await readFile(t.file, "utf8"), { nodes, graph, manifest, outPath, templateName: t.name, self, docs, book: await loadBookData(opts.kbRoot) });
     return { name, template: t.name, title: self ? `${t.title}: ${self.fm.title}` : t.title, path: outPath, markdown: r.markdown, warnings: r.warnings };
   };
   app.get("/api/docs/:name", async (c) => {

@@ -5,3 +5,5 @@ export { buildOpenApi, compareOpenApi, parseOpenApi, openApiPath, fieldSchema, t
 export { generateLayout, listLayouts, layoutDir, layoutFiles, layoutNeeds, renderLayoutPage, newLayoutPage, editableTemplate, type TemplateRef, type EditableTemplate, type LayoutInfo, type LayoutFile, type LayoutFileKind, type LayoutNeed, type LayoutPage } from "./layout.js";
 export { threadRows, threadTable, threadCsv, type ThreadRow } from "./rtm.js";
 export { parseTemplate, templateFills, fillSpec, fillBlock, fillText, fillGaps, isTbd, eachOutPath, singleOutPath, applyConditions, type FillSpec, type FillFrom, type FillGap, type TemplateMeta } from "./fills.js";
+export { businessLens, technicalLens, type BusinessLens, type TechnicalLens, type LensFeature, type LensModule, type LensItem, type LensFlow, type Coverage } from "./lens.js";
+export { capabilityScope, loadBookData, type BookData, type CapabilityScope } from "./book.js";

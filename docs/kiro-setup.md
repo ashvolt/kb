@@ -726,10 +726,12 @@ kbx docs --layout sdlc     # only if you want the 00–15 documentation tree as 
 
 `kbx book` reuses every answer Kiro gave before; only what changed is written again.
 
-The documents now include the business items, use cases, recordings and descriptions. They are written to `D:\work\my-app-kb\kb\_docs\`:
+The documents now include the business items, use cases, recordings and descriptions. They are written to `D:\work\my-app-kb\kb\_docs\`. Start with `book.md`:
 
 | File | Document |
 |---|---|
+| `book.md` | The book: the whole application in one narrative of a few pages (what it is for, what people can do, how it is built, how well it works, what is not known yet, next steps), with the data in its appendix. Numbers come from the KB and the reports, never from Kiro; security as counts only |
+| `capabilities\<id>\index.md` | Each capability in seven parts: overview, workflows, requirements, design, proof, health, gaps |
 | `application\brd.md`, `application\tdd.md` | Short product BRD with a map of all documents; application technical design |
 | `services\<id>\tdd.md` | Technical design of each service |
 | `capabilities\<id>\brd.md` | Business requirements of each capability |

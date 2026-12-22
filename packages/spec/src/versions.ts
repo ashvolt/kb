@@ -37,9 +37,9 @@ export const STEP_VERSIONS = {
   /** verify --critique: second model checking machine-written text */
   critique: "1.2.0",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "3.0.0",
+  docs: "3.1.0",
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
-  sections: "1.0.2",
+  sections: "1.1.0",
   /** studio: the browser editor */
   studio: "1.8.0",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */

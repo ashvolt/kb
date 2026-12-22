@@ -80,7 +80,7 @@ export function overview({ g, link }: DetailCtx): string {
   if (!p) return "_No product page yet._";
   const out: string[] = [];
   const vision = summaryOf(p);
-  out.push(vision ? vision : "_The product's vision and goals are not written yet. Add them to the Summary of the product page (" + link(p) + ") or run `kbx interview`._");
+  out.push(vision ? vision : "_The product's vision and goals are not written yet. Add them to the Summary of the product page (" + link(p) + ") or answer `kbx ask`._");
   const sys = blockText(p, "overview");
   if (sys) out.push("", "**What the system does (from the code)**", "", sys);
   else out.push("", "_No system overview yet: `kbx discover --enrich` writes one from the modules and features when a model is configured._");

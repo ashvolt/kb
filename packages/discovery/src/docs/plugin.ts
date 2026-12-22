@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { getAutoBlock, readManifest, type KbNode, type KbStore, type NodeDraft } from "@kbx/spec";
 import { concurrencyOf, debugLog, mapPool, type LlmProvider } from "@kbx/llm";
-import { Graph, eachTargets, listTemplates, parseTemplate, templateFills, fillBlock, summaryOf, type FillSpec } from "@kbx/docs";
+import { Graph, docsOf, eachTargets, loadBookData, listTemplates, parseTemplate, templateFills, fillBlock, summaryOf, type FillSpec } from "@kbx/docs";
 import { definePlugin, type DiscoveryContext, type DiscoveryResult } from "../plugin.js";
 import { chunkText, extractText } from "../intake/text.js";
 import { quoteSupport } from "../intake/extract.js";
@@ -98,6 +98,7 @@ export const docsPlugin = definePlugin({
     const jobs = await collectJobs(ctx.kb, g, o.templates, warnings);
     const repo = await readRepoFacts(ctx.repo);
     const corpus = await readCorpus(ctx, nodes, warnings);
+    const claims = await readClaims(ctx.kb.root);
 
     let llm: LlmProvider | undefined;
     try {
@@ -110,7 +111,7 @@ export const docsPlugin = definePlugin({
     let done = 0;
     const outcomes = await mapPool(jobs, llm ? concurrencyOf(llm) : 1, async (job): Promise<Outcome> => {
       ctx.progress?.(`docs: section ${++done}/${jobs.length} ${job.fill.heading} (${job.node.fm.title})`);
-      return writeSection(job, { g, repo, corpus, llm, force: !!o.force, minSupport: o.minSupport ?? 0.8 });
+      return writeSection(job, { g, repo, corpus, claims, llm, force: !!o.force, minSupport: o.minSupport ?? 0.8 });
     });
 
     // ---- drafts: every page with sections, so its open questions are kept current
@@ -151,7 +152,7 @@ export const docsPlugin = definePlugin({
 async function collectJobs(kb: KbStore, g: Graph, only: string[] | undefined, warnings: string[]): Promise<Job[]> {
   const product = g.nodes.find((n) => n.fm.type === "Product");
   const manifest = await readManifest(kb.root);
-  const wanted = new Set(only ?? manifest?.docs ?? []);
+  const wanted = new Set(only ?? (manifest ? docsOf(manifest) : []));
   const templates = (await listTemplates(kb.root)).filter((t) => wanted.has(t.name));
   const jobs: Job[] = [];
   const seen = new Set<string>();
@@ -179,9 +180,19 @@ async function collectJobs(kb: KbStore, g: Graph, only: string[] | undefined, wa
 }
 
 /** What the writer of a section may use: the same facts for writing it and for checking it. */
-function factsFor(job: Job, env: { g: Graph; repo: RepoFacts; corpus: Corpus[] }): string {
+function factsFor(job: Job, env: { g: Graph; repo: RepoFacts; corpus: Corpus[]; claims?: Claims }): string {
   const { node, fill } = job;
-  return fill.from === "sources" ? sourceFacts(job, env.g, env.corpus) : fill.from === "kb" ? kbFacts(node, env.g) : `${codeFacts(env.repo)}\n\n${kbFacts(node, env.g)}`.trim();
+  return fill.from === "sources" ? sourceFacts(job, env.g, env.corpus) : fill.from === "kb" ? kbFacts(node, env.g, env.claims) : `${codeFacts(env.repo)}\n\n${kbFacts(node, env.g, env.claims)}`.trim();
+}
+
+/** Capability id -> what kbx understand checked in its code (plain sentences). */
+type Claims = Map<string, string[]>;
+
+async function readClaims(kbRoot: string): Promise<Claims> {
+  const u = (await loadBookData(kbRoot)).understanding;
+  const out: Claims = new Map();
+  for (const c of u?.capabilities ?? []) out.set(c.id, [...new Set(c.workflows.flatMap((w) => u!.workflows[w]?.claims.map((x) => x.text) ?? []))]);
+  return out;
 }
 
 export interface WrittenSection {
@@ -208,11 +219,12 @@ export async function writtenSections(o: { kb: KbStore; repo: string; workDir: s
   if (!live.length) return { sections: [], warnings };
   const repo = await readRepoFacts(o.repo);
   const corpus = live.some((x) => x.job.fill.from === "sources") ? await readCorpus({ kb: o.kb, repo: o.repo, workDir: path.join(o.workDir, DOCS_PLUGIN_ID) }, nodes, warnings) : [];
+  const claims = await readClaims(o.kb.root);
   const sections = live.map(({ job, prev }) => ({
     node: job.node,
     fill: job.fill,
     text: prev.text.replace(/\n+_(From the sources|Written by a model)[\s\S]*$/, "").trim(),
-    facts: factsFor(job, { g, repo, corpus }),
+    facts: factsFor(job, { g, repo, corpus, claims }),
   }));
   return { sections, warnings };
 }
@@ -221,7 +233,7 @@ export async function writtenSections(o: { kb: KbStore; repo: string; workDir: s
 
 async function writeSection(
   job: Job,
-  env: { g: Graph; repo: RepoFacts; corpus: Corpus[]; llm?: LlmProvider; force: boolean; minSupport: number },
+  env: { g: Graph; repo: RepoFacts; corpus: Corpus[]; claims?: Claims; llm?: LlmProvider; force: boolean; minSupport: number },
 ): Promise<Outcome> {
   const { node, fill } = job;
   const block = fillBlock(fill.key);
@@ -242,7 +254,7 @@ async function writeSection(
   const stamp = (text: string, stampInputs = inputs) => `<!-- kbx:${block} inputs=${stampInputs} out=${hash(text)} -->\n${text}`;
 
   if (!facts) {
-    const why = fill.from === "sources" ? "no source document or interview answer covers it yet. Add one with `kbx intake <file>` or `kbx interview`" : "the KB holds nothing to write it from yet";
+    const why = fill.from === "sources" ? "no source document or interview answer covers it yet. Add one with `kbx ask <file>`, or answer `kbx ask`" : "the KB holds nothing to write it from yet";
     return { job, status: "tbd", content: stamp(`_TBD: ${why}._`), question };
   }
   // no model: nothing to write; the document says the section is not written yet
@@ -259,7 +271,7 @@ async function writeSection(
     }
     if ("problem" in r) {
       // an earlier answer from other inputs is out of date: replace it; the note's stamp has no inputs, so the next run tries again
-      return { job, status: "failed", why: `answer not used: ${r.problem}`, content: stamp(`_TBD: the model's last answer was refused (${r.problem}). Run \`kbx discover -p docs\` again, or write it here._`, "0"), question };
+      return { job, status: "failed", why: `answer not used: ${r.problem}`, content: stamp(`_TBD: the model's last answer was refused (${r.problem}). Run \`kbx book\` again, or write it here._`, "0"), question };
     }
     if ("missing" in r) return { job, status: "tbd", content: stamp(`_TBD: ${fill.from === "sources" ? "the sources do not say" : "the KB does not show"} ${r.missing}._`), question };
     return { job, status: "written", content: stamp(r.text) };
@@ -340,12 +352,12 @@ function sourceFacts(job: Job, g: Graph, corpus: Corpus[]): string {
 }
 
 /** What the KB holds for the page's scope, one fact per line. */
-function kbFacts(node: KbNode, g: Graph): string {
+function kbFacts(node: KbNode, g: Graph, claims?: Claims): string {
   const scope = [...g.scope(node.fm.id)].map((id) => g.byId.get(id)!).filter((n) => n && n.fm.status !== "deprecated" && n.fm.id !== node.fm.id);
   const lines: string[] = [];
   const own = summaryOf(node).replace(/\s+/g, " ").trim();
   if (own && !/^_.*_$/.test(own)) lines.push(`${node.fm.type} "${node.fm.title}": ${own}`);
-  const order = ["Module", "Feature", "Objective", "Kpi", "Requirement", "BusinessRule", "AcceptanceCriteria", "UserFlow", "Role", "Persona", "Page", "Endpoint", "Entity", "Integration", "Service", "NFR", "SecurityControl", "Risk", "Environment"];
+  const order = ["Capability", "Module", "Feature", "Objective", "Kpi", "Requirement", "BusinessRule", "AcceptanceCriteria", "UserFlow", "Role", "Persona", "Page", "Endpoint", "Entity", "Integration", "Service", "NFR", "SecurityControl", "Risk", "Environment"];
   for (const t of order) {
     for (const n of scope.filter((x) => x.fm.type === t).slice(0, 60)) {
       const a = n.fm.attrs as Record<string, unknown>;
@@ -353,8 +365,11 @@ function kbFacts(node: KbNode, g: Graph): string {
       const s = summaryOf(n).replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ").trim();
       const first = s && !/^_.*_$/.test(s) ? (s.match(/^.+?[.!?](\s|$)/)?.[0] ?? s).trim().slice(0, 240) : "";
       lines.push(`- ${t} "${n.fm.title}"${where}${first ? `: ${first}` : ""}`);
+      // what was checked in its code: the surest facts there are about a capability
+      if (t === "Capability") for (const c of (claims?.get(n.fm.id) ?? []).slice(0, 8)) lines.push(`  - checked in the code: ${c}`);
     }
   }
+  if (node.fm.type === "Capability") for (const c of (claims?.get(node.fm.id) ?? []).slice(0, 15)) lines.push(`- checked in the code: ${c}`);
   return lines.join("\n").slice(0, MAX_FACTS);
 }
 

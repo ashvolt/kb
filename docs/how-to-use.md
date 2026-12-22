@@ -485,6 +485,19 @@ Set `discovery.options.figma.files` to a Figma file URL and `FIGMA_TOKEN`, then 
 
 ### 5.14 Documents: BRD, TDD, specs, SDLC tree, OpenAPI
 
+**The book** (`kb/_docs/book.md`) is the document to read first. It tells the whole application in one narrative of a few pages, read from start to end, and keeps the data in its appendix:
+
+| Part | What it holds | Written by |
+|---|---|---|
+| 1. What the application is for | who it serves and the problem it solves | the model, from your documents and interview answers |
+| 2. What people can do with it | the capabilities, one after another, with their screens and main rules | the model, from the KB and the claims `kbx understand` checked |
+| 3. How it is built | the parts, the data, the outside services | the model, from the KB and the repository's config files |
+| 4. How well it works | what shows each capability working (tests, recordings, walks, checked claims); the speed, technical debt and security reports' open findings by level | kbx, from the KB and `kb/_reports` (security: counts only) |
+| 5. What is not known yet, and what to do next | gaps per capability; next steps (critical and high findings, capabilities to approve or record, questions to answer) | kbx |
+| Appendix A to D | capabilities with their workflows, screens, APIs and rules; requirements; design; open questions | kbx |
+
+Each capability has its own page, `kb/_docs/capabilities/<id>/index.md`, always with the same seven parts: **overview**, **workflows** (the claims checked in the code, the workflows people or tests took, screen flow and sequence diagrams), **requirements**, **design** (APIs, data model, states), **proof**, **health** (its open speed and technical debt findings; security stays in its own report) and **gaps**. Its BRD sits next to it. Every KB gets the book and these pages; `book: false` in `kb.yaml` turns them off. Run `kbx sla`, `kbx debt`, `kbx security` and `kbx understand` before `kbx book` so the book has their results.
+
 - `kbx docs` renders the composed documents into `kb/_docs`. `kbx discover` and `verify` also do it unless `--no-docs`.
   - **Composed documents:** BRD, functional spec, HLD, LLD, WBS, traceability matrix (also `traceability.csv`), test strategy, UI spec.
   - **Options:** `--only <name>` renders one template; `--list` lists the templates.
