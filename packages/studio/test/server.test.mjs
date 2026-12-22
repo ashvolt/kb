@@ -448,3 +448,57 @@ test("workflow report: masked from the KB; real values, API data and screenshots
   assert.doesNotMatch(JSON.stringify(s), /bob@/);
   assert.equal((await shared("/api/report/FLOW-invite/shot/1")).status, 404);
 });
+
+test("reports: findings with decisions; the full security report only in local mode, counts when shared", async () => {
+  const sec = await mkdtemp(path.join(os.tmpdir(), "kbx-studio-sec-"));
+  await writeFile(path.join(sec, "security.json"), JSON.stringify({ generatedAt: "2026-12-22T00:00:00Z", findings: [{ id: "SEC-0000beef", level: "high", measured: "high", title: "AWS access key in src/a.ts:3", where: ["src/a.ts:3"], status: "open", seen: true }] }));
+  const setupReports = async (opts) => {
+    const s = await setup({ securityDir: sec, ...opts });
+    await mkdir(path.join(s.kb, "_reports"), { recursive: true });
+    await writeFile(path.join(s.kb, "_reports", "sla.json"), JSON.stringify({ generatedAt: "2026-12-22T00:00:00Z", findings: [{ id: "SLA-0000aaaa", level: "high", measured: "high", title: "GET /api/orders takes 4 s", status: "open", seen: true }, { id: "SLA-0000bbbb", level: "low", measured: "low", title: "old", status: "fixed", seen: true }] }));
+    await writeFile(path.join(s.kb, "_reports", "security-summary.json"), JSON.stringify({ generatedAt: "2026-12-22T00:00:00Z", counts: { critical: 0, high: 1, medium: 0, low: 0 } }));
+    return s;
+  };
+  const { kb, req, W } = await setupReports();
+  const all = (await (await req("/api/reports")).json()).reports;
+  assert.deepEqual(all.map((r) => [r.name, r.exists, r.source]), [["sla", true, "kb"], ["debt", false, "kb"], ["security", true, "local"]]);
+  assert.deepEqual(all[0].counts, { critical: 0, high: 1, medium: 0, low: 0 }, "fixed findings are not counted");
+  assert.equal((await req("/api/reports/nope")).status, 404);
+
+  const local = await (await req("/api/reports/security")).json();
+  assert.equal(local.findings[0].title, "AWS access key in src/a.ts:3");
+
+  // a decision: kept by id in kb/_reports/decisions.json, shown at once
+  const r = await req("/api/reports/sla/decisions", { method: "POST", headers: W, body: JSON.stringify({ ids: ["SLA-0000aaaa"], status: "accepted", level: "medium", note: "cache planned" }) });
+  assert.equal(r.status, 200);
+  const after = await r.json();
+  assert.deepEqual([after.findings[0].status, after.findings[0].level, after.findings[0].note], ["accepted", "medium", "cache planned"]);
+  const saved = JSON.parse(await readFile(path.join(kb, "_reports", "decisions.json"), "utf8"));
+  assert.deepEqual([saved.sla["SLA-0000aaaa"].status, saved.sla["SLA-0000aaaa"].level], ["accepted", "medium"]);
+  const back = await (await req("/api/reports/sla/decisions", { method: "POST", headers: W, body: JSON.stringify({ ids: ["SLA-0000aaaa"], level: null }) })).json();
+  assert.equal(back.findings[0].level, "high", "the measured level comes back");
+  assert.equal((await req("/api/reports/sla/decisions", { method: "POST", headers: W, body: JSON.stringify({ ids: ["SLA-0000aaaa"], status: "done" }) })).status, 400);
+  assert.equal((await req("/api/reports/sla/decisions", { method: "POST", headers: W, body: JSON.stringify({ ids: ["../x"], status: "open" }) })).status, 400);
+
+  // a shared studio never serves where the signs of risk are
+  const team = await setupReports({ host: "0.0.0.0", token: "s3cret" });
+  const shared = await (await team.req("/api/reports/security", { headers: { authorization: "Bearer s3cret" } })).json();
+  assert.equal(shared.source, "summary");
+  assert.deepEqual(shared.findings, []);
+  assert.equal(shared.counts.high, 1);
+  assert.match(shared.note, /stays on the machine that ran kbx security/);
+});
+
+test("graph: features and capabilities carry what shows them working", async () => {
+  const { kb, req } = await setup();
+  await mkdir(path.join(kb, "business/capabilities"), { recursive: true });
+  await mkdir(path.join(kb, "functional/features"), { recursive: true });
+  const page = (id, type, extra = "") => `---\nid: ${id}\ntype: ${type}\ntitle: ${id}\nstatus: approved\n${extra}---\n\n# ${id}\n`;
+  await writeFile(path.join(kb, "business/capabilities/CAP-orders.md"), page("CAP-orders", "Capability"));
+  await writeFile(path.join(kb, "functional/features/FEAT-list.md"), page("FEAT-list", "Feature", "edges:\n  realizes:\n    - CAP-orders\n"));
+  const g = await (await req("/api/graph")).json();
+  const by = new Map(g.nodes.map((n) => [n.id, n]));
+  assert.equal(by.get("FEAT-list").coverage, "none");
+  assert.equal(by.get("CAP-orders").coverage, "none");
+  assert.equal(by.get("API-get-orders").coverage, undefined);
+});

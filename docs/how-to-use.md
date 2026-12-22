@@ -528,7 +528,18 @@ Each capability has its own page, `kb/_docs/capabilities/<id>/index.md`, always 
 
 ### 5.15 The studio
 
-`kbx studio` (port 4321) opens the local editor:
+`kbx studio` (port 4321) opens the local editor. Its menu has four parts:
+
+| Part | Holds |
+|---|---|
+| **Read** | Home, **the book**, the **capability pages** (seven parts each), the other documents, the documentation trees |
+| **Reports** | **Speed**, **Technical debt** and **Security**, each with its own levels; a red count shows critical and high findings still open |
+| **Explore** | the **graph** (colour by kind of page, or by what shows each feature and capability working: tested, recorded, walked only, test failing, no runs; a capability takes its least shown feature's colour), the Business, Technical and Runtime lenses, every page by kind |
+| **Work** | the review queue, the board, change requests, the interview, whiteboards |
+
+A report page lists its findings by level, with why, the suggested fix, where, and the workflows. Set a finding's **status** (open, accepted, fixed, ignored), give it **a level of your own** or back to the measured one, and add a **note**: they are kept in `kb/_reports/decisions.json` by finding id, as `kbx <report> set` keeps them, and the next run of the report uses them. Select several findings to set their status at once. **Security** shows where the signs of risk are only in a studio running on the machine that ran `kbx security`; a studio shared with `--host` shows its counts (or the report someone shared with `kbx security --share`).
+
+Also in the studio:
 - WYSIWYG pages, composed documents with live Mermaid, templates editable in place;
 - diagrams with zoom (buttons, or Ctrl+wheel), drag to move, **Fit** and **Full screen** (Esc closes);
 - the SDLC tree;

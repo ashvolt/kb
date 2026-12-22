@@ -236,6 +236,41 @@ export interface RuntimeRun {
   pages: number;
 }
 
+/** The reports (src/reports.ts on the server). */
+export interface ReportSummary {
+  name: "sla" | "debt" | "security";
+  title: string;
+  exists: boolean;
+  counts: Record<string, number>;
+  generatedAt?: string;
+  source: "kb" | "local" | "shared" | "summary";
+}
+export interface ReportFinding {
+  id: string;
+  kind?: string;
+  level: string;
+  measured?: string;
+  title: string;
+  subject?: string;
+  fix?: string;
+  why?: string;
+  causes?: string[];
+  where?: string[];
+  file?: string;
+  line?: number;
+  workflows?: { title: string; id?: string }[];
+  status?: string;
+  note?: string;
+  seen?: boolean;
+  effort?: string;
+  [k: string]: unknown;
+}
+export interface ReportData extends ReportSummary {
+  findings: ReportFinding[];
+  command: string;
+  note?: string;
+}
+
 /** The lenses (src/lens.ts on the server). */
 export interface LensItem {
   id: string;
@@ -373,7 +408,10 @@ export const api = {
   saveLayoutPage: (name: string, path: string, markdown: string, rev: string) =>
     call<{ rev: string }>("PUT", `/api/layouts/${encodeURIComponent(name)}/page?path=${encodeURIComponent(path)}`, { markdown, rev }),
   newLayoutPage: (name: string, folder: string, title: string) => call<{ path: string }>("POST", `/api/layouts/${encodeURIComponent(name)}/pages`, { folder, title }),
-  graph: () => call<{ nodes: { id: string; type: string; title: string; status: string }[]; edges: { source: string; target: string; rel: string }[] }>("GET", "/api/graph"),
+  graph: () => call<{ nodes: { id: string; type: string; title: string; status: string; coverage?: string }[]; edges: { source: string; target: string; rel: string }[] }>("GET", "/api/graph"),
+  reports: () => call<{ reports: ReportSummary[] }>("GET", "/api/reports"),
+  findings: (name: string) => call<ReportData>("GET", `/api/reports/${encodeURIComponent(name)}`),
+  decide: (name: string, ids: string[], change: { status?: string; level?: string | null; note?: string }) => call<ReportData>("POST", `/api/reports/${encodeURIComponent(name)}/decisions`, { ids, ...change }),
   search: (q: string) => call<{ results: { id: string; type: string; title: string; snippet: string }[] }>("GET", `/api/search?q=${encodeURIComponent(q)}`),
   asset: async (p: string): Promise<string | undefined> => {
     const r = await fetch(`/api/assets/${p.split("/").map(encodeURIComponent).join("/")}`);

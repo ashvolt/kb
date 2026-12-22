@@ -689,7 +689,9 @@ Or review in the browser:
 kbx studio                       # then open http://localhost:4321
 ```
 
-Start with the three views under **Lenses** in the left menu:
+The left menu has four parts: **Read** (the book, the capability pages, the other documents), **Reports** (speed, technical debt, security: set a finding's status, level and note there), **Explore** (the graph, coloured by what shows each feature working, and the lenses) and **Work** (review queue, board, interview). Security shows where problems are only when the studio runs on the machine that ran `kbx security`; with `--host` it shows the counts.
+
+Start with the three lenses under **Explore**:
 
 | View | Shows |
 |---|---|

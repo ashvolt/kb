@@ -315,3 +315,25 @@ table.grid td.check { width: 24px; }
 .rep-call summary { cursor: pointer; }
 .rep-json pre { max-height: 260px; overflow: auto; margin: 2px 0 8px; padding: 8px; background: var(--bg2); border-radius: var(--radius); font-size: 12px; white-space: pre-wrap; }
 @media (max-width: 900px) { .rep-cols { flex-direction: column; } .rep-shot { flex-basis: auto; width: 100%; } }
+
+/* reports: speed, technical debt, security */
+.levels { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 12px; }
+.level { border: 1px solid var(--border); background: var(--bg2); border-radius: 8px; padding: 4px 10px; cursor: pointer; color: var(--fg); }
+.level b { font-size: 16px; margin-right: 4px; }
+.level.active { outline: 2px solid var(--accent); }
+.lv-critical { --lv: #b91c1c; }
+.lv-high { --lv: #ea580c; }
+.lv-medium { --lv: #ca8a04; }
+.lv-low { --lv: #64748b; }
+.level[class*="lv-"] { border-left: 4px solid var(--lv); }
+.pill[class*="lv-"] { background: color-mix(in srgb, var(--lv) 22%, var(--bg)); color: var(--fg); }
+.findings { display: flex; flex-direction: column; gap: 6px; }
+.finding { border: 1px solid var(--border); border-left: 4px solid var(--lv); border-radius: 6px; background: var(--bg); }
+.finding.settled { opacity: 0.65; }
+.finding summary { display: flex; gap: 8px; align-items: center; padding: 6px 10px; cursor: pointer; }
+.finding summary .title { flex: 1; }
+.finding-body { padding: 0 12px 10px 34px; }
+.finding-body .decide { gap: 8px; flex-wrap: wrap; }
+.row.toolbar { gap: 10px; margin-bottom: 8px; }
+.note { background: var(--warn-bg); color: var(--fg); padding: 6px 10px; border-radius: 6px; }
+

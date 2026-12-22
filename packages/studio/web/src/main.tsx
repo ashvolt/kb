@@ -15,6 +15,7 @@ import { Interview } from "./views/Interview";
 import { LayoutView } from "./views/LayoutView";
 import { Runtime } from "./views/Runtime";
 import { Report } from "./views/Report";
+import { Reports } from "./views/Reports";
 import { Business, Technical } from "./views/Lens";
 
 // Heavy pieces load on demand.
@@ -75,6 +76,9 @@ function App() {
       break;
     case "report":
       main = <Report key={a} id={a!} view={b === "developer" ? "developer" : "business"} />;
+      break;
+    case "reports":
+      main = <Reports key={a} name={a ?? "sla"} />;
       break;
     case "business":
       main = <Business />;

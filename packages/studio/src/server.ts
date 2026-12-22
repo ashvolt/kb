@@ -30,6 +30,7 @@ import type { StudioFlow } from "./flow.js";
 import { businessLens, technicalLens } from "./lens.js";
 import { buildReport, isRun, localRecording, runKind, shotFile } from "./report.js";
 import type { StudioInterview } from "./interview.js";
+import { REPORT_NAMES, readReport, reportsOverview, setDecision, type ReportName } from "./reports.js";
 
 export interface StudioOptions {
   kbRoot: string;
@@ -51,6 +52,8 @@ export interface StudioOptions {
    * workflow report. Read only in local mode; a shared studio shows what the KB has.
    */
   recordingsDir?: string;
+  /** This machine's security report folder (.kbx/reports). Read only in local mode; a shared studio shows its counts. */
+  securityDir?: string;
 }
 
 export interface StudioHandle {
@@ -498,7 +501,45 @@ export function createApp(opts: StudioOptions & { token?: string }) {
     const edges = nodes.flatMap((n) =>
       Object.entries(n.fm.edges).flatMap(([rel, ts]) => (ts ?? []).filter((t) => ids.has(t)).map((t) => ({ source: n.fm.id, target: t, rel }))),
     );
-    return c.json({ nodes: nodes.map((n) => ({ id: n.fm.id, type: n.fm.type, title: n.fm.title, status: n.fm.status })), edges });
+    // what shows each feature and capability working, for the graph's coverage colours
+    const lens = businessLens(nodes);
+    const coverage: Record<string, string> = {};
+    const order = ["test-failed", "none", "walked", "recorded", "test-passed"];
+    for (const cap of lens.capabilities) {
+      for (const f of cap.features) coverage[f.id] = f.coverage;
+      // a capability is as well shown as its least shown feature
+      if (cap.features.length) coverage[cap.id] = cap.features.map((f) => f.coverage as string).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0]!;
+    }
+    for (const f of lens.unassigned) coverage[f.id] = f.coverage;
+    return c.json({ nodes: nodes.map((n) => ({ id: n.fm.id, type: n.fm.type, title: n.fm.title, status: n.fm.status, ...(coverage[n.fm.id] ? { coverage: coverage[n.fm.id] } : {}) })), edges });
+  });
+
+  // ---- reports: speed, technical debt, security --------------------------------
+  const securityDir = remote ? undefined : opts.securityDir;
+  const reportName = (c: { req: { param: (k: string) => string } }) => {
+    const n = c.req.param("name");
+    return (REPORT_NAMES as readonly string[]).includes(n) ? (n as ReportName) : undefined;
+  };
+  app.get("/api/reports", async (c) => c.json({ reports: await reportsOverview(opts.kbRoot, securityDir) }));
+  app.get("/api/reports/:name", async (c) => {
+    const name = reportName(c);
+    if (!name) return c.json({ error: "no such report: sla, debt or security" }, 404);
+    return c.json(await readReport(opts.kbRoot, name, securityDir));
+  });
+  app.post("/api/reports/:name/decisions", async (c) => {
+    const name = reportName(c);
+    if (!name) return c.json({ error: "no such report: sla, debt or security" }, 404);
+    const body = (await c.req.json().catch(() => ({}))) as { ids?: unknown; status?: unknown; level?: unknown; note?: unknown };
+    try {
+      await setDecision(opts.kbRoot, name, Array.isArray(body.ids) ? body.ids.map(String) : [], {
+        status: typeof body.status === "string" ? body.status : undefined,
+        level: typeof body.level === "string" || body.level === null ? (body.level as string | null) : undefined,
+        note: typeof body.note === "string" ? body.note : undefined,
+      }, opts.user);
+    } catch (e) {
+      return c.json({ error: (e as Error).message }, 400);
+    }
+    return c.json(await readReport(opts.kbRoot, name, securityDir));
   });
 
   app.get("/api/search", async (c) => {
