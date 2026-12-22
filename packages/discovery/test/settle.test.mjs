@@ -68,3 +68,56 @@ test("settle waits for the late script, the API call, the spinner and the paint;
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
   }
 });
+
+test("a page still not ready at the cap is said, with why, once", { timeout: 60_000 }, async (t) => {
+  const { browser } = await runtimeBrowser();
+  if (!browser) return t.skip("no browser for playwright-core");
+  const app = await slowApp();
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-settle-"));
+  const logs = [];
+  try {
+    await recordSession({
+      title: "Why", baseUrl: app.url, repo: root, dir: path.join(root, "rec"), headless: true, video: false, browser, settleMs: 2_000, readySelector: "#never", log: (m) => logs.push(m),
+      async drive(c) {
+        await c.start();
+        await c.page.goto(app.url, { waitUntil: "domcontentloaded" });
+        await c.settle();
+        await c.settle();
+      },
+    });
+    const said = logs.filter((m) => /^waited/.test(m));
+    assert.equal(new Set(said).size, said.length, "each page and reason is said once");
+    // the long poll is waited for until it is 5 s old: said first, then the mark that never comes
+    assert.ok(said.some((m) => /^waited 2 s for \/: #never is not shown\. Going on\. \(record\.settleMs/.test(m)), logs.join("\n"));
+  } finally {
+    app.s.closeAllConnections();
+    app.s.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  }
+});
+
+test("the driver's wait is for its own tab, also when another tab opened beside it (a profile's start page)", { timeout: 60_000 }, async (t) => {
+  const { browser } = await runtimeBrowser();
+  if (!browser) return t.skip("no browser for playwright-core");
+  const app = await slowApp();
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-settle-"));
+  try {
+    const seen = {};
+    await recordSession({
+      title: "Tabs", baseUrl: app.url, repo: root, dir: path.join(root, "rec"), headless: true, video: false, browser,
+      async drive(c) {
+        await c.start();
+        const other = await c.context.newPage();
+        await other.setContent("<h1>Start page</h1>");
+        await c.page.goto(app.url, { waitUntil: "domcontentloaded" });
+        await c.settle();
+        seen.text = await c.page.textContent("main");
+      },
+    });
+    assert.equal(seen.text, "3 orders");
+  } finally {
+    app.s.closeAllConnections();
+    app.s.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  }
+});

@@ -77,6 +77,8 @@ export function recordConfig(cfg: ResolvedConfig): RecordConfig & { dirAbs: stri
   const roles = rc.roles ?? (rt.roles as RoleConf[] | undefined) ?? (auth ? [{ name: "user", ...auth }] : undefined);
   return {
     ...rc,
+    settleMs: msSetting(rc.settleMs, "settleMs"),
+    pageTimeoutMs: msSetting(rc.pageTimeoutMs, "pageTimeoutMs"),
     baseUrl: rc.baseUrl ?? (rt.baseUrl as string | undefined),
     start: rc.start ?? (rt.start as string | undefined),
     startTimeoutMs: rc.startTimeoutMs ?? (rt.startTimeoutMs as number | undefined),
@@ -87,6 +89,20 @@ export function recordConfig(cfg: ResolvedConfig): RecordConfig & { dirAbs: stri
     roles,
     dirAbs: rc.dir ? path.resolve(cfg.root, rc.dir) : path.join(cfg.workAbs, "recordings"),
   };
+}
+
+/**
+ * A time in a setting, in milliseconds: 30000, "30000", "30s", "2m" or "500ms".
+ * A bare number under 100 is surely meant as seconds: refused, saying so, rather than waiting a few milliseconds.
+ */
+export function msSetting(v: unknown, name: string): number | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m)?\s*$/i.exec(String(v));
+  if (!m) throw new Error(`record.${name} must be a time: 30000 (milliseconds) or "30s"; it is ${JSON.stringify(v)}`);
+  const n = Number(m[1]);
+  const unit = (m[2] ?? "ms").toLowerCase();
+  if (!m[2] && n > 0 && n < 100) throw new Error(`record.${name} is in milliseconds: ${n} is ${n} ms. For ${n} seconds write ${n * 1000} or "${n}s"`);
+  return Math.round(n * (unit === "m" ? 60_000 : unit === "s" ? 1000 : 1));
 }
 
 /** A name stays a name; settings are checked, and folders made absolute. */

@@ -221,6 +221,7 @@ export async function autopilot(o: AutopilotOptions): Promise<AutopilotResult> {
     const auth = await ensureLogin(host, o, log);
     for (const [i, mod] of plan.entries()) {
       if (o.signal?.aborted) break;
+      if (i === 0) log(`each page: kbx waits until it has loaded and painted, at most ${Math.round((o.settleMs ?? 10_000) / 1000)} s${o.readySelector ? `, and until ${o.readySelector} shows` : ""}`);
       log(`module ${i + 1}/${plan.length}: ${mod.title} (${mod.pages.length} pages)`);
       const walk: WalkedPage[] = [];
       const extra: NonNullable<RecordOptions["extra"]> = { module: mod.id, unreached: [], walk };

@@ -95,7 +95,7 @@ export interface RecorderControl {
   /** Show a message in the panel (autopilot: "Log in as admin, then press Continue"). */
   say(message?: string): void;
   /** Wait until the page has loaded and painted: requests done, no spinner, the DOM still (capped at settleMs). */
-  settle(): Promise<void>;
+  settle(on?: Page): Promise<void>;
   /** The person pressed "Skip page" since the last call (autopilot). */
   takeSkip(): boolean;
   /** Paused from the panel: the autopilot waits. */
@@ -243,29 +243,53 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     const stateOf = () => ({ recording, paused, steps: steps(), calls: calls.filter((c) => c.t >= startedAt).length, startedAt, message });
 
     const busy = [...DEFAULT_BUSY, ...(o.busySelectors ?? [])];
+    const waitMs = o.settleMs ?? 10_000;
+    const toldWait = new Set<string>();
     /**
      * Wait until the page has loaded and painted: no request it needs in flight for a moment, the load event fired,
      * no loading indicator showing, the ready mark there, the DOM still for 400 ms, then one frame painted. At most settleMs.
      */
     const settle = async (on?: Page) => {
-      const cap = Date.now() + (o.settleMs ?? 10_000);
+      const cap = Date.now() + waitMs;
       const p = on ?? active ?? page;
-      const loading = () => {
+      /** A request the page still needs, by its path. */
+      const pending = () => {
         const now = Date.now();
-        for (const [r, t] of inflight) if (now - t < LONG_POLL_MS && LOADING_TYPES.test(r.resourceType())) return true;
-        return false;
+        for (const [r, t] of inflight)
+          if (now - t < LONG_POLL_MS && LOADING_TYPES.test(r.resourceType())) {
+            try {
+              return `${r.resourceType()} ${new URL(r.url()).pathname.slice(0, 80)}`;
+            } catch {
+              return r.resourceType();
+            }
+          }
+        return "";
       };
       let readyMark = !o.readySelector;
+      let why = "";
       while (Date.now() < cap) {
         await new Promise((r) => setTimeout(r, 100));
-        if (loading() || Date.now() - lastNetwork < 300) continue;
+        const open = pending();
+        if (open) {
+          why = `a request is still loading (${open})`;
+          continue;
+        }
+        if (Date.now() - lastNetwork < 300) continue;
         if (!p || p.isClosed()) return;
         if (!readyMark) readyMark = await p.locator(o.readySelector!).first().isVisible().catch(() => false);
         const r = await p.evaluate(readiness, { busy }).catch(() => undefined);
-        if (!r || !r.complete || r.busy || r.quietFor < 400 || !readyMark) continue;
+        why = !r ? "the page did not answer" : !r.complete ? "the page has not finished loading" : r.busy ? `a loading indicator shows (${r.busy})` : r.quietFor < 400 ? "the page keeps changing" : !readyMark ? `${o.readySelector} is not shown` : "";
+        if (why) continue;
         // one frame painted after the last change
         await p.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))).catch(() => {});
         return;
+      }
+      // said once a page and reason: what to set when the wait is too short, or waits for nothing
+      const where = p && !p.isClosed() ? new URL(p.url()).pathname : "";
+      const key = `${where} ${why.replace(/\(.*\)/, "")}`;
+      if (why && !toldWait.has(key)) {
+        toldWait.add(key);
+        log(`waited ${Math.round(waitMs / 1000)} s for ${where || "the page"}: ${why}. Going on. (record.settleMs, record.readySelector, record.busySelectors)`);
       }
     };
     const shoot = (index: number, page: Page) => {
@@ -536,7 +560,8 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       resume: () => void (paused = false),
       mark: (label) => void (recording && marks.push({ t: Date.now(), label })),
       say: (m) => void (message = m),
-      settle,
+      // a driver waits for the tab it drives, not for one that opened beside it (a profile's start page, a login tab)
+      settle: (on?: Page) => settle(on ?? page),
       takeSkip: () => {
         const s = skip;
         skip = false;
