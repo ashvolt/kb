@@ -52,6 +52,8 @@ export const STEP_VERSIONS = {
   steps: "1.0.0",
   /** kbx sla: the speed report from the recordings (levels, causes, fixes, decisions) */
   sla: "1.0.0",
+  /** kbx debt: the technical debt report from the code (packages, files, circles, copies, notes, tests) */
+  debt: "1.0.0",
   /** llm: providers, routing, concurrency, retries */
   llm: "1.2.0",
 } as const;

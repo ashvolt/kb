@@ -43,3 +43,4 @@ export { runJourneyTests, journeyRunCommand, reportDirOf, CODE_FILE, RESULTS_FIL
 export { DEFAULT_SLA, causesOf, levelOf, repeatedCalls, serialChain, slaMarkdown, slaReport, type SlaFinding, type SlaKind, type SlaReport, type SlaTargets, type SlaWorkflow } from "./reports/sla.js";
 export { DECISIONS_FILE, FINDING_STATUSES, LEVELS, REPORTS_DIR, findingId, rankOf, readDecisions, reportsDir, writeDecisions, type Decision, type Decisions, type FindingStatus, type Level, type ReportName } from "./reports/decisions.js";
 export { perfOf, QUIET_MS } from "./record/perf.js";
+export { UNSUPPORTED, copiedBlocks, cycles, debtMarkdown, debtReport, gitChurn, importsOf, resolveImport, type DebtFinding, type DebtKind, type DebtReport, type Effort } from "./reports/debt.js";

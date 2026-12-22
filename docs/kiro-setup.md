@@ -381,6 +381,29 @@ kbx check
   - The warnings are worth reading. For example, an insert that leaves out a required column, or a call from the UI to a path no API has.
 - **`kbx check`** validates the KB against the format specification.
 
+### Step 14b. Technical debt report
+
+```powershell
+kbx debt
+```
+
+It reads the code and the package files, with no model and without the network, and writes `kb\_reports\debt.md` (and `debt.json` beside it). Each problem is one finding, ranked on the report's own scale:
+
+| Level | When |
+|---|---|
+| Critical | a framework the app is built on gets no more fixes (AngularJS 1.x, Vue 2) |
+| High | a deprecated package (request, node-sass, tslint, protractor); a very large file or circular imports in code that changes often |
+| Medium | large files (over 1000 lines), circular imports, copied blocks of 40 lines or more, workflows that change data and have no test, one package at different major versions |
+| Low | packages no file imports, TODO and FIXME notes, endpoints nothing calls, reading workflows without a test |
+
+It checks: packages in `package.json` that no file imports (in a workspace, an import from any of its packages counts), one package at several versions across the packages, packages and frameworks that are no longer supported, files over 1000 lines, files that import each other in a circle (`import type` does not count), blocks of 12 or more lines copied between files, TODO, FIXME, HACK and XXX notes per folder, features without a test (from the KB), and endpoints no screen, recording or test calls (webhooks, callbacks and health checks are left out).
+
+**Ranked by what fixing costs.** Each finding has an effort (small, medium, large) and, in a git repository, how often its files changed in the last 12 months. Code that changed 12 times or more moves one level up; code nobody changed in a year moves one level down. Within a level, what changes most comes first.
+
+**Outdated packages, only when you ask:** `kbx debt --online` asks the npm registry for each package's latest version and whether it is deprecated. Only public package names are sent: scoped packages (`@company/name`) only when `package-lock.json` says they come from the public registry. A later run without `--online` keeps what the registry said, with its date.
+
+Decisions work as in the speed report: `kbx debt set DEBT-1a2b3c4d --status accepted --note "…"`, `--level low`, `--status fixed`. Python, Java and other languages are read for large files, copies and notes; their packages are not checked yet.
+
 ### Step 15. Add requirement documents
 
 **No documents? Skip to Step 16.** The running application (Steps 18 and 19) shows how the product is used, and the interview (Step 22) asks you for the goals and rules the code can't show.
@@ -775,8 +798,9 @@ Only what changed is sent to Kiro again. Pages someone edited by hand are not ov
 
 | Step | Leaves the machine? |
 |---|---|
-| `kbx connect`, `kbx map`, `kbx ask` (questions), `kbx sla`, `kbx docs`, `kbx export openapi`, `kbx verify`, `kbx check`, `kbx review`, `kbx status`, `kbx studio` | No (`kbx connect` asks Kiro for its version only) |
+| `kbx connect`, `kbx map`, `kbx ask` (questions), `kbx sla`, `kbx debt`, `kbx docs`, `kbx export openapi`, `kbx verify`, `kbx check`, `kbx review`, `kbx status`, `kbx studio` | No (`kbx connect` asks Kiro for its version only) |
 | `kbx ask <files…>` (intake), `kbx group`, `kbx book`, `kbx verify --critique` | Yes, to Kiro: facts from the code (names, paths, routes, fields), document text for intake, and KB text, including your interview answers. Each run prints a `☁` line saying so |
+| `kbx debt --online` | Yes, to the npm registry: the names of the public packages in `package.json` (nothing else) |
 | `kbx watch` (`kbx record`) | The recording stays on the machine. The check of features and modules after it may ask Kiro again, with the same kind of facts; `--no-recheck` skips it |
 | `kbx journeys generate` | Yes, to Kiro: facts from the code and the steps of your recordings (labels, routes, messages the app showed, with data masked; never entered values or API data) |
 | `kbx journeys run` | The tests talk only to your application. The check afterwards is the same as for `kbx record` |

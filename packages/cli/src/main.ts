@@ -619,7 +619,8 @@ Building a KB for an existing application, step by step (kbx status shows where 
   8 kbx book        summaries, BRD and TDD sections, documents
 
 Reports, each with its own levels (critical, high, medium, low):
-  kbx sla           speed: slow API calls and screens, failures, likely causes, a fix`,
+  kbx sla           speed: slow API calls and screens, failures, likely causes, a fix
+  kbx debt          technical debt: packages, large files, circular imports, copied code, untested workflows`,
 );
 registerRecordCommands(program, (cfg, store, plugins, options) => runPlugins(cfg, store, plugins, options));
 

@@ -605,7 +605,31 @@ kbx sla set SLA-3f2a9c1b --status fixed       # or ignored, open
 
 The report holds route templates, button labels (masked like the flow pages), call names and times: no values, no API data, no screenshots.
 
-### 5.21 Versions and logs
+### 5.21 Technical debt report (kbx debt)
+
+```bash
+kbx debt
+kbx debt --online   # also outdated and deprecated packages, from the npm registry
+```
+
+It reads the code and the package files, with no model and without the network, and writes `kb/_reports/debt.md` (and `debt.json` beside it). Each problem is one finding, ranked on the report's own scale:
+
+| Level | When |
+|---|---|
+| Critical | a framework the app is built on gets no more fixes (AngularJS 1.x, Vue 2) |
+| High | a deprecated package (request, node-sass, tslint, protractor); a very large file or circular imports in code that changes often |
+| Medium | large files (over 1000 lines), circular imports, copied blocks of 40 lines or more, workflows that change data and have no test, one package at different major versions |
+| Low | packages no file imports, TODO and FIXME notes, endpoints nothing calls, reading workflows without a test |
+
+It checks: packages in `package.json` that no file imports (in a workspace, an import from any of its packages counts), one package at several versions across the packages, packages and frameworks that are no longer supported, files over 1000 lines, files that import each other in a circle (`import type` does not count), blocks of 12 or more lines copied between files, TODO, FIXME, HACK and XXX notes per folder, features without a test (from the KB), and endpoints no screen, recording or test calls (webhooks, callbacks and health checks are left out).
+
+**Ranked by what fixing costs.** Each finding has an effort (small, medium, large) and, in a git repository, how often its files changed in the last 12 months. Code that changed 12 times or more moves one level up; code nobody changed in a year moves one level down. Within a level, what changes most comes first.
+
+**Outdated packages, only when you ask:** `kbx debt --online` asks the npm registry for each package's latest version and whether it is deprecated. Only public package names are sent: scoped packages (`@company/name`) only when `package-lock.json` says they come from the public registry. A later run without `--online` keeps what the registry said, with its date.
+
+Decisions work as in the speed report: `kbx debt set DEBT-1a2b3c4d --status accepted --note "…"`, `--level low`, `--status fixed`. Python, Java and other languages are read for large files, copies and notes; their packages are not checked yet.
+
+### 5.22 Versions and logs
 
 - `kbx version` prints the tool version, its commit, and each step's version.
 - Every run is logged in `.kbx/runs.jsonl`; `--debug` writes a step-by-step log to `.kbx/logs/`.

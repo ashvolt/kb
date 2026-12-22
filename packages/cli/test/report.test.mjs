@@ -47,3 +47,30 @@ test("kbx sla: findings from the recordings, a decision kept, wrong input refuse
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("kbx debt: findings from the code, nothing sent without --online, a decision kept", { timeout: 60_000 }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "kbx-debt-"));
+  const kbx = (...args) => run(process.execPath, [BIN, ...args], { cwd: dir, env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" }, timeout: 30_000 });
+  try {
+    await writeFile(path.join(dir, "kbx.config.json"), JSON.stringify({ repo: "." }));
+    await mkdir(path.join(dir, "kb"), { recursive: true });
+    await writeFile(path.join(dir, "kb", "kb.yaml"), "spec: 0.1.6\nproduct: shop\n");
+    // a file in the KB folder is not the app's code
+    await writeFile(path.join(dir, "kb", "notes.ts"), "// TODO: not code\n");
+    await mkdir(path.join(dir, "src"), { recursive: true });
+    await writeFile(path.join(dir, "src", "a.ts"), 'import { b } from "./b";\nexport const a = 1;\n');
+    await writeFile(path.join(dir, "src", "b.ts"), 'import { a } from "./a";\nexport const b = a;\n');
+    const out = await kbx("debt");
+    assert.match(out.stdout, /2 source files .*nothing sent anywhere/);
+    assert.match(out.stdout, /2 files import each other in a circle/);
+    const r = JSON.parse(await readFile(path.join(dir, "kb", "_reports", "debt.json"), "utf8"));
+    assert.deepEqual(r.findings.map((f) => f.kind), ["circular"]);
+    await kbx("debt", "set", r.findings[0].id, "--status", "ignored");
+    const md = await readFile(path.join(dir, "kb", "_reports", "debt.md"), "utf8");
+    assert.match(md, /\*\*Status:\*\* ignored/);
+    const d = JSON.parse(await readFile(path.join(dir, "kb", "_reports", "decisions.json"), "utf8"));
+    assert.equal(d.debt[r.findings[0].id].status, "ignored");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

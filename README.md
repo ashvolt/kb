@@ -66,6 +66,7 @@ kbx group                                  # 4 features, modules, capabilities t
 kbx verify                                 # 6 check pages against code and recordings (5, understand, comes later)
 kbx ask                                    # 7 questions the code cannot answer; kbx ask <docs…> reads documents
 kbx book                                   # 8 summaries, BRD/TDD sections, documents
+kbx debt                                   # technical debt: packages, large files, circular imports, copies, untested workflows
 kbx sla                                    # speed report from the recordings: slow calls and screens, causes, fixes, ranked
 # the commands each step runs, also usable on their own:
 kbx init                                   # kbx.config.json + kb/kb.yaml
