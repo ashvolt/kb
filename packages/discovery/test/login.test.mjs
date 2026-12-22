@@ -175,3 +175,58 @@ test("browser settings are checked; login sites and the app's own addresses are 
   const o = { baseUrl: "http://app.example", appOrigins: ["https://admin.example"] };
   assert.deepEqual(["https://app.example/x", "https://admin.example/", "http://app.example:8080/", "https://login.microsoftonline.com/"].map((u) => isAppUrl(u, o)), [true, true, false, false]);
 });
+
+test("an app that gets its token from its own backend after the login (a POST), and reads with a POST: both go through; other changes are blocked and said", { timeout: 120_000 }, async (t) => {
+  const { browser } = await runtimeBrowser();
+  if (!browser) return t.skip("no browser for playwright-core");
+  const seen = [];
+  const app = await serve((req, res) => {
+    const u = new URL(req.url, "http://x");
+    seen.push(`${req.method} ${u.pathname}`);
+    const json = (code, b) => res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(b));
+    if (u.pathname === "/api/auth/exchange") return json(200, { token: "T1" });
+    if (u.pathname === "/api/orders/search") return json(req.headers.authorization === "Bearer T1" ? 200 : 401, { ids: [1] });
+    if (u.pathname === "/api/me") return json(req.headers.authorization === "Bearer T1" ? 200 : 401, { name: "x" });
+    if (u.pathname === "/api/track") return json(200, {});
+    if (u.pathname === "/login") return res.writeHead(200, { "content-type": "text/html" }).end('<!doctype html><title>x</title><form action="/"><input type="hidden" name="code" value="abc"><input type="password" name="pw"><button>Sign in</button></form>');
+    res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>x</title><h1>Loading</h1><script>
+(async () => {
+  const q = new URLSearchParams(location.search);
+  if (q.get("code")) {
+    const t = await (await fetch("/api/auth/exchange", { method: "POST", body: q.get("code") })).json();
+    await new Promise((r) => setTimeout(r, 800));
+    sessionStorage.setItem("app.idtoken", t.token);
+    history.replaceState(null, "", location.pathname);
+  }
+  const tok = sessionStorage.getItem("app.idtoken");
+  if (!tok) return void (location.href = "/login");
+  const h = { authorization: "Bearer " + tok };
+  if ((await fetch("/api/me", { headers: h })).status !== 200) return void (location.href = "/login");
+  await fetch("/api/orders/search", { method: "POST", headers: h, body: "{}" });
+  fetch("/api/track", { method: "POST", body: "{}" }).catch(() => {});
+  document.querySelector("h1").textContent = "Orders";
+})();
+</script>`);
+  });
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-login-own-"));
+  const logs = [];
+  try {
+    const r = await autopilot({
+      nodes, baseUrl: app.url, repo: root, dir: path.join(root, ".kbx", "recordings"), role: { name: "user" }, browser, headless: true, video: false, trace: false, settleMs: 3_000, full: true, loginTimeoutMs: 20_000, log: (m) => logs.push(m),
+      onLogin: async (p) => { await p.fill("[name=pw]", "SECRET-PW"); await p.click("text=Sign in"); },
+    });
+    const reached = r.sessions.flatMap((s) => s.session.steps.filter((x) => x.calls?.some((c) => c.path === "/api/me" && c.status === 200)).map((x) => x.path));
+    assert.deepEqual(reached, ["/", "/orders"], logs.join("\n"));
+    assert.ok(seen.includes("POST /api/orders/search"), "the POST that reads went through");
+    assert.ok(!seen.includes("POST /api/track"), "a change is still blocked");
+    assert.ok(logs.some((m) => /^blocked POST \/api\/track .*record\.allowPosts: \["\/api\/track"\]/.test(m)), logs.join("\n"));
+    assert.equal(logs.filter((m) => /^blocked POST \/api\/track/.test(m)).length <= 2, true, "said once a window");
+    const saved = logs.find((m) => /^login saved/.test(m));
+    assert.match(saved, /session storage: 1 key\(s\)/);
+    assert.doesNotMatch(logs.join("\n"), /T1|SECRET/, "no token or password in what is said");
+  } finally {
+    app.s.closeAllConnections();
+    app.s.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  }
+});

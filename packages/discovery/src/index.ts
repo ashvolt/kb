@@ -2,7 +2,7 @@ export * from "./plugin.js";
 export * from "./run.js";
 export { staticPlugin } from "./static/plugin.js";
 export { launch, browserConfig, browserHost, type BrowserConfig, type BrowserSetting, type BrowserHost } from "./runtime/browser.js";
-export { ensureLogin, loginFileOf, isAppUrl, isSignOn, type LoginOptions } from "./record/login.js";
+export { ensureLogin, loginFileOf, isAppUrl, isSignOn, mayPass, type LoginOptions } from "./record/login.js";
 export { runtimePlugin, runtimeCrawlerAvailable, runtimeBrowser, RUNTIME_PLUGIN_ID, startApp, stopApp, pickBrowser, waitForUrl, type RuntimeOptions, type RoleLogin } from "./runtime/plugin.js";
 export * from "./runtime/routes.js";
 export { journeysPlugin, JOURNEYS_PLUGIN_ID, runOutcomes, toDrafts as journeyDrafts, type JourneysOptions, type FlowStep } from "./journeys/plugin.js";

@@ -199,6 +199,67 @@ async function restoreSession(ctx: BrowserContext, login: string | undefined) {
   });
 }
 
+/** A key or value that holds a login: a JWT, or a name such as msal…, …token…, auth…. */
+const TOKENISH = /token|msal|auth|jwt|bearer|session|credential|idtoken|access/i;
+
+/** What a context's app tabs keep, by name: changes while the app is still storing its login. */
+async function storageNames(ctx: BrowserContext, isApp: (url: string) => boolean): Promise<{ sig: string; token: boolean }> {
+  let sig = "";
+  let token = false;
+  for (const p of ctx.pages()) {
+    if (p.isClosed() || !isApp(p.url())) continue;
+    const r = (await p
+      .evaluate(() => {
+        const all = [...Object.entries({ ...localStorage }), ...Object.entries({ ...sessionStorage })];
+        return { keys: all.map(([k, v]) => `${k}:${v.length}`).sort().join("|"), jwt: all.some(([, v]) => /eyJ[\w-]{10,}\.[\w-]{10,}\./.test(v)), names: all.map(([k]) => k) };
+      })
+      .catch(() => undefined)) as { keys: string; jwt: boolean; names: string[] } | undefined;
+    if (!r) continue;
+    sig += r.keys;
+    token ||= r.jwt || r.names.some((k) => TOKENISH.test(k));
+  }
+  const cookies = await ctx.cookies().catch(() => []);
+  token ||= cookies.some((c) => TOKENISH.test(c.name) || /^\.?AspNetCore|^ESTSAUTH|^connect\.sid$|^sid$/i.test(c.name));
+  return { sig: sig + "#" + cookies.map((c) => c.name).sort().join(","), token };
+}
+
+/**
+ * Wait until the app has stored its login: what its tabs keep has not changed for 1.5 s, and holds something like a token,
+ * or 15 s have gone by. An app that exchanges the code from the login site for a token does that after it is back.
+ */
+export async function loginStored(ctx: BrowserContext, isApp: (url: string) => boolean, maxMs = 15_000): Promise<boolean> {
+  const until = Date.now() + maxMs;
+  let last = "";
+  let since = Date.now();
+  let token = false;
+  while (Date.now() < until) {
+    const now = await storageNames(ctx, isApp);
+    token = now.token;
+    if (now.sig !== last) (last = now.sig), (since = Date.now());
+    else if (token && Date.now() - since >= 1_500) return true;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return token;
+}
+
+/** What a saved login holds, by name only: cookies by site, and the keys kept per origin. Never a value. */
+export async function loginSummary(file: string): Promise<{ text: string; token: boolean }> {
+  const state = JSON.parse(await readFile(file, "utf8")) as { cookies?: { name: string; domain: string }[]; origins?: { origin: string; localStorage?: { name: string; value: string }[] }[] };
+  const beside = sessionFileOf(file);
+  const sessions = (existsSync(beside) ? JSON.parse(await readFile(beside, "utf8")) : {}) as Record<string, Record<string, string>>;
+  const cookies = state.cookies ?? [];
+  const sites = [...new Set(cookies.map((c) => c.domain.replace(/^\./, "")))];
+  const local = (state.origins ?? []).map((o) => [o.origin, o.localStorage ?? []] as const);
+  const keys = [...local.flatMap(([, l]) => l.map((x) => [x.name, x.value] as const)), ...Object.values(sessions).flatMap((s) => Object.entries(s))];
+  const token = keys.some(([k, v]) => TOKENISH.test(k) || /eyJ[\w-]{10,}\.[\w-]{10,}\./.test(v)) || cookies.some((c) => TOKENISH.test(c.name));
+  const parts = [
+    `${cookies.length} cookie(s)${sites.length ? ` (${sites.slice(0, 4).join(", ")}${sites.length > 4 ? " …" : ""})` : ""}`,
+    `local storage: ${local.reduce((n, [, l]) => n + l.length, 0)} key(s)`,
+    `session storage: ${Object.values(sessions).reduce((n, s) => n + Object.keys(s).length, 0)} key(s)`,
+  ];
+  return { text: parts.join(", "), token };
+}
+
 /** Save the login of a context: `file` (Playwright's storage state) and, beside it, the app's session storage. */
 export async function saveLogin(ctx: BrowserContext, file: string, isApp: (url: string) => boolean): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });

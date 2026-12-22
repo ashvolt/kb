@@ -135,10 +135,50 @@ export function findConfigRoot(start = process.cwd()): string | undefined {
   }
 }
 
+/**
+ * Names written twice in one object of a JSON text, by their path ("discovery.options.record").
+ * JSON keeps the last one without a word: half a setting block is then lost.
+ */
+const toldTwice = new Set<string>();
+export function duplicateKeys(text: string): string[] {
+  const out: string[] = [];
+  const stack: { keys: Set<string>; path: string; key?: string; array: boolean }[] = [];
+  let i = 0;
+  const readString = () => {
+    let s = "";
+    for (i++; i < text.length && text[i] !== '"'; i++) s += text[i] === "\\" ? text[++i] : text[i];
+    i++;
+    return s;
+  };
+  while (i < text.length) {
+    const c = text[i];
+    const top = stack[stack.length - 1];
+    if (c === '"') {
+      const s = readString();
+      let j = i;
+      while (/\s/.test(text[j] ?? "")) j++;
+      if (top && !top.array && text[j] === ":") {
+        if (top.keys.has(s)) out.push(top.path ? `${top.path}.${s}` : s);
+        top.keys.add(s);
+        top.key = s;
+      }
+      continue;
+    }
+    if (c === "{" || c === "[") {
+      const parent = top && !top.array && top.key !== undefined ? (top.path ? `${top.path}.${top.key}` : top.key) : (top?.path ?? "");
+      stack.push({ keys: new Set(), path: parent, array: c === "[" });
+    } else if (c === "}" || c === "]") stack.pop();
+    i++;
+  }
+  return out;
+}
+
 export async function loadConfig(start = process.cwd()): Promise<ResolvedConfig> {
   const root = findConfigRoot(start);
   if (!root) throw new Error(`No ${CONFIG_FILE} found. Run "kbx init" first.`);
-  const cfg = ConfigSchema.parse(JSON.parse(await readFile(path.join(root, CONFIG_FILE), "utf8")));
+  const text = await readFile(path.join(root, CONFIG_FILE), "utf8");
+  for (const d of duplicateKeys(text)) if (!toldTwice.has(d)) toldTwice.add(d), console.warn(`! ${CONFIG_FILE}: "${d.split(".").pop()}" is written twice in ${d.includes(".") ? d.slice(0, d.lastIndexOf(".")) : "the file"}; only the last one is used. Put both into one.`);
+  const cfg = ConfigSchema.parse(JSON.parse(text));
   const workAbs = path.resolve(root, cfg.workDir);
   // --llm <profile> (copied to KBX_LLM before any command runs) or KBX_LLM picks the profile
   const llm = resolveLlmConfig(cfg.llm, process.env.KBX_LLM?.trim() || undefined);

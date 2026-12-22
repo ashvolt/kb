@@ -66,13 +66,36 @@ export interface RecordConfig {
   pageTimeoutMs?: number;
   avoid?: string;
   allowMutations?: boolean;
+  /** Changing requests let through all the same (path globs): calls that only read, or keep the login. */
+  allowPosts?: string[];
   [k: string]: unknown;
+}
+
+/** Every setting record knows: any other name is a typo, said once. */
+const RECORD_KEYS = ["baseUrl", "start", "startTimeoutMs", "path", "apiOrigins", "appOrigins", "roles", "dir", "trace", "har", "video", "screenshots", "values", "valuesInKb", "screenshotsInKb", "maskSelectors", "correlateMs", "settleMs", "readySelector", "busySelectors", "slowMs", "browser", "keepBaseUrl", "testEnvironment", "loginPaths", "loginOrigins", "loggedIn", "authDir", "fullPage", "sampleIds", "maxPagesPerModule", "maxActionsPerPage", "pageTimeoutMs", "avoid", "allowMutations", "allowPosts"] as const;
+let toldUnknown = false;
+
+/** Names in discovery.options.record that kbx does not know, each with the known name it is closest to. */
+export function unknownRecordKeys(rc: Record<string, unknown>): { key: string; meant?: string }[] {
+  const squash = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
+  return Object.keys(rc)
+    .filter((k) => !(RECORD_KEYS as readonly string[]).includes(k))
+    .map((key) => {
+      const k = squash(key);
+      const meant = RECORD_KEYS.find((r) => squash(r) === k) ?? RECORD_KEYS.find((r) => k.length >= 4 && (squash(r).startsWith(k) || k.startsWith(squash(r))));
+      return meant ? { key, meant } : { key };
+    });
 }
 
 export function recordConfig(cfg: ResolvedConfig): RecordConfig & { dirAbs: string } {
   const opts = cfg.discovery.options as Record<string, Record<string, unknown> | undefined>;
   const rt = (opts.runtime ?? opts["discovery.runtime"] ?? {}) as Record<string, unknown>;
   const rc = (opts.record ?? {}) as RecordConfig;
+  const unknown = unknownRecordKeys(rc as Record<string, unknown>);
+  if (unknown.length && !toldUnknown) {
+    toldUnknown = true;
+    for (const u of unknown) console.warn(pc.yellow(`! discovery.options.record.${u.key} is not a kbx setting, so it is not used${u.meant ? `: did you mean ${u.meant}?` : ""}`));
+  }
   const auth = rt.auth as Omit<RoleConf, "name"> | undefined;
   const roles = rc.roles ?? (rt.roles as RoleConf[] | undefined) ?? (auth ? [{ name: "user", ...auth }] : undefined);
   return {
@@ -232,6 +255,7 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
             pageTimeoutMs: rc.pageTimeoutMs,
             fullPage: rc.fullPage,
             allowMutations: rc.allowMutations,
+            allowPosts: rc.allowPosts,
             testEnvironment: rc.testEnvironment,
             browser: rc.browser,
             headless: o.headless,

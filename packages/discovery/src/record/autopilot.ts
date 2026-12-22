@@ -154,6 +154,8 @@ export interface AutopilotOptions extends Omit<RecordOptions, "title" | "drive" 
   avoid?: string;
   /** Let changing requests through: only with testEnvironment. */
   allowMutations?: boolean;
+  /** Changing requests let through all the same (path globs): calls that only read, or keep the login. */
+  allowPosts?: string[];
   testEnvironment?: boolean;
   /** Tests: log in for the person (the prompt is shown all the same). */
   onLogin?: (page: Page) => Promise<void>;

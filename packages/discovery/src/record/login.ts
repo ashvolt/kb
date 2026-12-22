@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import type { Page, Request } from "playwright-core";
 import { login, type RoleLogin } from "../runtime/plugin.js";
-import { saveLogin, slugOf, type BrowserHost } from "../runtime/browser.js";
+import { loginStored, loginSummary, saveLogin, slugOf, type BrowserHost } from "../runtime/browser.js";
 import { globMatch } from "../runtime/routes.js";
 import { CONTINUE_BINDING, loginPromptScript } from "./inject.js";
 
@@ -34,6 +34,8 @@ export interface LoginOptions {
   loggedIn?: string;
   headless?: boolean;
   allowMutations?: boolean;
+  /** Changing requests (POST, PUT …) to let through all the same: path globs ("/api/auth/**"). For calls that only read, or that log in. */
+  allowPosts?: string[];
   pageTimeoutMs?: number;
   /** How long to wait for the person to log in (default 10 minutes). */
   loginTimeoutMs?: number;
@@ -103,6 +105,32 @@ export async function loginWall(page: Page, o: LoginOptions, statuses: number[] 
   return undefined;
 }
 
+/** Paths of logging in and keeping the login: with the app's own backend too (a token exchange after Microsoft's sign-in). */
+const AUTH_PATH = /\/(signin-|signin\b|sign-in|oauth2?\b|oidc\b|saml|tokens?\b|refresh|session\b|sessions\b|login\b|logon\b|sso\b|auth\b|authenticate|authorize|connect\/token|\.auth\/)/i;
+/** Paths of calls that read with a POST: a search, a list, a query, Get… in .NET. */
+const READ_PATH = /\/(search|query|queries|find|lookup|filter|list|count|fetch)(\/|$)/i;
+/** GetOrders, get-orders, get_orders: not getaway. */
+const GET_PATH = /\/[Gg]et([A-Z]|[-_][a-z])[^/]*$/;
+
+/**
+ * May a changing request go through while kbx changes nothing? Logging in and keeping the login, a GraphQL query
+ * (not a mutation), a POST that reads, a known login site, or a path the person allowed (record.allowPosts).
+ */
+export function mayPass(method: string, url: string, body: string | null | undefined, o: Pick<LoginOptions, "allowPosts" | "loginOrigins">): boolean {
+  if (SAFE_METHODS.has(method)) return true;
+  if (isSignOn(url, o.loginOrigins)) return true;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if ((o.allowPosts ?? []).some((g) => globMatch(g, u.pathname))) return true;
+  if (AUTH_PATH.test(u.pathname)) return true;
+  if (method === "POST" && /graphql/i.test(u.pathname)) return !!body && !/(^|"query"\s*:\s*")\s*mutation\b/.test(body.trimStart()) && /\bquery\b|\{/.test(body);
+  return method === "POST" && (READ_PATH.test(u.pathname) || GET_PATH.test(u.pathname));
+}
+
 export const loginFileOf = (o: Pick<LoginOptions, "authDir" | "dir">, role?: string) => path.join(o.authDir ?? path.join(path.dirname(o.dir), "auth"), `${slugOf(role)}.json`);
 
 /**
@@ -141,7 +169,18 @@ export async function ensureLogin(host: BrowserHost, o: LoginOptions, log: (m: s
       if (from && /^https?:$/.test(from.protocol) && from.origin !== base.origin) return true;
       return [from?.pathname ?? "/", to.pathname].some((p) => loginPaths.some((g) => globMatch(g, p))) || isSignOn(req.url(), o.loginOrigins) || /\/(signin-|oauth|oidc|saml|token\b|session\b|login\b|sso\b)/i.test(to.pathname);
     };
-    if (!o.allowMutations) await ctx.route("**/*", (route) => (SAFE_METHODS.has(route.request().method()) || forLogin(route.request()) ? route.continue() : route.abort("blockedbyclient")));
+    const blocked = new Set<string>();
+    if (!o.allowMutations)
+      await ctx.route("**/*", (route) => {
+        const r = route.request();
+        if (SAFE_METHODS.has(r.method()) || forLogin(r) || mayPass(r.method(), r.url(), r.postData(), o)) return route.continue();
+        const key = `${r.method()} ${new URL(r.url()).pathname}`;
+        if (!blocked.has(key)) {
+          blocked.add(key);
+          log(`blocked ${key} while logging in (kbx changes nothing in the app). If the login needs it, allow it: record.allowPosts: ["${new URL(r.url()).pathname}"]`);
+        }
+        return route.abort("blockedbyclient");
+      });
 
     const statuses: number[] = [];
     let ok = 0;
@@ -213,8 +252,13 @@ export async function ensureLogin(host: BrowserHost, o: LoginOptions, log: (m: s
     }
     if (Date.now() >= until) throw new Error(`no login within ${Math.round((o.loginTimeoutMs ?? 600_000) / 60_000)} min (${wall ?? "the app did not stay open"}). If you were logged in, tell kbx how to see it: record.loggedIn, e.g. "text=Sign out"`);
     await quiet();
+    // the app may still be exchanging the code from the login site for its token
+    const stored = await loginStored(ctx, isApp);
     await saveLogin(ctx, saved, isApp);
-    log(`login saved for the next run: ${saved}`);
+    const kept = await loginSummary(saved);
+    log(`login saved for the next run: ${saved} (${kept.text})`);
+    if (!stored && !kept.token)
+      log(`no token or login cookie was found in what the app keeps: if the pages that follow ask for the login again, the app may keep its login in memory only, or a call it needs was blocked (see "blocked" above; record.allowPosts)`);
     return saved;
   } finally {
     await ctx.close().catch(() => {});

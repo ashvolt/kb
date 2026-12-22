@@ -334,7 +334,7 @@ The full example, with screenshots and diagrams, is in [reports/recorder-documen
 - **Saved login:** kept in `.kbx/auth/` (`<role>.json` and `<role>.session.json`) and reused while it works, by `kbx record "…"` too. These files are as good as a password: `.kbx` must stay out of git.
 - **What it does on a page:** opens it, scrolls, opens tabs, menus and dialogs once.
 - **Never:**
-  - submits a form or sends a changing request (they are blocked, and shown as blocked);
+  - submits a form or sends a changing request (they are blocked, and shown as blocked). Let through all the same: logging in and keeping the login with the app's own backend (`/auth/…`, `/token`, `/session`, `/refresh`, `/authenticate`), and POSTs that only read (search, list, query, a GraphQL query, `GetOrders`). Each blocked call is printed once; if the app needs one to read its data or keep the login, allow it: `"allowPosts": ["/api/bootstrap", "/api/*/me/**"]`;
   - clicks anything that matches `avoid` (delete, logout, pay, …).
 - **Pages with an id** (`/documents/:id`): the id comes from a link on a page walked before, or from the app's own list answers (`GET /api/documents`), or from `sampleIds` in the settings.
 - **The report lists every page it could not reach and why:** redirected, needs an id, HTTP error, turned away to the login.

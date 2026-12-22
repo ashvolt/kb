@@ -15,7 +15,7 @@ import type { BrowserContext, Page, Request, Response } from "playwright-core";
 import { login, NEEDS_PLAYWRIGHT, type RoleLogin } from "../runtime/plugin.js";
 import { browserHost, saveLogin, type BrowserHost, type BrowserSetting } from "../runtime/browser.js";
 import { cleanHar } from "./har.js";
-import { isAppUrl, isSignOn } from "./login.js";
+import { isAppUrl, mayPass } from "./login.js";
 import { injectScript, RECORD_BINDING, STATE_BINDING } from "./inject.js";
 import { DataWords, hasSensitive, parseBody } from "./mask.js";
 import { buildRecording, canonicalJson, DETAILS_FILE, newSessionDir, writeSession, type RawCall, type RawEvent, type RecordedSession } from "./session.js";
@@ -80,6 +80,8 @@ export interface RecordOptions {
   host?: BrowserHost;
   /** Block POST/PUT/PATCH/DELETE (recorded as failed "blocked"): the autopilot never changes data. */
   blockMutations?: boolean;
+  /** With blockMutations: changing requests to let through all the same (path globs), besides logging in and POSTs that read. */
+  allowPosts?: string[];
   /** Screenshots of the whole page instead of the viewport. */
   fullPage?: boolean;
 }
@@ -455,8 +457,20 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     await context.exposeBinding(STATE_BINDING, () => stateOf());
     pageScript = injectScript({ panel: o.panel !== false, title: `kbx · ${o.title}`, mode: o.mode === "manual" || !o.drive ? "manual" : "auto", values: readValues });
     await context.addInitScript({ content: pageScript });
-    if (o.blockMutations)
-      await context.route("**/*", (route) => (["GET", "HEAD", "OPTIONS"].includes(route.request().method()) || isSignOn(route.request().url(), o.loginOrigins) ? route.continue() : route.abort("blockedbyclient")));
+    if (o.blockMutations) {
+      const blocked = new Set<string>();
+      await context.route("**/*", (route) => {
+        const r = route.request();
+        if (mayPass(r.method(), r.url(), r.postData(), o)) return route.continue();
+        // said once each: a page that does not load may need one of these to read its data or keep its login
+        const where = new URL(r.url()).pathname;
+        if (!blocked.has(`${r.method()} ${where}`)) {
+          blocked.add(`${r.method()} ${where}`);
+          log(`blocked ${r.method()} ${where} (kbx changes nothing in the app). If it only reads, or keeps the login, allow it: record.allowPosts: ["${where}"]`);
+        }
+        return route.abort("blockedbyclient");
+      });
+    }
 
     // ---- network (only while recording; headers are never kept)
     // what the API returns: its field names, and which words on the screen are data. Answers from before
