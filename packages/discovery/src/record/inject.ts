@@ -17,6 +17,8 @@
  */
 export const RECORD_BINDING = "__kbxRecord";
 export const STATE_BINDING = "__kbxState";
+/** Where the person dragged the panel: kept by kbx (not in the app's storage), so the next page shows it there too. */
+export const PANEL_BINDING = "__kbxPanel";
 
 /** Options the script reads (set as JSON before it). */
 export interface InjectOptions {
@@ -414,7 +416,8 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
 // ------------------------------------------------------------- panel
 if (!OPTS.panel) return;
 let state = { recording: false, paused: false, steps: 0, calls: 0, startedAt: 0 };
-const css = ":host{all:initial}" +
+// the host takes no room and sits in the browser's top layer (popover): no z-index, transform or dialog of the app hides it
+const css = ":host{all:initial !important;display:block !important;position:fixed !important;inset:auto !important;left:0 !important;top:0 !important;width:0 !important;height:0 !important;margin:0 !important;padding:0 !important;border:0 !important;background:none !important;overflow:visible !important}" +
   ".p{position:fixed;z-index:2147483647;right:16px;bottom:16px;width:260px;font:12px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;color:#1f2328;background:#fff;border:2px solid #d0d7de;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18);user-select:none}" +
   ".p.rec{border-color:#cf222e}.p.dot{width:32px;height:32px;border-radius:50%;overflow:hidden;cursor:pointer}" +
   ".h{display:flex;align-items:center;gap:6px;padding:6px 8px;cursor:move;border-bottom:1px solid #eaeef2}.h b{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
@@ -426,6 +429,7 @@ const css = ":host{all:initial}" +
 const mount = () => {
   if (host && host.isConnected) return;
   host = document.createElement("kbx-recorder");
+  host.setAttribute("popover", "manual");
   const root = host.attachShadow({ mode: "closed" });
   root.innerHTML = "<style>" + css + "</style>" +
     "<div class=p><div class=h><span class=r></span><b></b><span class=x title='Collapse'>–</span></div>" +
@@ -437,6 +441,33 @@ const mount = () => {
   document.documentElement.appendChild(host);
   const p = root.querySelector(".p"), title = root.querySelector("b"), count = root.querySelector(".c"), m = root.querySelector(".m"), input = root.querySelector("input");
   title.textContent = OPTS.title;
+  // on top of the top layer: again when the app opens a dialog or popup of its own
+  let layered = -1;
+  const lift = () => { try { if (host.matches(":popover-open")) host.hidePopover(); host.showPopover(); } catch (e) {} };
+  const others = () => document.querySelectorAll("dialog[open], :popover-open").length - (host.matches(":popover-open") ? 1 : 0);
+  // while the app shows a modal dialog everything outside it is inert, even the top layer: the panel goes inside it, and back out after
+  const home = () => {
+    let modal = null;
+    try { const all = document.querySelectorAll("dialog:modal"); modal = all.length ? all[all.length - 1] : null; } catch (e) {}
+    const to = modal || document.documentElement;
+    if (to && host.parentNode !== to) { to.appendChild(host); lift(); }
+  };
+  lift();
+  home();
+  layered = others();
+  // the panel's clicks, keys and drags are its own: the app (a menu that closes on an outside click) never sees them
+  for (const t of ["click", "dblclick", "pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "keydown", "keyup", "keypress", "input", "focusin", "focusout", "wheel", "contextmenu"]) host.addEventListener(t, (e) => e.stopPropagation());
+  // always inside the window, wherever it was dragged, also after the window got smaller
+  const place = (x, y) => {
+    const r = p.getBoundingClientRect(), w = r.width || 260, hh = r.height || 90;
+    x = Math.min(Math.max(0, x), Math.max(0, innerWidth - w));
+    y = Math.min(Math.max(0, y), Math.max(0, innerHeight - hh));
+    p.style.left = x + "px"; p.style.top = y + "px"; p.style.right = "auto"; p.style.bottom = "auto";
+    return { x: Math.round(x), y: Math.round(y) };
+  };
+  const keep = (pos) => { try { window.__kbxPanel && window.__kbxPanel(pos); } catch (e) {} };
+  try { if (window.__kbxPanel) window.__kbxPanel().then((pos) => { if (pos && typeof pos.x === "number") place(pos.x, pos.y); }, () => {}); } catch (e) {}
+  addEventListener("resize", () => { if (p.style.left) place(parseFloat(p.style.left), parseFloat(p.style.top)); });
   const btn = (a) => root.querySelector("[data-a=" + a + "]");
   const paint = () => {
     p.classList.toggle("rec", state.recording && !state.paused);
@@ -456,7 +487,8 @@ const mount = () => {
   };
   root.addEventListener("click", (e) => {
     const b = e.target.closest && e.target.closest("[data-a]");
-    if (p.classList.contains("dot")) { p.classList.remove("dot"); return; }
+    if (p.dataset.dragged) return;
+    if (p.classList.contains("dot")) { p.classList.remove("dot"); if (p.style.left) place(parseFloat(p.style.left), parseFloat(p.style.top)); return; }
     if (e.target.classList && e.target.classList.contains("x")) { p.classList.add("dot"); return; }
     if (!b || b.disabled) return;
     const a = b.dataset.a;
@@ -465,27 +497,48 @@ const mount = () => {
     act(a);
   });
   input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { if (input.value.trim()) act("mark", input.value.trim()); input.value = ""; m.classList.remove("on"); } });
-  // drag by the title line
-  const h = root.querySelector(".h");
-  h.addEventListener("pointerdown", (e) => {
-    if (e.target.classList.contains("x")) return;
-    const r = p.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
-    const move = (ev) => { p.style.left = Math.max(0, ev.clientX - dx) + "px"; p.style.top = Math.max(0, ev.clientY - dy) + "px"; p.style.right = "auto"; p.style.bottom = "auto"; };
-    const up = () => { removeEventListener("pointermove", move, true); removeEventListener("pointerup", up, true); };
-    addEventListener("pointermove", move, true); addEventListener("pointerup", up, true);
+  // drag by the title line (or the collapsed dot); the pointer stays with the panel, also over the app's frames
+  const head = root.querySelector(".h");
+  const drag = (el) => el.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || (e.target.classList && e.target.classList.contains("x"))) return;
+    // the title line, or the whole dot when collapsed: buttons and the step name keep their clicks
+    if (!p.classList.contains("dot") && !(e.target === head || head.contains(e.target))) return;
+    const r = p.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, x0 = e.clientX, y0 = e.clientY;
+    let moved = false;
+    const move = (ev) => {
+      if (!moved && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 3) { moved = true; try { el.setPointerCapture(e.pointerId); } catch (err) {} }
+      if (moved) place(ev.clientX - dx, ev.clientY - dy);
+    };
+    const up = (ev) => {
+      removeEventListener("pointermove", move, true); removeEventListener("pointerup", up, true); removeEventListener("pointercancel", up, true);
+      if (moved) { keep(place(ev.clientX - dx, ev.clientY - dy)); p.dataset.dragged = "1"; setTimeout(() => delete p.dataset.dragged, 0); }
+    };
+    addEventListener("pointermove", move, true); addEventListener("pointerup", up, true); addEventListener("pointercancel", up, true);
   });
+  drag(p);
   addEventListener("keydown", (e) => {
     if (!e.ctrlKey || !e.altKey) return;
     if (e.key.toLowerCase() === "r") { e.preventDefault(); act(state.recording ? "stop" : "start"); }
     if (e.key.toLowerCase() === "m" && state.recording) { e.preventDefault(); m.classList.add("on"); input.focus(); }
   }, true);
-  const poll = async () => { try { const s = await window.__kbxState(); if (s) state = s; } catch (e) {} paint(); };
+  setInterval(() => { if (host.isConnected) home(); }, 250);
+  const poll = async () => {
+    try { const s = await window.__kbxState(); if (s) state = s; } catch (e) {}
+    paint();
+    home();
+    const n = others();
+    if (n !== layered || !host.matches(":popover-open")) { lift(); layered = others(); }
+  };
   poll();
   setInterval(poll, 1000);
 };
 if (document.documentElement) mount(); else document.addEventListener("DOMContentLoaded", mount);
 // apps that replace the whole document element (rare) lose the panel: put it back
-new MutationObserver(() => { if (host && !host.isConnected) mount(); }).observe(document, { childList: true });
+// and apps that clear what is beside their body: put it back as well
+const back = new MutationObserver(() => { if (host && !host.isConnected) mount(); });
+back.observe(document, { childList: true });
+if (document.documentElement) back.observe(document.documentElement, { childList: true });
+setInterval(() => { if (host && !host.isConnected) mount(); }, 1000);
 `;
 
 /**

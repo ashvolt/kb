@@ -16,7 +16,7 @@ import { login, NEEDS_PLAYWRIGHT, type RoleLogin } from "../runtime/plugin.js";
 import { browserHost, saveLogin, type BrowserHost, type BrowserSetting } from "../runtime/browser.js";
 import { cleanHar } from "./har.js";
 import { isAppUrl, mayPass } from "./login.js";
-import { injectScript, RECORD_BINDING, STATE_BINDING } from "./inject.js";
+import { injectScript, PANEL_BINDING, RECORD_BINDING, STATE_BINDING } from "./inject.js";
 import { DataWords, hasSensitive, parseBody } from "./mask.js";
 import { buildRecording, canonicalJson, DETAILS_FILE, newSessionDir, writeSession, type RawCall, type RawEvent, type RecordedSession } from "./session.js";
 
@@ -455,6 +455,12 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
       return undefined;
     });
     await context.exposeBinding(STATE_BINDING, () => stateOf());
+    // where the panel was dragged: the same place on the next page and in a new tab
+    let panelAt: { x: number; y: number } | null = null;
+    await context.exposeBinding(PANEL_BINDING, (_src, pos?: { x?: unknown; y?: unknown }) => {
+      if (pos && typeof pos.x === "number" && typeof pos.y === "number" && Number.isFinite(pos.x) && Number.isFinite(pos.y)) panelAt = { x: Math.round(pos.x), y: Math.round(pos.y) };
+      return panelAt;
+    });
     pageScript = injectScript({ panel: o.panel !== false, title: `kbx · ${o.title}`, mode: o.mode === "manual" || !o.drive ? "manual" : "auto", values: readValues });
     await context.addInitScript({ content: pageScript });
     if (o.blockMutations) {
