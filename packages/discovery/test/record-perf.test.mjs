@@ -112,7 +112,7 @@ $("go").onclick = async () => {
         await c.page.waitForTimeout(300);
         await c.page.click("#go");
         await c.page.waitForSelector("#out p");
-        await c.page.waitForTimeout(1500);
+        await c.page.waitForTimeout(3000);
         await c.settle();
       },
     });

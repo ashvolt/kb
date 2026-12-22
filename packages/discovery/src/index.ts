@@ -44,3 +44,4 @@ export { DEFAULT_SLA, causesOf, levelOf, repeatedCalls, serialChain, slaMarkdown
 export { DECISIONS_FILE, FINDING_STATUSES, LEVELS, REPORTS_DIR, findingId, rankOf, readDecisions, reportsDir, writeDecisions, type Decision, type Decisions, type FindingStatus, type Level, type ReportName } from "./reports/decisions.js";
 export { perfOf, QUIET_MS } from "./record/perf.js";
 export { UNSUPPORTED, copiedBlocks, cycles, debtMarkdown, debtReport, gitChurn, importsOf, resolveImport, type DebtFinding, type DebtKind, type DebtReport, type Effort } from "./reports/debt.js";
+export { POPULAR_NPM, POPULAR_PYPI, SECRET_PATTERNS, findSecrets, lockedPackages, obfuscation, readScannerFile, securityMarkdown, securityReport, securitySummary, typosquatOf, type ImportedFinding, type SecurityFinding, type SecurityKind, type SecurityReport } from "./reports/security.js";

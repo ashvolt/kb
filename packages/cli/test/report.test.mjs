@@ -74,3 +74,33 @@ test("kbx debt: findings from the code, nothing sent without --online, a decisio
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("kbx security: full report on this machine only, counts in the KB, a scanner's results added, --share", { timeout: 60_000 }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "kbx-sec-"));
+  const kbx = (...args) => run(process.execPath, [BIN, ...args], { cwd: dir, env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" }, timeout: 30_000 });
+  const { existsSync } = await import("node:fs");
+  try {
+    await writeFile(path.join(dir, "kbx.config.json"), JSON.stringify({ repo: "." }));
+    await mkdir(path.join(dir, "kb"), { recursive: true });
+    await writeFile(path.join(dir, "kb", "kb.yaml"), "spec: 0.1.6\nproduct: shop\n");
+    await mkdir(path.join(dir, "src"), { recursive: true });
+    await writeFile(path.join(dir, "src", "loader.js"), "eval(atob(x));\n");
+    await writeFile(path.join(dir, "scan.sarif"), JSON.stringify({ runs: [{ tool: { driver: { name: "Semgrep" } }, results: [{ ruleId: "r1", level: "error", message: { text: "unsafe query" } }] }] }));
+    const out = await kbx("security", "--import", "scan.sarif");
+    assert.match(out.stdout, /nothing sent anywhere; from Semgrep/);
+    assert.match(out.stdout, /runs a decoded string as code/);
+    assert.ok(existsSync(path.join(dir, ".kbx", "reports", "security.md")));
+    assert.ok(!existsSync(path.join(dir, "kb", "_reports", "security.md")), "not in the KB without --share");
+    const sum = JSON.parse(await readFile(path.join(dir, "kb", "_reports", "security-summary.json"), "utf8"));
+    assert.deepEqual(sum.counts, { critical: 0, high: 2, medium: 0, low: 0 });
+    // the scanner's results are kept for the next run
+    const r = JSON.parse((await kbx("security", "--json")).stdout);
+    assert.deepEqual(r.imported, ["Semgrep"]);
+    await kbx("security", "set", r.findings[0].id, "--status", "accepted");
+    const shared = await kbx("security", "--share");
+    assert.match(shared.stdout, /commit it only if everyone with the repository may read that/);
+    assert.match(await readFile(path.join(dir, "kb", "_reports", "security.md"), "utf8"), /status:\*\* accepted/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

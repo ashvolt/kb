@@ -54,6 +54,8 @@ export const STEP_VERSIONS = {
   sla: "1.0.0",
   /** kbx debt: the technical debt report from the code (packages, files, circles, copies, notes, tests) */
   debt: "1.0.0",
+  /** kbx security: the security report (secrets by place, packages, obfuscation, access checks, OSV, other scanners) */
+  security: "1.0.0",
   /** llm: providers, routing, concurrency, retries */
   llm: "1.2.0",
 } as const;

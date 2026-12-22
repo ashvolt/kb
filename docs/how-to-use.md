@@ -629,7 +629,32 @@ It checks: packages in `package.json` that no file imports (in a workspace, an i
 
 Decisions work as in the speed report: `kbx debt set DEBT-1a2b3c4d --status accepted --note "…"`, `--level low`, `--status fixed`. Python, Java and other languages are read for large files, copies and notes; their packages are not checked yet.
 
-### 5.22 Versions and logs
+### 5.22 Security report (kbx security)
+
+```bash
+kbx security
+kbx security --online                 # also known vulnerabilities from OSV.dev
+kbx security --import results.sarif   # add your scanner's results
+```
+
+It reads the code, the package files and the lockfile on this machine, with no model and without the network. **The full report stays on this machine**, in `.kbx/reports/security.md` (not committed): it says where problems are. The KB gets only the counts, in `kb/_reports/security-summary.json`. Secrets are reported as their kind, file and line, never their value. It is not an antivirus and not a penetration test: it points at what a person should look at.
+
+| Level | When |
+|---|---|
+| Critical | a secret or private key (AWS, GitHub, Stripe live, Google, Slack, npm, private key blocks…) in a file git tracks; an install script that downloads or runs something from outside |
+| High | a package name one letter off a popular one (`lodahs`); a download over plain http; code that runs a decoded string (`eval(atob(…))`); an endpoint that changes data with no access check in its handler; a `.env` file in git; a known vulnerability |
+| Medium | packages that run a script when installed; packages from git or a tarball; a secret in a file git does not track; long encoded strings in code |
+| Low | packages from a registry other than npm's; endpoints that read data with no access check; password-like values in tests and example files |
+
+Access checks: an endpoint is judged only when the scan found checks in other endpoints' handlers. A check in a middleware or router is not seen: accept such a finding with a note.
+
+**Known vulnerabilities, only when you ask:** `kbx security --online` asks OSV.dev about the exact versions in the lockfile. Only public package names and versions are sent; packages from your company's registry are not. Later runs keep the answers, with their date.
+
+**Your company's scanner:** `kbx security --import results.sarif` adds the results of Snyk, Semgrep, CodeQL, Trivy or any tool that writes SARIF, and `npm audit --json > audit.json` files. They are kept on this machine and replaced when the same tool is imported again.
+
+`kbx security --share` also writes the full report to `kb/_reports/security.md`, to commit it. Do it only if everyone who can read the repository may know where the problems are. Decisions work as in the other reports (`kbx security set SEC-… --status accepted --note "…"`) and are kept by id only.
+
+### 5.23 Versions and logs
 
 - `kbx version` prints the tool version, its commit, and each step's version.
 - Every run is logged in `.kbx/runs.jsonl`; `--debug` writes a step-by-step log to `.kbx/logs/`.

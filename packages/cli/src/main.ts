@@ -620,7 +620,8 @@ Building a KB for an existing application, step by step (kbx status shows where 
 
 Reports, each with its own levels (critical, high, medium, low):
   kbx sla           speed: slow API calls and screens, failures, likely causes, a fix
-  kbx debt          technical debt: packages, large files, circular imports, copied code, untested workflows`,
+  kbx debt          technical debt: packages, large files, circular imports, copied code, untested workflows
+  kbx security      signs of risk: secrets (place only), install scripts, typosquats, obfuscated code, access checks`,
 );
 registerRecordCommands(program, (cfg, store, plugins, options) => runPlugins(cfg, store, plugins, options));
 
