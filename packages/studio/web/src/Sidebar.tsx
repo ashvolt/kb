@@ -112,8 +112,8 @@ export function Sidebar({ onNew }: { onNew: () => void }) {
         <span className="count">{docs.filter((d) => !BOOK.has(d.name)).length}</span>
       </button>
       {docsOpen && docs.filter((d) => !BOOK.has(d.name)).map(docEntry)}
-      {/* one link per tree: the tree view shows its folders and pages itself */}
-      {layouts.map((l) => (
+      {/* one link per tree the KB uses (in kb.yaml layouts, or already written): the tree view shows its folders and pages itself */}
+      {layouts.filter((l) => l.inKb || l.written).map((l) => (
         <a key={l.name} className={route[0] === "tree" && route[1] === l.name ? "nav active" : "nav"} href={href("tree", l.name)} title={`kb/${l.dir}${l.inKb ? "" : " (not in kb.yaml layouts: kbx docs does not write it yet)"}`}>
           {l.name.toUpperCase()} tree {!l.inKb && <span className="count">not in kb.yaml</span>}
         </a>

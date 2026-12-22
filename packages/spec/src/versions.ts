@@ -43,7 +43,7 @@ export const STEP_VERSIONS = {
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
   sections: "1.2.0",
   /** studio: the browser editor */
-  studio: "1.10.0",
+  studio: "1.10.1",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */
   record: "2.5.3",
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */

@@ -31,7 +31,6 @@ D:\work\my-app-kb\
     intake\                             optional: your BRDs, notes, transcripts
     kb\                                 kbx writes it: the knowledge base
         _docs\                          kbx writes it: BRDs and TDDs, specs, HLD, LLD, UI spec, test strategy, openapi.json
-        _sdlc\                          kbx writes it: the 00–15 documentation tree
 ```
 
 ---
@@ -291,7 +290,7 @@ The order matters, because each step uses what the ones before it found:
 | 10 | in `C:\tools\kb`: `git pull`, `pnpm install`, `pnpm build` | the newest kbx |
 | 11 | `kbx connect` | settings checked: Kiro writer and critic reachable, browser found |
 | 12 | `kbx map` | pages, APIs, data, services from the code |
-| 13 | `kbx export openapi` (and `kbx docs --layout sdlc` if you want the 00–15 tree) | first documents and `openapi.json` |
+| 13 | `kbx docs`, `kbx export openapi` | first documents and `openapi.json` |
 | 14 | `kbx verify`, `kbx check` | each page checked against the code |
 | 14b | `kbx debt` | technical debt report |
 | 14c | `kbx security` | security report (stays on this machine; the KB gets counts) |
@@ -411,12 +410,11 @@ Check that the counts look like your application:
 ### Step 13. Write the documents and the API description
 
 ```powershell
-kbx docs --layout sdlc
+kbx docs
 kbx export openapi
 ```
 
 - `kb\_docs\` gets the composed documents, listed in Step 25.
-- `kb\_sdlc\` gets the documentation tree, folders `00-Home` to `15`, with the documents placed where they belong.
 - `kb\_docs\openapi.json` describes every API: parameters, request body fields, the server's checks, and responses.
   - If the team already has an OpenAPI or Swagger file, compare it with the code: `kbx export openapi --compare path\to\openapi.json`.
 
@@ -786,7 +784,6 @@ This step sends code to Kiro: excerpts, with secret-shaped values masked. `.env`
 
 ```powershell
 kbx book
-kbx docs --layout sdlc     # only if you want the 00–15 documentation tree as files
 ```
 
 `kbx book` reuses every answer Kiro gave before; only what changed is written again.
@@ -838,13 +835,7 @@ kbx export report FLOW-<id>           # one workflow report (ids: kbx studio, Ru
 
 The files are written to `D:\work\my-app-kb\.kbx\exports\` (not committed). `--out <folder>` writes them elsewhere. They use the masked values from the KB. `kbx export report FLOW-<id> --real` puts the real values in, from this machine's recording: keep such a file on this machine.
 
-The same content, arranged as the 00–15 documentation tree, is in `kb\_sdlc\`. To read it in the studio, click **SDLC** under **Documentation trees** in the left menu; the folders are in the tree beside the page. The studio builds every page from the KB as it is now, so you don't have to run `kbx docs` first. In the tree:
-
-- **Pages with no mark** are built from the KB. When part of a page is empty, a yellow box names the kind of KB page that is missing and the command that adds it, for example "Persona: kbx interview (people questions)".
-- **"doc"** marks a composed document such as the BRD or HLD, also built from the KB.
-- **"people"** marks folders written by people, because kbx can't find that content in code. Open the folder and click **+ Add page here**. The new page starts as a copy of the folder's template, and the folder's README lists it.
-- **"template", "sample" and "page"** open with an **Edit** button. Saving writes the file in `kb\_sdlc\`.
-- **Edit layout** (or **Edit template** on a document) opens the page's template as text, so you can change headings, wording and which tables it shows. Saving writes the KB's own copy in `kb\_templates\`, used from then on; **Back to built-in** removes it. The content still comes from the KB.
+In the studio, **Edit template** on a document opens its template as text, so you can change headings, wording and which tables it shows. Saving writes the KB's own copy in `kb\_templates\`, used from then on; **Back to built-in** removes it. The content still comes from the KB.
 
 ### Step 26. Commit the KB
 
