@@ -112,3 +112,13 @@ How the application is built, for architects and developers: the [Application TD
 gaps: questions
 empty: "_No open question, and every document section has something to be written from._"
 ```
+
+## E. Glossary
+
+The words of this product and what they mean in it. `kbx book` defines the words of its data and roles from what the knowledge base shows; words people defined (`kbx ask`, the interview, the studio) are kept as they wrote them. Correct a definition on its page.
+
+```kbx
+table: Term
+columns: [title, summary]
+empty: "_No glossary yet: run kbx book with a model, or add words with kbx ask._"
+```

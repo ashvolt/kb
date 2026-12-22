@@ -2,8 +2,9 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { SUMMARY_PLACEHOLDER, getAutoBlock, setAutoBlock, type KbNode, type KbStore } from "@kbx/spec";
 import { concurrencyOf, mapPool, type LlmProvider } from "@kbx/llm";
+import { audienceOf, glossaryNote, glossaryOf, voiceProblem, withVoice, type GlossaryTerm } from "./voice.js";
 
-const SYSTEM = `You write entries for a software knowledge base read by managers, business analysts, QA and developers.
+const SYSTEM = `You write entries for a software knowledge base.
 Write a plain-language summary of ONE item from an application: what it does for the user or the business, who uses it, and anything notable (validation, permissions, side effects) that is visible in the code.
 Rules:
 - 2 to 4 sentences. No headings, no bullet points, no code.
@@ -15,6 +16,9 @@ Rules:
 - Use the product's own terms (page names, field names) rather than technical identifiers where possible.
 - No guessing words ("likely", "probably", "presumably"): if the code does not show it, leave it out.
 - Start directly with the summary: no preamble, no links.`;
+
+/** The summary's writer, in the voice of the page's readers (business pages: no code names; code pages: exact names). */
+export const summarySystem = (type: KbNode["fm"]["type"]) => withVoice(SYSTEM, audienceOf(type));
 
 const MAX_SNIPPET_LINES = 120;
 /** 2 to 4 sentences fit well inside this; a model that rambles is cut off early (on a CPU a token is ~0.2 s). */
@@ -45,6 +49,7 @@ export async function enrichSummaries(opts: {
 }): Promise<EnrichReport> {
   const { nodes } = await opts.store.loadAll();
   const report: EnrichReport = { enriched: [], skipped: [], failed: [] };
+  const glossary = glossaryOf(nodes);
   const targets = nodes.filter((n) => {
     if (opts.only && !opts.only.includes(n.fm.id)) return false;
     // a source document is not part of the app: the writer would only see its file name and guess
@@ -64,14 +69,18 @@ export async function enrichSummaries(opts: {
   const results = await mapPool(targets, concurrencyOf(opts.llm), async (n): Promise<Outcome> => {
     opts.onProgress?.(n.fm.id, ++i, targets.length);
     try {
-      const prompt = await buildPrompt(n, opts.repo);
-      let text = cleanSummary(await opts.llm.complete({ system: SYSTEM, prompt, maxTokens: MAX_ANSWER_TOKENS }));
+      const prompt = await buildPrompt(n, opts.repo, glossary);
+      const system = summarySystem(n.fm.type);
+      const audience = audienceOf(n.fm.type);
+      let text = cleanSummary(await opts.llm.complete({ system, prompt, maxTokens: MAX_ANSWER_TOKENS }));
       if (!text) return { id: n.fm.id, skipped: true };
-      let problem = summaryProblem(text);
+      let problem = summaryProblem(text) ?? voiceProblem(text, audience, [n.fm.title]);
       if (problem) {
         // one repair round: the model sees why its answer was refused (else the same refusal comes back every run)
         const retry = `${prompt}\n\nYour previous answer was refused (${problem}):\n${text.slice(0, 1500)}\n\nWrite the corrected summary now: state only what the code and facts show.`;
-        text = cleanSummary(await opts.llm.complete({ system: SYSTEM, prompt: retry, maxTokens: MAX_ANSWER_TOKENS }));
+        const again = cleanSummary(await opts.llm.complete({ system, prompt: retry, maxTokens: MAX_ANSWER_TOKENS }));
+        // code names left in a business summary after the second try: still better than none
+        if (again && (!summaryProblem(again) || summaryProblem(text))) text = again;
         problem = text ? summaryProblem(text) : "an empty answer";
       }
       if (problem) return { id: n.fm.id, error: `answer not used: ${problem}` };
@@ -114,7 +123,7 @@ export function summaryProblem(text: string): string | undefined {
   return undefined;
 }
 
-async function buildPrompt(n: KbNode, repo: string): Promise<string> {
+async function buildPrompt(n: KbNode, repo: string, glossary: GlossaryTerm[] = []): Promise<string> {
   // endpoints: show the path as the code writes it (/orders/:id), not the normalised id form (/orders/:param)
   const { path: norm, rawPath } = n.fm.attrs as { path?: unknown; rawPath?: unknown };
   const asWritten = (s: string) => (typeof norm === "string" && typeof rawPath === "string" && norm ? s.split(norm).join(rawPath) : s);
@@ -133,6 +142,8 @@ async function buildPrompt(n: KbNode, repo: string): Promise<string> {
     const end = Math.min(Number(b), start + MAX_SNIPPET_LINES);
     parts.push(`Code from ${file} lines ${a}-${end}:\n\`\`\`\n${src.split(/\r?\n/).slice(start, end).join("\n")}\n\`\`\``);
   }
+  const words = glossaryNote(parts.join("\n"), glossary);
+  if (words) parts.push(words);
   parts.push("Write the summary now.");
   return parts.join("\n\n");
 }

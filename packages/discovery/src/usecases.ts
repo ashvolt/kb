@@ -4,6 +4,7 @@ import { concurrencyOf, mapPool, type LlmProvider } from "@kbx/llm";
 import { normalizeRoutePath } from "./static/facts.js";
 import type { Draft } from "./static/derive.js";
 import { componentSpecLines } from "./static/render.js";
+import { glossaryNote, glossaryOf, withVoice } from "./voice.js";
 
 /**
  * Generator steps for documents: a use case per feature (actor, preconditions, main flow,
@@ -74,7 +75,7 @@ export async function writeUseCases(o: { store: KbStore; llm: Llm; force?: boole
     }
     const prompt = useCasePrompt(f, facts, roles);
     facts.text = prompt;
-    await step(o, report, f, USECASE_BLOCK, "Use case", USECASE_SYSTEM, prompt, 900, (raw) => {
+    await step({ ...o, nodes }, report, f, USECASE_BLOCK, "Use case", USECASE_SYSTEM, prompt, 900, (raw) => {
       const uc = parseUseCase(raw);
       const problem = useCaseProblem(uc, facts, roles);
       if (problem) throw new Error(`answer not used: ${problem}`);
@@ -109,7 +110,7 @@ export async function writeOverview(o: { store: KbStore; llm: Llm; force?: boole
     .filter(Boolean)
     .join("\n\n")
     .slice(0, MAX_INPUT);
-  await step(o, report, product, OVERVIEW_BLOCK, "What the system does", OVERVIEW_SYSTEM, prompt, 600, (raw) => {
+  await step({ ...o, nodes }, report, product, OVERVIEW_BLOCK, "What the system does", withVoice(OVERVIEW_SYSTEM, "business"), prompt, 600, (raw) => {
     const text = raw.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
     const problem = overviewProblem(text);
     if (problem) throw new Error(`answer not used: ${problem}`);
@@ -138,16 +139,19 @@ async function inOrder<T>(llm: Llm, items: T[], report: NarrativeReport, fn: (it
 }
 
 async function step(
-  o: { store: KbStore; llm: Llm; force?: boolean },
+  o: { store: KbStore; llm: Llm; force?: boolean; nodes?: KbNode[] },
   report: NarrativeReport,
   n: KbNode,
   block: string,
   heading: string,
   system: string,
-  prompt: string,
+  facts: string,
   maxTokens: number,
   accept: (raw: string) => string,
 ) {
+  // the product's words its facts use, as the glossary defines them: the same word for the same thing on every page
+  const words = o.nodes ? glossaryNote(facts, glossaryOf(o.nodes)) : "";
+  const prompt = words ? `${facts}\n\n${words}` : facts;
   const prev = readStamped(n.body, block, heading);
   if (prev === "human") return void report.kept.push({ id: n.fm.id, why: `you own the ${heading.toLowerCase()} (markers removed)` });
   if (prev && prev.out !== hash(prev.text)) return void report.kept.push({ id: n.fm.id, why: "edited by hand" });
@@ -381,7 +385,7 @@ export async function writeComponentSpecs(o: { store: KbStore; llm: Llm; force?:
   await inOrder(o.llm, targets, report, async ({ n, facts }, report) => {
     o.onProgress?.(n.fm.id, ++i, targets.length);
     const prompt = `${facts.slice(0, MAX_INPUT)}\n\nWrite the description now.`;
-    await step(o, report, n, UISPEC_BLOCK, "How it works", UISPEC_SYSTEM, prompt, 600, (raw) => {
+    await step({ ...o, nodes }, report, n, UISPEC_BLOCK, "How it works", UISPEC_SYSTEM, prompt, 600, (raw) => {
       const text = raw.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
       const problem = componentSpecProblem(text, facts);
       if (problem) throw new Error(`answer not used: ${problem}`);

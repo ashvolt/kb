@@ -27,6 +27,8 @@ import { NODE_TYPE_NAMES, getAutoBlock, type KbNode, type NodeType } from "@kbx/
  *   from: sources                    # sources | kb | code: what the generator may use
  *   of: this                         # this (the per-node template's node) | product
  *   format: prose                    # prose | list
+ *   for: business                    # business | technical: its readers (default: technical in tdd, hld
+ *                                    #   and lld templates, else business)
  *   ```
  * `kbx discover -p docs` reads every fill of the templates in the manifest and writes the blocks.
  * Business facts come only from sources (documents, interview answers); what none states is written
@@ -42,6 +44,8 @@ export interface FillSpec {
   from: FillFrom;
   of: "this" | "product";
   format: "prose" | "list";
+  /** Its readers: business people (no code names) or developers. Unset: by the template (tdd, hld, lld: technical). */
+  for?: "business" | "technical";
   /** from: sources: words one of the supporting quotes must contain (any; case and endings ignored), so a real sentence that does not answer the section is not used. */
   cues: string[];
 }
@@ -126,7 +130,9 @@ export function fillSpec(spec: Record<string, unknown>): FillSpec {
   if (!ask) throw new Error(`fill ${key}: needs an ask (what the section must say)`);
   const cues = spec.cues === undefined ? [] : Array.isArray(spec.cues) ? spec.cues.map((c) => String(c).trim().toLowerCase()).filter(Boolean) : null;
   if (!cues) throw new Error(`fill ${key}: cues must be a list of words`);
-  return { key, heading, ask, from: from as FillFrom, of, format, cues };
+  const readers = spec.for === undefined ? undefined : String(spec.for);
+  if (readers !== undefined && readers !== "business" && readers !== "technical") throw new Error(`fill ${key}: for must be business or technical (got "${readers}")`);
+  return { key, heading, ask, from: from as FillFrom, of, format, cues, ...(readers ? { for: readers as "business" | "technical" } : {}) };
 }
 
 /** Every fill in a template, in order. Bad blocks are skipped here; rendering reports them. */

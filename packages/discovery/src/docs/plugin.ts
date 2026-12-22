@@ -10,6 +10,7 @@ import { chunkText, extractText } from "../intake/text.js";
 import { quoteSupport } from "../intake/extract.js";
 import { INTERVIEW_FILE } from "../interview/interview.js";
 import { readRepoFacts, stackTable, type RepoFacts } from "./repo.js";
+import { glossaryNote, glossaryOf, voiceProblem, withVoice, type Audience, type GlossaryTerm } from "../voice.js";
 
 /**
  * Document sections (spec §6.3). The templates in the manifest declare, with `fill` blocks, the sections
@@ -74,7 +75,12 @@ interface Corpus {
 interface Job {
   node: KbNode;
   fill: FillSpec;
+  /** Who reads the section: the fill's own `for`, else by its template (tdd, hld, lld: developers). */
+  audience: Audience;
 }
+
+/** The readers of a template's sections when a fill does not say. */
+export const templateAudience = (name: string): Audience => (/^(tdd|hld|lld)(-|$)/.test(name) ? "technical" : "business");
 
 interface Outcome {
   job: Job;
@@ -99,6 +105,7 @@ export const docsPlugin = definePlugin({
     const repo = await readRepoFacts(ctx.repo);
     const corpus = await readCorpus(ctx, nodes, warnings);
     const claims = await readClaims(ctx.kb.root);
+    const glossary = glossaryOf(nodes);
 
     let llm: LlmProvider | undefined;
     try {
@@ -111,7 +118,7 @@ export const docsPlugin = definePlugin({
     let done = 0;
     const outcomes = await mapPool(jobs, llm ? concurrencyOf(llm) : 1, async (job): Promise<Outcome> => {
       ctx.progress?.(`docs: section ${++done}/${jobs.length} ${job.fill.heading} (${job.node.fm.title})`);
-      return writeSection(job, { g, repo, corpus, claims, llm, force: !!o.force, minSupport: o.minSupport ?? 0.8 });
+      return writeSection(job, { g, repo, corpus, claims, llm, glossary, force: !!o.force, minSupport: o.minSupport ?? 0.8 });
     });
 
     // ---- drafts: every page with sections, so its open questions are kept current
@@ -171,7 +178,7 @@ async function collectJobs(kb: KbStore, g: Graph, only: string[] | undefined, wa
         const k = `${node.fm.id}|${fill.key}`;
         if (seen.has(k)) continue;
         seen.add(k);
-        jobs.push({ node, fill });
+        jobs.push({ node, fill, audience: fill.for ?? templateAudience(t.name) });
       }
     }
   }
@@ -233,7 +240,7 @@ export async function writtenSections(o: { kb: KbStore; repo: string; workDir: s
 
 async function writeSection(
   job: Job,
-  env: { g: Graph; repo: RepoFacts; corpus: Corpus[]; claims?: Claims; llm?: LlmProvider; force: boolean; minSupport: number },
+  env: { g: Graph; repo: RepoFacts; corpus: Corpus[]; claims?: Claims; llm?: LlmProvider; glossary?: GlossaryTerm[]; force: boolean; minSupport: number },
 ): Promise<Outcome> {
   const { node, fill } = job;
   const block = fillBlock(fill.key);
@@ -245,8 +252,8 @@ async function writeSection(
   if (prev && prev.out !== hash(prev.text)) return { job, status: "kept", why: "edited by hand", content: asIs };
 
   const facts = factsFor(job, env);
-  const system = fill.from === "sources" ? SYSTEM_SOURCES : SYSTEM_KB;
-  const prompt = sectionPrompt(job, facts);
+  const system = withVoice(fill.from === "sources" ? SYSTEM_SOURCES : SYSTEM_KB, job.audience);
+  const prompt = sectionPrompt(job, facts, env.glossary);
   const inputs = hash(`${DOCS_PROMPT_VERSION}\n${system}\n${prompt}`);
   // a TBD note says nothing new while its inputs are unchanged; its question still stands
   const stillTbd = prev && /^_?TBD\b/.test(prev.text) ? question : undefined;
@@ -269,6 +276,13 @@ async function writeSection(
       const retry = `${prompt}\n\nYour previous answer was refused (${r.problem}):\n${first.slice(0, 3000)}\n\nWrite the corrected answer now, as JSON. Remove anything the facts above do not contain.`;
       r = check(await env.llm.complete({ system, prompt: retry, maxTokens: 1200 }));
     }
+    // a business section with code names: asked once more; kept if the second answer is no better
+    const voice = "text" in r ? voiceProblem(r.text, job.audience, [node.fm.title]) : undefined;
+    if (voice && "text" in r) {
+      const retry = `${prompt}\n\nYour previous answer was refused (${voice}):\n${first.slice(0, 3000)}\n\nWrite the corrected answer now, as JSON.`;
+      const second = check(await env.llm.complete({ system, prompt: retry, maxTokens: 1200 }));
+      if ("text" in second) r = second;
+    }
     if ("problem" in r) {
       // an earlier answer from other inputs is out of date: replace it; the note's stamp has no inputs, so the next run tries again
       return { job, status: "failed", why: `answer not used: ${r.problem}`, content: stamp(`_TBD: the model's last answer was refused (${r.problem}). Run \`kbx book\` again, or write it here._`, "0"), question };
@@ -280,7 +294,7 @@ async function writeSection(
   }
 }
 
-function sectionPrompt(job: Job, facts: string): string {
+function sectionPrompt(job: Job, facts: string, glossary: GlossaryTerm[] = []): string {
   const { node, fill } = job;
   const scope = node.fm.type === "Product" ? `the whole product "${node.fm.title}"` : `the ${node.fm.type.toLowerCase()} "${node.fm.title}"`;
   return [
@@ -289,8 +303,9 @@ function sectionPrompt(job: Job, facts: string): string {
     `What the section must say: ${fill.ask}`,
     `Format: ${fill.format === "list" ? 'a list ("items"), one short line per item, 1 to 12 items' : 'prose ("text"), 1 to 5 sentences'}`,
     fill.from === "sources" ? `<excerpts>\n${facts}\n</excerpts>` : `<facts>\n${facts}\n</facts>`,
+    glossaryNote(facts, glossary),
     "Write the section now, as JSON.",
-  ].join("\n\n");
+  ].filter(Boolean).join("\n\n");
 }
 
 // ---------------------------------------------------------------------------- facts

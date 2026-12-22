@@ -239,7 +239,7 @@ kbx kiro models          # the numbered list, and which model kbx's writer and c
 kbx kiro models --set    # asks: writer model, then critic model (a number, an id, Enter to keep)
 ```
 
-- **Writer** (`kbx-writer`): proposes features, modules, capabilities and business areas (`kbx group`), reads your documents (`kbx ask <files>`), writes summaries, use cases, BRD and TDD sections and the book's sections 1 to 3 (`kbx book`), reads the code of each workflow (`kbx understand`), writes journey tests.
+- **Writer** (`kbx-writer`): proposes features, modules, capabilities and business areas (`kbx group`), reads your documents (`kbx ask <files>`), writes the glossary, summaries, use cases, BRD and TDD sections and the book's sections 1 to 3 (`kbx book`), reads the code of each workflow (`kbx understand`), writes journey tests.
 - **Critic** (`kbx-critic`): accepts or rejects each proposed feature, module and capability (`kbx group`), drops claims about the code that its lines do not support (`kbx understand`), and checks summaries and screen descriptions against the code (`kbx verify --critique`). A different model than the writer catches more of its mistakes: pick a strong one here.
 - Numbers in the book and the reports never come from either model.
 - Without a pick, Kiro uses the agent's model or its own default (`chat.defaultModel`).
@@ -302,7 +302,7 @@ The order matters, because each step uses what the ones before it found:
 | 19 | `kbx watch "Create project"` (once per main workflow, your own names) | your workflows, with business steps |
 | 19b | `kbx sla` | speed report |
 | 20 | `kbx group --only capabilities` | capabilities (and business areas from 10 capabilities) |
-| 21 | `kbx book` | summaries, use cases, descriptions |
+| 21 | `kbx book` | glossary, summaries, use cases, descriptions |
 | 22 | `kbx ask`, then `kbx book`, then `kbx check --docs` | your answers to what the code cannot say; BRD and TDD sections filled |
 | 23 | `kbx verify --critique` | the critic checks what Kiro wrote |
 | 24 | `kbx review` (or `kbx studio`, Review queue) | you approve, correct or reject |
@@ -325,7 +325,7 @@ Run Steps 11 to 14 first: they show whether kbx reads your code well, before any
 | `kbx understand` | Kiro reads the code of each workflow of the approved capabilities; every claim is checked against the code | 24b |
 | `kbx verify` | checks every page against the code and the recordings | 14, 23 |
 | `kbx ask` | the questions the code cannot answer; with files, reads your documents | 15, 22 |
-| `kbx book` | summaries, use cases, BRD and TDD sections, documents, `openapi.json` | 21, 22, 25 |
+| `kbx book` | glossary, summaries, use cases, BRD and TDD sections, documents, `openapi.json` | 21, 22, 25 |
 
 At any time, **`kbx status`** shows where each step stands (done, partly, to do, again because something changed since) and the command to run next. The older commands (`kbx discover`, `kbx record`, `kbx interview`, `kbx intake`, `kbx docs`) still work and print which step they belong to now.
 
@@ -698,6 +698,7 @@ kbx book
 
 This is the long step: a medium-sized application takes a few hundred Kiro calls. It writes:
 
+- the glossary first: the words of your application (its data and roles, at most 60) with a plain definition each, so every later page uses them the same way. Your own terms (from `kbx ask` or the interview) are kept as you wrote them;
 - a plain-language summary of each page (not of single buttons or tests);
 - a use case per feature: actor, preconditions, main flow, alternative flows, outcome;
 - the system overview for the BRD and HLD;
@@ -705,6 +706,10 @@ This is the long step: a medium-sized application takes a few hundred Kiro calls
 - the BRD and TDD sections, and the documents in `kb\_docs\` with `openapi.json`.
 
 Each answer is checked before it is written. An answer that names a screen, button, message, API path or status code the facts do not contain is refused, and the model gets one more try.
+
+Each page is written for its readers. Business pages (capabilities, features, workflows, screens, the BRD and the book) are for people who never saw the code, so an answer with class, file, table or column names, API paths or HTTP methods is asked for once more. Pages about the code (components, APIs, data, modules, the TDD) name things exactly, for developers.
+
+A KB written before `kbx version` listed glossary 1.0.0: the prompts changed, so `kbx book` writes the BRD and TDD sections again. To write the summaries again in the new voice too: `kbx book --force-enrich` (a few hundred Kiro calls).
 
 If the step stops partway (a timeout, a usage limit), run the same command again. Answers already received are cached and not asked for again.
 

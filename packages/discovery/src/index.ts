@@ -27,7 +27,9 @@ export { featuresPlugin, FEATURES_PLUGIN_ID, parseFeatures, judge, homeModule, u
 export { judgeMerge, mergeTie, strongTie, suggestMerges, pairsWithin, SourceCache, parseMerges, shapeOf, endpointPatterns, describeShape, NOT_A_FEATURE, KIND_LABEL, REFINE_PROMPT_VERSION, type FeatureKind, type Shape, type MergeCandidate, type MergeVerdict } from "./features/refine.js";
 export * from "./interview/interview.js";
 export { figmaPlugin, FIGMA_PLUGIN_ID, figmaKey, figmaNodeUrl, type FigmaOptions } from "./figma/plugin.js";
-export { docsPlugin, DOCS_PLUGIN_ID, DOCS_PROMPT_VERSION, checkAnswer, writtenSections, type DocsOptions, type WrittenSection } from "./docs/plugin.js";
+export { glossaryPlugin, GLOSSARY_PLUGIN_ID, GLOSSARY_PROMPT_VERSION, termCandidates, checkTerm, humanize, type GlossaryOptions, type TermCandidate } from "./glossary/plugin.js";
+export { audienceOf, codeWords, voiceProblem, glossaryOf, glossaryNote, termsIn, withVoice, VOICE, type Audience, type GlossaryTerm } from "./voice.js";
+export { docsPlugin, templateAudience, DOCS_PLUGIN_ID, DOCS_PROMPT_VERSION, checkAnswer, writtenSections, type DocsOptions, type WrittenSection } from "./docs/plugin.js";
 export { readRepoFacts, stackTable, type RepoFacts, type StackItem } from "./docs/repo.js";
 export { debugLog, debugOn } from "@kbx/llm";
 export { recordSession, sessionSummary, showTrace, type RecordOptions, type RecorderControl, type RecordResult } from "./record/recorder.js";

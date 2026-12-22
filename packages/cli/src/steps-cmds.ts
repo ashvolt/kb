@@ -41,7 +41,7 @@ export const STEPS: { n: number; id: StepId; what: string; built: boolean }[] = 
 ];
 
 /** Plugins that belong to other steps, never run by `kbx map`. */
-const NOT_MAP = new Set(["features", "modules", "capabilities", "docs", "journeys", "intake"]);
+const NOT_MAP = new Set(["features", "modules", "capabilities", "docs", "glossary", "journeys", "intake"]);
 const GROUP_PLUGINS = ["features", "modules", "capabilities"] as const;
 /** Pages the autopilot walks per module (record.maxPagesPerModule's default). */
 const DEFAULT_WALK_PAGES = 40;
@@ -148,7 +148,7 @@ export function stepsOfRun(r: Pick<Run, "command" | "args">): StepId[] {
       if (!ps.length && !a.includes("--no-scan")) out.add("map");
       if (ps.some((p) => !NOT_MAP.has(p))) out.add("map");
       if (ps.some((p) => (GROUP_PLUGINS as readonly string[]).includes(p))) out.add("group");
-      if (ps.includes("docs") || a.includes("--enrich") || a.includes("--force-enrich")) out.add("book");
+      if (ps.includes("docs") || ps.includes("glossary") || a.includes("--enrich") || a.includes("--force-enrich")) out.add("book");
       return [...out];
     }
     default:
@@ -431,11 +431,14 @@ export function registerStepCommands(program: Command) {
 
   program
     .command("book")
-    .description("step 8: write summaries and use cases, the BRD and TDD sections, the documents and openapi.json (discover --enrich, discover -p docs, export openapi)")
-    .option("--no-enrich", "skip the summaries and use cases (no model calls for them)")
+    .description("step 8: write the glossary, summaries and use cases, the BRD and TDD sections, the documents and openapi.json (discover -p glossary, discover --enrich, discover -p docs, export openapi)")
+    .option("--no-enrich", "skip the glossary, summaries and use cases (no model calls for them)")
+    .option("--no-glossary", "skip the glossary (the words of the product, defined for new readers)")
     .option("--force-enrich", "write the summaries again, also those already written")
-    .action(async (o: { enrich: boolean; forceEnrich?: boolean }) => {
+    .action(async (o: { enrich: boolean; glossary: boolean; forceEnrich?: boolean }) => {
       const runs: string[][] = [];
+      // first: the summaries and sections then use the product's words as the glossary defines them
+      if (o.enrich && o.glossary) runs.push(["discover", "-p", "glossary", "--no-docs"]);
       if (o.enrich) runs.push(["discover", "--no-scan", o.forceEnrich ? "--force-enrich" : "--enrich", "--no-docs"]);
       runs.push(["discover", "-p", "docs"], ["export", "openapi"]);
       if (await runAll("book", runs)) await printNext();

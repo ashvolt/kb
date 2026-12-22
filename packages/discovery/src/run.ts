@@ -14,6 +14,7 @@ import { modulesPlugin } from "./modules/plugin.js";
 import { servicesPlugin } from "./services/plugin.js";
 import { journeysPlugin } from "./journeys/plugin.js";
 import { docsPlugin } from "./docs/plugin.js";
+import { glossaryPlugin } from "./glossary/plugin.js";
 
 /** Plugins shipped with @kbx/discovery, addressable by short name. */
 export const BUILTIN_PLUGINS: Record<string, DiscoveryPlugin> = {
@@ -27,6 +28,7 @@ export const BUILTIN_PLUGINS: Record<string, DiscoveryPlugin> = {
   services: servicesPlugin,
   figma: figmaPlugin,
   docs: docsPlugin,
+  glossary: glossaryPlugin,
 };
 
 /**

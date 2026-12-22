@@ -27,9 +27,11 @@ export const STEP_VERSIONS = {
   /** services: the codebases a repo holds (any language or layout), their roles, deployment and connections */
   services: "1.3.0",
   /** discover --enrich / enrich: page summaries */
-  enrich: "1.2.0",
+  enrich: "1.3.0",
   /** enrich: use cases, overview, component "How it works" */
-  narratives: "1.1.1",
+  narratives: "1.2.0",
+  /** discover -p glossary: the product's words, defined for new readers */
+  glossary: "1.0.0",
   /** intake: BRDs, PRDs, notes, PDFs -> business pages */
   intake: "1.4.0",
   /** verify: evidence checks, thread, probe */
@@ -37,9 +39,9 @@ export const STEP_VERSIONS = {
   /** verify --critique: second model checking machine-written text */
   critique: "1.2.0",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "3.2.0",
+  docs: "3.3.0",
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
-  sections: "1.1.0",
+  sections: "1.2.0",
   /** studio: the browser editor */
   studio: "1.10.0",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */
