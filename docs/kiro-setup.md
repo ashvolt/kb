@@ -145,6 +145,28 @@ What each setting does, and what to change:
   - A relative path such as `../my-app` also works. It is read relative to this file.
 - **`"profile": "kiro"`**: every model step uses Kiro, so you never need `--llm kiro`.
 - **`localOnly: true` with `"cloud": ["kiro"]`**: Kiro is the only service kbx may send data to. Any other cloud model is refused.
+- **The two providers** are the writer and the critic (Step 8 creates their agents, Step 9b picks their models):
+  - `kiro-writer` does the `summarize`, `generate` and `code` jobs: it proposes and writes.
+  - `kiro-critic` does the `critique` job: it checks what the writer proposed. Keep `critique` on `kiro-critic`; pointing it at the writer means the model checks its own work.
+
+Later steps add to `"options"`. When you reach them, the file grows to this (shown in full so you can compare; do not add it now):
+
+```json
+  "discovery": {
+    "plugins": ["static"],
+    "options": {
+      "record": {
+        "baseUrl": "http://localhost:3000",
+        "roles": [{ "name": "user" }],
+        "browser": { "name": "msedge" }
+      },
+      "capabilities": { "splitAbove": 9, "areasFrom": 10 }
+    }
+  },
+```
+
+- `record` (Step 18): where the app runs, the logins, and the browser (`msedge`, `chrome` or `chromium`). `kbx export` draws diagrams and prints PDFs with the same browser.
+- `capabilities` (Step 20, optional): a capability in more than `splitAbove` workflows goes back to Kiro to be split; with `areasFrom` or more capabilities, Kiro groups them into business areas (`0` turns areas off). The values shown are the defaults.
 
 ### Step 7. Write `.gitignore`
 
@@ -217,8 +239,9 @@ kbx kiro models          # the numbered list, and which model kbx's writer and c
 kbx kiro models --set    # asks: writer model, then critic model (a number, an id, Enter to keep)
 ```
 
-- **Writer**: summaries, feature proposals, document intake, use cases, BRD and TDD sections.
-- **Critic**: `kbx verify --critique`, and accepting merged features, modules and capabilities. A different model than the writer catches more of its mistakes.
+- **Writer** (`kbx-writer`): proposes features, modules, capabilities and business areas (`kbx group`), reads your documents (`kbx ask <files>`), writes summaries, use cases, BRD and TDD sections and the book's sections 1 to 3 (`kbx book`), reads the code of each workflow (`kbx understand`), writes journey tests.
+- **Critic** (`kbx-critic`): accepts or rejects each proposed feature, module and capability (`kbx group`), drops claims about the code that its lines do not support (`kbx understand`), and checks summaries and screen descriptions against the code (`kbx verify --critique`). A different model than the writer catches more of its mistakes: pick a strong one here.
+- Numbers in the book and the reports never come from either model.
 - Without a pick, Kiro uses the agent's model or its own default (`chat.defaultModel`).
 - The choice is saved in `kbx.config.json` (the `kiro` profile) and passed to every call as `kiro-cli chat --model <id>`.
 
@@ -252,13 +275,42 @@ The order matters, because each step uses what the ones before it found:
 
 | Steps | What happens | Needs |
 |---|---|---|
-| 10–14 | Scan the code, find the services, check the result | Nothing else: no model, nothing leaves the machine |
-| 15 | Read your requirement documents, if you have any | Kiro |
-| 16–17 | Propose features, group the code into modules | Kiro |
-| 18–19 | Walk the running application, record your main workflows | The application running, a test login |
-| 20–23 | Capabilities, descriptions, BRD and TDD sections, the critic | Kiro, and your answers in Step 22 |
-| 24–26 | Review, build the documents, commit | You |
+| 10–14c | Scan the code, find the services, check the result; technical debt and security reports | Nothing else: no model, nothing leaves the machine |
+| 15 | Read your requirement documents, if you have any | Kiro (writer) |
+| 16–17 | Propose features, group the code into modules | Kiro (writer proposes, critic judges) |
+| 18–19b | Walk the running application, record your main workflows; speed report | The application running, a test login |
+| 20–23 | Capabilities (and business areas), descriptions, BRD and TDD sections, the critic | Kiro, and your answers in Step 22 |
+| 24–24b | Review; Kiro reads the code of each approved capability's workflows | You, then Kiro |
+| 25–26 | Build the book and the documents, Word and PDF, commit | You |
 | 27 | Generate and run journey tests (optional) | Kiro, a test environment |
+
+**Step by step, the commands only** (each step below explains its command; run them in this order from folder C):
+
+| # | Command | Result |
+|---|---|---|
+| 10 | in `C:\tools\kb`: `git pull`, `pnpm install`, `pnpm build` | the newest kbx |
+| 11 | `kbx connect` | settings checked: Kiro writer and critic reachable, browser found |
+| 12 | `kbx map` | pages, APIs, data, services from the code |
+| 13 | `kbx export openapi` (and `kbx docs --layout sdlc` if you want the 00–15 tree) | first documents and `openapi.json` |
+| 14 | `kbx verify`, `kbx check` | each page checked against the code |
+| 14b | `kbx debt` | technical debt report |
+| 14c | `kbx security` | security report (stays on this machine; the KB gets counts) |
+| 15 | copy your documents into `intake\`, then `kbx ask intake\<file> ...` (only if you have documents) | business pages from your documents |
+| 16 | `kbx group --only features` | features proposed |
+| 17 | `kbx group --only modules` | modules proposed |
+| 18 | `kbx watch --auto --role user` | every page walked, screenshots, timings |
+| 19 | `kbx watch "Create project"` (once per main workflow, your own names) | your workflows, with business steps |
+| 19b | `kbx sla` | speed report |
+| 20 | `kbx group --only capabilities` | capabilities (and business areas from 10 capabilities) |
+| 21 | `kbx book` | summaries, use cases, descriptions |
+| 22 | `kbx ask`, then `kbx book`, then `kbx check --docs` | your answers to what the code cannot say; BRD and TDD sections filled |
+| 23 | `kbx verify --critique` | the critic checks what Kiro wrote |
+| 24 | `kbx review` (or `kbx studio`, Review queue) | you approve, correct or reject |
+| 24b | `kbx understand` | how each approved workflow works, checked in the code |
+| 25 | `kbx book`, then `kbx export book` | the book and capability pages; PDF and Word in `.kbx\exports` |
+| 26 | `git add -A` and `git commit` | the KB shared |
+
+`kbx status` at any point says which of these is done and what to run next.
 
 Run Steps 11 to 14 first: they show whether kbx reads your code well, before any Kiro call.
 
