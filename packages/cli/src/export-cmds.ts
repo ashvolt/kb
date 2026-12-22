@@ -9,6 +9,7 @@ import { createConfluence, createTracker, publishConfluence, readPublishFile, re
 import { parseRemote } from "@kbx/flow";
 import { context } from "./flow-cmds.js";
 import { loadConfig, type ResolvedConfig } from "./config.js";
+import { registerDocExportCommands } from "./doc-export.js";
 
 const ok = (m: string) => console.log(`${pc.green("✓")} ${m}`);
 const warn = (m: string) => console.log(`${pc.yellow("⚠")} ${m}`);
@@ -65,7 +66,8 @@ const ICON: Record<ExportChange["action"], string> = {
 };
 
 export function registerExportCommands(program: Command) {
-  const exp = program.command("export").description("mirror work items in Jira, Azure Boards, Linear or GitHub Issues; publish pages to Confluence");
+  const exp = program.command("export").description("Word and PDF files of the book, documents and workflow reports; mirror work items in Jira, Azure Boards, Linear or GitHub Issues; publish pages to Confluence");
+  registerDocExportCommands(exp);
 
   exp
     .command("sync [tracker] [ids...]")

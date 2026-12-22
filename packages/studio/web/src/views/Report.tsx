@@ -61,6 +61,7 @@ function Business({ r }: { r: WorkflowReport }) {
         <dd>{data("get")}</dd>
       </dl>
       <h2>The workflow</h2>
+      {r.parts.every((p) => p.by === "auto") && <p className="muted small">Steps named by kbx from what was done: the buttons, the fields and the data sent. Name them yourself with marks while recording (kbx watch).</p>}
       {r.parts.map((p, i) => {
         const pictured = [...p.steps].reverse().find((s) => s.shot);
         return (
@@ -68,6 +69,8 @@ function Business({ r }: { r: WorkflowReport }) {
             <h3>
               <span className="rep-no">{i + 1}</span> {p.title}
             </h3>
+            {p.detail && <p className="muted small rep-detail">{p.detail}</p>}
+            {p.failed && <p className="bad small">Did not work: {p.failed}</p>}
             <div className="rep-cols">
               <ol className="rep-steps" start={p.steps[0]!.n}>
                 {p.steps.map((s) => (

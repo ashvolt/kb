@@ -100,3 +100,38 @@ test("ER and modules diagrams limited to a scope", () => {
   assert.doesNotMatch(er, /ENT_user/);
   assert.throws(() => draw({ diagram: "nope" }), /unknown diagram "nope" \(modules \| er \| graph \| capabilities/);
 });
+
+test("big diagrams are cut: an overview and one diagram per part, none over 15 boxes", () => {
+  const ns = [node("PRD", "Product"), node("AREA-ops", "Area"), node("CAP-a", "Capability", { part_of: ["AREA-ops"] }), node("CAP-b", "Capability"), node("MOD-a", "Module"), node("MOD-b", "Module")];
+  for (let i = 0; i < 20; i++) {
+    const m = i < 10 ? "a" : "b";
+    ns.push(node(`FEAT-${i}`, "Feature", { realizes: [`CAP-${m}`] }));
+    ns.push(node(`PAGE-${i}`, "Page", { part_of: [`MOD-${m}`], navigates_to: [`PAGE-${(i + 1) % 20}`], calls: [`API-${i}`] }, { route: `/p${i}` }));
+    ns.push(node(`API-${i}`, "Endpoint", { part_of: [`MOD-${m}`], writes: [`ENT-${i}`] }, { method: "POST", path: `/api/p${i}` }));
+    ns.push(node(`ENT-${i}`, "Entity", { part_of: [`MOD-${m}`] }, { fields: [{ name: "id", type: "Int" }, ...(i ? [{ name: `ENT-${i - 1}Id`, type: "Int" }] : [])] }));
+  }
+  const big = new Graph(ns);
+  const figs = (spec) => renderDirective(spec, { g: big, link }).split("```mermaid").slice(1);
+  const boxes = (f) => new Set([...f.matchAll(/^\s+(\w+)[[("{]/gm)].map((m) => m[1])).size;
+
+  const caps = figs({ diagram: "capabilities" });
+  assert.equal(caps.length, 3, "overview + one per capability");
+  assert.match(caps[0], /AREA_ops\[\["AREA-ops"\]\][\s\S]*AREA_ops --> CAP_a/);
+  assert.match(caps[0], /CAP_b\["CAP-b<br\/><small>10 features<\/small>"\]/);
+
+  const screens = figs({ diagram: "screenflow" });
+  assert.equal(screens.length, 3);
+  assert.match(screens[0], /part_0\["MOD-a<br\/><small>10 screens<\/small>"\][\s\S]*part_0 -->\|"1"\| part_1/);
+  for (const f of screens.slice(1)) assert.ok(boxes(f) <= 15, `at most 15 boxes (with screens outside, dashed): ${boxes(f)}`);
+
+  const seq = renderDirective({ diagram: "sequence" }, { g: big, link });
+  assert.equal(seq.split("```mermaid").length - 1, 5, "4 screens a diagram");
+  assert.match(seq, /\*\*PAGE-0, PAGE-1, PAGE-10, PAGE-11\*\*/);
+
+  const er = renderDirective({ diagram: "er" }, { g: big, link });
+  assert.equal(er.split("```mermaid").length - 1, 2);
+  assert.match(er, /\*\*MOD-a\*\* \(links to other parts: ENT-9 → ENT-10\)/);
+
+  const uc = figs({ diagram: "usecases" });
+  assert.equal(uc.length, 2);
+});

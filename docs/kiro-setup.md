@@ -632,6 +632,9 @@ kbx group --only capabilities
 
 Kiro proposes what the business can do ("Document signing", "Billing"), and kbx checks each group against the code and your recordings. There is one BRD per capability. Run it after Step 19, so the recordings count.
 
+- A capability whose features take part in more than 9 of your workflows goes back to Kiro once to be split. If it is still that big, its page says "Could be split".
+- With 10 or more capabilities, Kiro also groups them into **business areas** ("Sales", "Finance"). They wait in the review queue like the capabilities (Step 24). To change the limits, set `"capabilities": { "splitAbove": 9, "areasFrom": 10 }` under `discovery.options` in `kbx.config.json`.
+
 ### Step 21. Summaries, use cases, the system overview and screen descriptions
 
 ```powershell
@@ -763,6 +766,18 @@ If the `application`, `services` or `modules` folder is missing, your KB was sta
 
 In the documents, _(proposed)_ or _(draft)_ after a link means nobody has approved that item yet, _(drafted)_ marks a section Kiro wrote, and **TBD** means no source covers it.
 
+Diagrams with more than 15 boxes are cut into an overview and smaller diagrams, so each one can be read.
+
+**Word and PDF** for people who do not use the studio:
+
+```powershell
+kbx export book                       # the book and every capability page, as PDF and Word
+kbx export doc brd.md tdd.md -f docx  # any documents from kb\_docs, in this order
+kbx export report FLOW-<id>           # one workflow report (ids: kbx studio, Runtime)
+```
+
+The files are written to `D:\work\my-app-kb\.kbx\exports\` (not committed). `--out <folder>` writes them elsewhere. They use the masked values from the KB. `kbx export report FLOW-<id> --real` puts the real values in, from this machine's recording: keep such a file on this machine.
+
 The same content, arranged as the 00–15 documentation tree, is in `kb\_sdlc\`. To read it in the studio, click **SDLC** under **Documentation trees** in the left menu; the folders are in the tree beside the page. The studio builds every page from the KB as it is now, so you don't have to run `kbx docs` first. In the tree:
 
 - **Pages with no mark** are built from the KB. When part of a page is empty, a yellow box names the kind of KB page that is missing and the command that adds it, for example "Persona: kbx interview (people questions)".
@@ -837,7 +852,7 @@ Only what changed is sent to Kiro again. Pages someone edited by hand are not ov
 
 | Step | Leaves the machine? |
 |---|---|
-| `kbx connect`, `kbx map`, `kbx ask` (questions), `kbx sla`, `kbx debt`, `kbx security`, `kbx docs`, `kbx export openapi`, `kbx verify`, `kbx check`, `kbx review`, `kbx status`, `kbx studio` | No (`kbx connect` asks Kiro for its version only) |
+| `kbx connect`, `kbx map`, `kbx ask` (questions), `kbx sla`, `kbx debt`, `kbx security`, `kbx docs`, `kbx export openapi`, `kbx export book`, `doc` and `report` (Word, PDF), `kbx verify`, `kbx check`, `kbx review`, `kbx status`, `kbx studio` | No (`kbx connect` asks Kiro for its version only) |
 | `kbx ask <files…>` (intake), `kbx group`, `kbx book`, `kbx verify --critique` | Yes, to Kiro: facts from the code (names, paths, routes, fields), document text for intake, and KB text, including your interview answers. Each run prints a `☁` line saying so |
 | `kbx understand` | Yes, to Kiro: excerpts of the application's code for each workflow (700 lines at most per workflow), with secret-shaped values masked; never `.env` files, keys, tests or files outside the repository |
 | `kbx security --online` | Yes, to OSV.dev: the names and exact versions of the public packages in the lockfile (nothing else) |

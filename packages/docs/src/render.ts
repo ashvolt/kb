@@ -94,7 +94,7 @@ export async function nodeDocs(templates: Map<string, { file: string }>, wanted:
       continue;
     }
     const h1 = /^#\s+(.+)$/m.exec(parsed.body)?.[1] ?? "";
-    const label = h1.replace(/\s*[:\-–—]?\s*\{\{\s*(self|product)\.\w+\s*\}\}.*$/, "").trim() || name;
+    const label = h1.replace(/\s*[:\-–—]?\s*\{\{\s*(self|product)\.\w+\s*\}\}.*$/, "").trim() || (name === "capability" ? "Capability page" : name);
     if (!parsed.meta.each) {
       const product = graph.select("Product")[0];
       if (!parsed.meta.out || !product) continue;

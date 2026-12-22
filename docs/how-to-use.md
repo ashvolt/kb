@@ -216,7 +216,9 @@ The static scan cuts the code into **areas** by URL (`login`, `signup`, `session
   - each capability page shows its code and journey support;
   - duplicates are noted on both features when their code overlaps;
   - the product page lists what was proposed, rejected and left out.
-- **Options:** `discovery.options.capabilities`: `critic: false` (no critic call), `repair: false`.
+- **Too big for one page:** a proposed capability whose features take part in more than 9 recorded or tested workflows goes back to the model once, to be split into 2 to 4 capabilities. One still that big, or one a person approved, gets a "Could be split" section, and the book's next steps name it.
+- **Business areas:** with 10 or more capabilities, the model groups them into areas ("Sales", "Finance"). Each area needs 2 or more capabilities, a title that is not a capability's, and there must be at least 2 areas. Areas are `proposed` pages (`business/areas/AREA-…`) for the review queue; their capabilities get a `part_of` link. The book's appendix A and the overview of the capability map show them.
+- **Options:** `discovery.options.capabilities`: `critic: false` (no critic call), `repair: false`, `splitAbove` (default 9), `areasFrom` (default 10; 0 turns areas off).
 
 ### 5.3 Plain-language summaries (enrich)
 
@@ -523,6 +525,9 @@ Each capability has its own page, `kb/_docs/capabilities/<id>/index.md`, always 
   - `kbx discover -p docs` writes the model sections: the product summary, each module's purpose and design overview.
   - Run `kbx discover -p services` before, so screens are linked to the APIs they call through shared helpers, and entities get their states.
   - **Diagrams** (Mermaid, drawn from the KB, no model): capability map in the product BRD; use cases and screen flow in the BRDs; a sequence (user → screens → APIs → data and outside services) and the states a feature moves in its TDD; data model and states in module TDDs; deployment in the application TDD. A move between states marked "assumed" has no check in the code: it is taken from the order the states are declared in. Record journeys (`kbx record`) to get the moves between screens.
+  - **Big diagrams are cut.** A diagram with more than 15 boxes becomes an overview and one diagram per part: the capability map one per capability (areas in the overview), use cases one per capability, the screen flow by module and then by what links the screens (the overview counts the moves between parts), the sequence up to 4 screens and 8 APIs a diagram, the data model by module (each part lists its links to the others).
+- **Workflows on capability pages** list each workflow's business steps: "1. Sign in · 2. Upload document · 3. Add recipient" (see the workflow report in 5.15).
+- **Word and PDF:** `kbx export book` writes the book with its capability pages as chapters; `kbx export doc brd.md tdd.md` any documents from `kb/_docs`, in the order given; `kbx export report FLOW-…` a workflow report (`--developer` adds every event and API call; `--real` the real values, only on the machine that recorded it). `--format pdf`, `docx` or `both` (default), `--out` a file or folder; default `.kbx/exports`, outside the KB. Diagrams are drawn in a headless browser (the one set in `record.browser`) and are pictures in Word; links between chapters stay links, links to other KB pages become their text. Run `kbx book` first. Nothing is sent anywhere.
 - **SDLC tree:** `kbx docs --layout sdlc` (or `layouts: [sdlc]` in `kb.yaml`) writes `kb/_sdlc/`, folders 00 to 15, filled from the KB. Folders only people can write get a template and a sample, and are never overwritten.
 - **OpenAPI:** `kbx export openapi` writes `kb/_docs/openapi.json` from the KB. `--compare <file>` checks an existing spec against the code.
 
@@ -544,7 +549,7 @@ Also in the studio:
 - diagrams with zoom (buttons, or Ctrl+wheel), drag to move, **Fit** and **Full screen** (Esc closes);
 - the SDLC tree;
 - three lenses on the same KB: **Business** (capabilities, their features, and how well each feature is shown by runs: tested, test failing, recorded, walked, no runs), **Technical** (services and what they depend on; modules, their areas, and the features, screens, components, APIs and data in each), **Runtime** (test runs, recorded sessions and autopilot walks, with the Playwright report);
-- a **workflow report** for each run (**Report** in Runtime): the **Business** view tells the workflow in plain words, with the information entered and screenshots; the **Developer** view lists every event with its element, screen changes and API calls. On the machine that recorded it you can switch between real and masked values. A studio shared with `--host` shows masked values only, and no recording screenshots;
+- a **workflow report** for each run (**Report** in Runtime): the **Business** view tells the workflow in business steps, with the information entered and screenshots. Steps you named while recording are kept; without them kbx finds the steps, with no model: a step ends when data is sent, a form is submitted or a dialog with work in it closes, and is named after its button ("Upload document"), else what the data sent does ("Send document"), else the fields entered. Each says what happened in a line, and in red what did not work. `kbx export report` writes it as Word or PDF; the **Developer** view lists every event with its element, screen changes and API calls. On the machine that recorded it you can switch between real and masked values. A studio shared with `--host` shows masked values only, and no recording screenshots;
 - Excalidraw whiteboards, the graph, a Kanban board;
 - the review queue, change requests (diff, approve, planned work), the interview.
 

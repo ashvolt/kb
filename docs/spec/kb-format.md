@@ -186,6 +186,7 @@ Grouped by the documentation set that uses them. "Granularity" says what one nod
 | Product | PRD | business/products | the whole application | `vision` |
 | Stakeholder | STK | business/stakeholders | a person, team or external party with interest in the product | `kind` (person/team/org), `contact` |
 | Capability | CAP | business/capabilities | a business ability, stable over years ("Order management") | `level` |
+| Area | AREA | business/areas | a group of capabilities (business area), proposed when an application has 10 or more capabilities ("Sales"); a capability is `part_of` it | |
 | Module | MOD | business/modules | a functional area of the code, usually one per resource or bounded context | `resource` |
 | Term | TERM | business/glossary | one domain word and its definition | `synonyms` |
 | Requirement | REQ | requirements | one testable need, stated by the business | `priority` (must/should/could), `kind` (functional/non-functional) |
@@ -293,7 +294,7 @@ An edge is stored **once, on its source node**. Reverse relationships ("used by"
 
 | Edge | Typical source → target | Meaning |
 |---|---|---|
-| `part_of` | most → Module/Product/Capability/Epic/Story | containment / hierarchy |
+| `part_of` | most → Module/Product/Capability/Area/Epic/Story | containment / hierarchy |
 | `realizes` | Feature → Capability | the feature delivers this business ability |
 | `satisfies` | Feature/Endpoint/Page/Story → Requirement; Requirement → Objective | fulfils the requirement; the requirement serves the objective |
 | `implements` | Endpoint/Component/Page → Feature | is (part of) the implementation of |
@@ -578,6 +579,7 @@ A **conforming writer**:
 
 ## Changelog
 
+- **0.1.7**: type Area (business areas: groups of capabilities, `part_of` from a Capability). Additive: 0.1.6 KBs stay valid.
 - **0.1.6**: diagrams drawn from the KB: `capabilities`, `usecases`, `screenflow`, `sequence`, `states`, `deployment`; `within` for `modules` and `er`; Entity field `values` and Entity `states`. Additive.
 - **0.1.5**: the document set grouped by module (§6.3): `out` for single documents, `{module}` in `out`, `top` and `current` in template front matter, `kbx:if` parts; `facts`, `moduledeps` and `docmap` directives; `self` and `top` filters; `module`, `kind` and `service` columns; scopes for Feature, Module and Service. Additive: 0.1.4 KBs stay valid (a `kb.yaml` that lists its documents adds the new ones to get them).
 - **0.1.3**: types Objective, Kpi, Risk; `satisfies` Requirement → Objective, `verifies` Kpi → Objective; per-node templates (`each`, `out`), `within` filter, `{{self.*}}`, `fill`, `changes` and `block` directives, generated document sections (§6.3); built-in `brd-capability`, `tdd` and `cr` documents. Additive: 0.1.2 KBs stay valid.

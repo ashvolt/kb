@@ -21,7 +21,7 @@ export const STEP_VERSIONS = {
   /** features: proposing features from a code-only KB (split across model instances) */
   features: "1.5.1",
   /** capabilities: grouping features into business capabilities (judged by code, journeys and a critic) */
-  capabilities: "1.0.2",
+  capabilities: "1.1.0",
   /** modules: grouping the code's areas (cut by URL) into modules (declared, or by weighted code ties) */
   modules: "1.0.1",
   /** services: the codebases a repo holds (any language or layout), their roles, deployment and connections */
@@ -37,11 +37,11 @@ export const STEP_VERSIONS = {
   /** verify --critique: second model checking machine-written text */
   critique: "1.2.0",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "3.1.0",
+  docs: "3.2.0",
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
   sections: "1.1.0",
   /** studio: the browser editor */
-  studio: "1.9.0",
+  studio: "1.10.0",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */
   record: "2.3.0",
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */
@@ -58,6 +58,8 @@ export const STEP_VERSIONS = {
   debt: "1.0.0",
   /** kbx security: the security report (secrets by place, packages, obfuscation, access checks, OSV, other scanners) */
   security: "1.0.0",
+  /** kbx export book, doc and report: Word and PDF files, diagrams drawn in a headless browser */
+  "word-pdf": "1.0.0",
   /** llm: providers, routing, concurrency, retries */
   llm: "1.2.0",
 } as const;

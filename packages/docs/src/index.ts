@@ -7,3 +7,4 @@ export { threadRows, threadTable, threadCsv, type ThreadRow } from "./rtm.js";
 export { parseTemplate, templateFills, fillSpec, fillBlock, fillText, fillGaps, isTbd, eachOutPath, singleOutPath, applyConditions, type FillSpec, type FillFrom, type FillGap, type TemplateMeta } from "./fills.js";
 export { businessLens, technicalLens, type BusinessLens, type TechnicalLens, type LensFeature, type LensModule, type LensItem, type LensFlow, type Coverage } from "./lens.js";
 export { capabilityScope, loadBookData, type BookData, type CapabilityScope } from "./book.js";
+export { buildReport, localRecording, shotFile, isRun, runKind, aboutOf, effectOf, businessSteps, callPhrase, reportMarkdown, type WorkflowReport, type ReportPart, type ReportStep, type ReportCall, type LocalRecording, type ReportOptions } from "./workflow.js";

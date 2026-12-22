@@ -28,7 +28,8 @@ export interface LensFeature extends LensItem {
 }
 
 export interface BusinessLens {
-  capabilities: (LensItem & { features: LensFeature[] })[];
+  /** area: the business area it is part of (proposed when there are 10 or more capabilities). */
+  capabilities: (LensItem & { features: LensFeature[]; area?: LensItem })[];
   /** Live features no live capability claims yet. */
   unassigned: LensFeature[];
   /** Pages kbx no longer finds (an older run's proposals), left out of the lens. */
@@ -126,7 +127,8 @@ export function businessLens(nodes: KbNode[]): BusinessLens {
       .map((c) => {
         const own = features.filter((f) => (f.fm.edges.realizes ?? []).includes(c.fm.id) || (f.fm.edges.part_of ?? []).includes(c.fm.id));
         for (const f of own) claimed.add(f.fm.id);
-        return { ...item(c), features: byTitle(own.map(feature)) };
+        const area = g.out(c.fm.id, "part_of").find((a) => a.fm.type === "Area" && live(a));
+        return { ...item(c), features: byTitle(own.map(feature)), ...(area ? { area: item(area) } : {}) };
       }),
   );
   return {

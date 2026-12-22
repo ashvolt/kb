@@ -126,3 +126,21 @@ test("book: written by kbx docs with the capability pages, from the report files
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("book: capabilities by business area; a capability in more than 9 workflows; 10 capabilities with no areas", () => {
+  const caps = Array.from({ length: 10 }, (_, i) => node(`CAP-${i}`, "Capability", i < 2 ? { part_of: ["AREA-sales"] } : {}));
+  const feats = [node("FEAT-big", "Feature", { realizes: ["CAP-0"] })];
+  const api = node("API-big", "Endpoint", { implements: ["FEAT-big"] });
+  const flows = Array.from({ length: 10 }, (_, i) => node(`FLOW-${i}`, "UserFlow", { calls: ["API-big"] }, { source: "recording", steps: [{ n: 1, kind: "open", text: "open /a", screen: "A" }, { n: 2, kind: "click", text: "click “Upload document”" }, { n: 3, kind: "call", text: "POST /api/documents (201)", causedBy: 2 }] }));
+  const big = new Graph([node("PRD-app", "Product"), node("AREA-sales", "Area", {}, {}, { status: "proposed" }), ...caps, ...feats, api, ...flows]);
+  const d = (spec, self) => renderDirective(spec, { g: big, link, self: self && big.byId.get(self), book: {} });
+  const map = d({ capmap: true });
+  assert.match(map, /^\*\*Area: \[AREA-sales\]\(x\/AREA-sales\.md\)\*\* \(2 capabilities\)\n\n### CAP-0[\s\S]*### CAP-1\n[\s\S]*\*\*In no area yet\*\* \(8 capabilities\)\n\n### CAP-2/);
+  const next = d({ nextsteps: true });
+  assert.match(next, /\*\*Consider splitting\*\* \[CAP-0\]\(x\/CAP-0\.md\) \(10 workflows\)/);
+  assert.match(next, /\*\*Approve or correct the business areas\*\* \[AREA-sales\]/);
+  assert.doesNotMatch(next, /Group the 10 capabilities/, "some have an area already");
+  assert.match(d({ workflows: "this" }, "CAP-0"), /- \[FLOW-0\]\(x\/FLOW-0\.md\) _\(recording\)_\n {2}Steps: 1\. Upload document/);
+  const none = new Graph([node("PRD-app", "Product"), ...Array.from({ length: 10 }, (_, i) => node(`CAP-${i}`, "Capability"))]);
+  assert.match(renderDirective({ nextsteps: true }, { g: none, link, book: {} }), /\*\*Group the 10 capabilities into business areas\*\*/);
+});

@@ -130,3 +130,44 @@ test("similar titles: near-identical feature titles become duplicate candidates"
   const pairs = similarTitles([f("A", "Sign up"), f("B", "Sign up for an account"), f("C", "Sign a document"), f("D", "Sign documents"), f("E", "Forgot Password"), f("F", "Reset password")]);
   assert.deepEqual(pairs, [["A", "B"], ["C", "D"]]);
 });
+
+test("a capability in too many workflows is sent back to be split, then marked; areas group 10 or more capabilities", async () => {
+  const { root, store } = await setup();
+  try {
+    await reconcile(store, "discovery.journeys", [FLOW, { ...FLOW, id: "FLOW-send-again", title: "Send for signing again" }]);
+    await reconcile(store, "discovery.intake", [
+      { id: "CAP-contracts", type: "Capability", title: "Contracts" },
+      { id: "CAP-invoicing", type: "Capability", title: "Invoicing" },
+    ]);
+    const gen = fake((system, prompt) => {
+      if (/business areas/.test(system))
+        return {
+          areas: [
+            { title: "Sales", description: "Selling.", capabilities: ["CAP-document-preparation", "CAP-contracts"] },
+            { title: "Finance", description: "Money.", capabilities: ["Billing", "[Invoicing]", "CAP-nope"] },
+            { title: "Contracts", description: "Same name as a capability.", capabilities: ["CAP-contracts", "CAP-billing"] },
+          ],
+        };
+      if (!/Not accepted/.test(prompt))
+        return { capabilities: [{ title: "Document signing", description: "x", features: ["FEAT-upload-a-document", "FEAT-add-signers", "FEAT-manage-recipients", "FEAT-sign-a-document"] }, { title: "Billing", description: "Plans.", features: ["FEAT-change-plan"] }], duplicates: [] };
+      return { capabilities: [{ title: "Document preparation", description: "Upload and add signers.", features: ["FEAT-upload-a-document", "FEAT-add-signers"] }], duplicates: [] };
+    });
+    const [run] = await runDiscovery({ plugins: [capabilitiesPlugin], repo: root, kb: store, workDir: path.join(root, ".kbx"), llm: router(gen.llm), options: { [capabilitiesPlugin.id]: { splitAbove: 1, areasFrom: 3 } } });
+    const asked = gen.prompts.map((p) => p.prompt);
+    assert.match(asked[1], /Document signing: too big: its features take part in 2 workflows \(more than 1\); split it/);
+    const { nodes } = await store.loadAll();
+    const by = new Map(nodes.map((n) => [n.fm.id, n]));
+    assert.equal(by.get("CAP-document-signing"), undefined, "the big one is not proposed");
+    assert.match(getAutoBlock(by.get("CAP-document-preparation").body, "split"), /2 recorded or tested workflows, more than 1/);
+    assert.match(asked[2], /\[CAP-contracts\] "Contracts"[\s\S]*\[CAP-document-preparation\] "Document preparation"/);
+    assert.equal(by.get("AREA-sales").fm.status, "proposed");
+    assert.deepEqual(by.get("AREA-sales").fm.edges.part_of, ["PRD-app"]);
+    assert.deepEqual(by.get("CAP-document-preparation").fm.edges.part_of, ["AREA-sales", "PRD-app"]);
+    assert.deepEqual(by.get("CAP-contracts").fm.edges.part_of, ["AREA-sales"], "a capability from a document gets the link only");
+    assert.deepEqual(by.get("CAP-invoicing").fm.edges.part_of, ["AREA-finance"]);
+    assert.equal(by.get("AREA-contracts"), undefined, "an area named like a capability is refused");
+    assert.equal(run.result.stats.areas, 2);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

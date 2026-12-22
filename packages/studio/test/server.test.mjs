@@ -400,7 +400,7 @@ test("workflow report: masked from the KB; real values, API data and screenshots
   const real = await (await req("/api/report/FLOW-invite?values=real")).json();
   assert.deepEqual([real.values, real.realAvailable, real.start, real.end], ["real", true, "People", "People, last message “Invited bob@acme.com”"]);
   assert.deepEqual(real.parts.map((p) => [p.title, p.by, p.steps.map((s) => s.action)]), [
-    ["People", "screen", ["Starts on People", "Enters “bob@acme.com” in “Email”", "Fills in “Password”"]],
+    ["People", "auto", ["Starts on People", "Enters “bob@acme.com” in “Email”", "Fills in “Password”"]],
     ["Send the invite", "mark", ["Submits with “Invite”"]],
   ]);
   const submit = real.parts[1].steps[0];

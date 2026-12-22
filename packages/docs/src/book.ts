@@ -10,6 +10,7 @@ import path from "node:path";
 import type { KbNode } from "@kbx/spec";
 import { escapeMd, type Graph } from "./query.js";
 import { businessLens, type Coverage, type LensFeature } from "./lens.js";
+import { buildReport, isRun } from "./workflow.js";
 
 export const LEVELS = ["critical", "high", "medium", "low"] as const;
 export type Level = (typeof LEVELS)[number];
@@ -131,6 +132,11 @@ export function capabilityScope(g: Graph, cap: KbNode): CapabilityScope {
   return s;
 }
 
+/** Above this many workflows a capability is long to read: kbx group proposes a split. */
+const SPLIT_ABOVE = 9;
+/** From this many capabilities, kbx group proposes business areas. */
+const AREAS_FROM = 10;
+
 const capabilities = (g: Graph) => g.nodes.filter((n) => n.fm.type === "Capability" && live(n)).sort((a, b) => a.fm.title.localeCompare(b.fm.title));
 
 function slaOf(data: BookData, s: CapabilityScope): SlaFindingLike[] {
@@ -215,7 +221,16 @@ export function proof(ctx: BookCtx, which: unknown, empty: string): string {
   return `| Feature | Shown by | Tests | Workflows | Status |\n|---|---|---|---|---|\n${rows.join("\n")}\n\n${notes.join(" ")}`;
 }
 
-/** `workflows: this`: the workflows people or tests took through the capability, with what kind of run each is. */
+/** The business steps of a run, in one line: "1. Sign in · 2. Upload document". */
+export function stepLine(g: Graph, flow: KbNode, max = 8): string {
+  if (!isRun(flow)) return "";
+  const parts = buildReport(flow, g.byId).parts;
+  if (!parts.length) return "";
+  const shown = parts.slice(0, max).map((p, i) => `${i + 1}. ${escapeMd(p.title)}${p.failed ? " (did not work)" : ""}`);
+  return shown.join(" · ") + (parts.length > max ? ` · and ${parts.length - max} more` : "");
+}
+
+/** `workflows: this`: the workflows people or tests took through the capability, with what kind of run each is and its business steps. */
 export function workflows(ctx: BookCtx, empty: string): string {
   const cap = ctx.self;
   if (!cap || cap.fm.type !== "Capability") throw new Error("workflows: this needs a capability page");
@@ -227,7 +242,8 @@ export function workflows(ctx: BookCtx, empty: string): string {
     .map((w) => {
       const k = kind.get(w.fm.id);
       const outcome = k?.outcome ? `, ${k.outcome}` : "";
-      return `- ${ctx.link(w)} _(${label[k?.kind ?? "other"]}${outcome})_`;
+      const steps = stepLine(ctx.g, w);
+      return `- ${ctx.link(w)} _(${label[k?.kind ?? "other"]}${outcome})_${steps ? `\n  Steps: ${steps}` : ""}`;
     })
     .join("\n");
 }
@@ -253,6 +269,20 @@ export function understood(ctx: BookCtx, empty: string): string {
 export function capmap(ctx: BookCtx, empty: string): string {
   const caps = capabilities(ctx.g);
   if (!caps.length) return empty;
+  // with business areas: a heading per area, its capabilities under it
+  const areaOf = (c: KbNode) => ctx.g.out(c.fm.id, "part_of").find((a) => a.fm.type === "Area" && live(a));
+  const areas = [...new Map(caps.map(areaOf).filter((a): a is KbNode => !!a).map((a) => [a.fm.id, a])).values()].sort((a, b) => a.fm.title.localeCompare(b.fm.title));
+  if (areas.length) {
+    const groups: [string, KbNode[]][] = [...areas.map((a) => [`Area: ${ctx.link(a)}`, caps.filter((c) => areaOf(c)?.fm.id === a.fm.id)] as [string, KbNode[]]), ["In no area yet", caps.filter((c) => !areaOf(c))]];
+    return groups
+      .filter(([, cs]) => cs.length)
+      .map(([title, cs]) => `**${title}** (${plural(cs.length, "capability", "capabilities")})\n\n${capEntries(ctx, cs)}`)
+      .join("\n\n");
+  }
+  return capEntries(ctx, caps);
+}
+
+function capEntries(ctx: BookCtx, caps: KbNode[]): string {
   const u = ctx.data.understanding;
   const names = (ns: KbNode[], max = 8) => {
     const uniq = [...new Map(ns.map((n) => [n.fm.id, n])).values()].sort((a, b) => a.fm.title.localeCompare(b.fm.title));
@@ -342,6 +372,11 @@ export function nextSteps(ctx: BookCtx, empty: string): string {
   if (waiting.length) out.push(`- **Approve or correct** ${waiting.map(ctx.link).join(", ")} (\`kbx review\`).`);
   const unproven = caps.filter((c) => !capabilityScope(ctx.g, c).workflows.length);
   if (unproven.length) out.push(`- **Record a workflow** of ${unproven.map(ctx.link).join(", ")}: no recording or test shows ${unproven.length === 1 ? "it" : "them"} yet.`);
+  const big = caps.filter((c) => capabilityScope(ctx.g, c).workflows.length > SPLIT_ABOVE);
+  if (big.length) out.push(`- **Consider splitting** ${big.map((c) => `${ctx.link(c)} (${capabilityScope(ctx.g, c).workflows.length} workflows)`).join(", ")}: more than ${SPLIT_ABOVE} workflows make one page long to read (\`kbx group\` proposes a split for one not yet approved).`);
+  if (caps.length >= AREAS_FROM && !caps.some((c) => ctx.g.out(c.fm.id, "part_of").some((a) => a.fm.type === "Area"))) out.push(`- **Group the ${caps.length} capabilities into business areas** (\`kbx group\` proposes them from ${AREAS_FROM} capabilities on).`);
+  const areasWaiting = ctx.g.nodes.filter((n) => n.fm.type === "Area" && n.fm.status === "proposed");
+  if (areasWaiting.length) out.push(`- **Approve or correct the business areas** ${areasWaiting.map(ctx.link).join(", ")} (\`kbx review\`).`);
   const qs = ctx.g.nodes.reduce((k, n) => k + (Array.isArray(n.fm.attrs.openQuestions) ? n.fm.attrs.openQuestions.length : 0), 0);
   if (qs) out.push(`- **Answer ${plural(qs, "open question")}** (\`kbx ask\`).`);
   return out.length ? out.join("\n") : empty;

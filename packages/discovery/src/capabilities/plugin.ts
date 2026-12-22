@@ -33,6 +33,10 @@ export interface CapabilitiesOptions {
   critic?: boolean;
   /** Ask again once about what was rejected (default true). */
   repair?: boolean;
+  /** A capability whose features take part in more workflows than this is sent back to be split (default 9). */
+  splitAbove?: number;
+  /** Propose business areas (groups of capabilities) when there are at least this many capabilities (default 10; 0 turns it off). */
+  areasFrom?: number;
 }
 
 export interface CapabilityCandidate {
@@ -75,6 +79,17 @@ You get the features, what each touches in the code, and how often they appear t
 Accept when the features serve one business purpose and the evidence supports it. Reject when the group mixes unrelated purposes, when the title does not describe the features, or when it is only a technical layer.
 Answer with JSON only: {"verdict":"accept"|"reject","why":"one short sentence"}`;
 
+const AREAS = `You group the business capabilities of an application into business areas.
+A business area is a broad part of the business that several capabilities serve, e.g. "Sales", "Finance", "Customer service". An application with many capabilities has a few areas (usually 2 to 6), each with 2 or more capabilities.
+
+Rules:
+- Name capabilities by their ids (in square brackets), e.g. "CAP-billing". Put each capability in exactly one area where you can.
+- existing: if the capabilities belong to one of the "Existing areas", its exact title; otherwise "".
+- Title: a short noun phrase a business reader uses, different from every capability's title, no ids. description: 1 plain sentence.
+
+Answer with JSON only:
+{"areas":[{"title":"…","description":"…","capabilities":["CAP-…"],"existing":""}]}`;
+
 export const capabilitiesPlugin = definePlugin({
   id: CAPABILITIES_PLUGIN_ID,
   mode: "brownfield",
@@ -108,7 +123,8 @@ export const capabilitiesPlugin = definePlugin({
     ctx.progress?.("capabilities: proposing");
     calls++;
     const first = await ask(llm, SYSTEM, base, cacheDir);
-    const accepted = new Map<string, { c: CapabilityCandidate; features: string[]; code: number; runtime?: number; critic?: string; target?: KbNode }>();
+    const accepted = new Map<string, { c: CapabilityCandidate; features: string[]; code: number; runtime?: number; critic?: string; target?: KbNode; big?: number }>();
+    const splitAbove = o.splitAbove ?? 9;
     const rejectedAll: { title: string; why: string }[] = [];
     const taken = new Map<string, string>(); // feature -> capability id
 
@@ -120,6 +136,14 @@ export const capabilitiesPlugin = definePlugin({
       const free = { ...c, features: c.features.filter((f) => !taken.has(f) || taken.get(f) === id) };
       const verdict = judgeCapability(free, prints, adjacency, byId);
       if ("why" in verdict) return void reject.push({ title: c.title || "(untitled)", why: verdict.why });
+      // too many workflows for one page: sent back once to be split (one a person approved is only marked)
+      const flows = new Set(verdict.features.flatMap((x) => [...prints.get(x)!.journeys])).size;
+      const reviewed = target || ["approved", "verified"].includes(String(all.get(id)?.fm.status));
+      let big: number | undefined;
+      if (flows > splitAbove && verdict.features.length > 1) {
+        if (round === 0 && o.repair !== false && !reviewed) return void reject.push({ title: c.title, why: `too big: its features take part in ${flows} workflows (more than ${splitAbove}); split it into 2 to 4 capabilities, each with one business purpose` });
+        big = flows;
+      }
       let criticWhy: string | undefined;
       if (critic) {
         calls++;
@@ -130,7 +154,7 @@ export const capabilitiesPlugin = definePlugin({
       }
       const prev = accepted.get(id);
       const feats = [...new Set([...(prev?.features ?? []), ...verdict.features])].sort();
-      accepted.set(id, { c: prev?.c ?? c, features: feats, code: verdict.code, runtime: verdict.runtime, critic: criticWhy ?? prev?.critic, target });
+      accepted.set(id, { c: prev?.c ?? c, features: feats, code: verdict.code, runtime: verdict.runtime, critic: criticWhy ?? prev?.critic, target, ...(big ?? prev?.big ? { big: Math.max(big ?? 0, prev?.big ?? 0) } : {}) });
       for (const f of verdict.features) taken.set(f, id);
       for (const d of verdict.dropped) reject.push({ title: `${c.title}: ${byId.get(d)?.fm.title ?? d}`, why: "left out: shares no data, API, screen or module with the others and no recorded journey uses them together" });
     };
@@ -179,7 +203,7 @@ export const capabilitiesPlugin = definePlugin({
       if (a.target) continue; // an existing capability (intake, a person): only linked
       const keep = all.get(id);
       if (keep && (keep.fm.status === "approved" || keep.fm.status === "verified")) {
-        drafts.push({ id, type: "Capability", title: keep.fm.title, fingerprint: "capabilities.reviewed" });
+        drafts.push({ id, type: "Capability", title: keep.fm.title, fingerprint: "capabilities.reviewed", ...(a.big ? { blocks: { split: splitBlock(a.big, splitAbove) } } : {}) });
         continue;
       }
       drafts.push({
@@ -193,6 +217,7 @@ export const capabilitiesPlugin = definePlugin({
         blocks: {
           summary: { heading: "Summary", content: a.c.description || "_The model gave no description._" },
           inferred: { heading: "Why kbx proposes this", content: evidenceBlock(id, a, prints, byId) },
+          ...(a.big ? { split: splitBlock(a.big, splitAbove) } : {}),
         },
         fingerprint: stableHash({ t: a.c.title, d: a.c.description, f: a.features }),
       });
@@ -201,6 +226,53 @@ export const capabilitiesPlugin = definePlugin({
     for (const c of nodes)
       if (c.fm.type === "Capability" && c.fm.origin === CAPABILITIES_PLUGIN_ID && !accepted.has(c.fm.id) && (c.fm.status === "approved" || c.fm.status === "verified"))
         drafts.push({ id: c.fm.id, type: "Capability", title: c.fm.title, fingerprint: "capabilities.reviewed" });
+
+    // business areas: when there are many capabilities, a model groups them; checked, and proposed for review
+    const areasFrom = o.areasFrom ?? 10;
+    const caps = new Map<string, { title: string; description: string; features: string[] }>();
+    // capabilities from people and documents, and ours a person approved; ours not proposed again this run go stale
+    for (const c of live) if (c.fm.type === "Capability" && (c.fm.origin !== CAPABILITIES_PLUGIN_ID || ["approved", "verified"].includes(c.fm.status))) caps.set(c.fm.id, { title: c.fm.title, description: summaryOf(c), features: nodes.filter((n) => (n.fm.edges.realizes ?? []).includes(c.fm.id)).map((n) => n.fm.title) });
+    for (const [id, a] of accepted) caps.set(id, { title: a.target?.fm.title ?? a.c.title, description: a.c.description || caps.get(id)?.description || "", features: a.features.map((x) => byId.get(x)?.fm.title ?? x) });
+    const areaOf = new Map<string, string>();
+    if (areasFrom > 0 && caps.size >= areasFrom) {
+      calls++;
+      ctx.progress?.(`capabilities: grouping ${caps.size} capabilities into business areas`);
+      const known = live.filter((n) => n.fm.type === "Area");
+      const prompt = [
+        known.length ? `Existing areas:\n${known.map((x) => `- ${x.fm.title}`).join("\n")}` : "Existing areas: none",
+        `Capabilities:\n${[...caps].sort(([x], [y]) => x.localeCompare(y)).map(([id, c]) => `- [${id}] "${c.title}"${c.description ? `: ${c.description.slice(0, 200)}` : ""}${c.features.length ? ` (features: ${c.features.slice(0, 6).join(", ")})` : ""}`).join("\n")}`,
+      ].join("\n\n");
+      const answer = await askAreas(llm, prompt, cacheDir).catch((e: Error) => (warnings.push(`business areas skipped (${e.message})`), []));
+      const { areas, why } = judgeAreas(answer, caps, new Map(known.map((x) => [slugify(x.fm.title), x])), all);
+      if (why) warnings.push(`business areas not proposed: ${why}`);
+      for (const ar of areas) {
+        for (const c of ar.capabilities) areaOf.set(c, ar.id);
+        if (ar.target) continue;
+        const keep = all.get(ar.id);
+        if (keep && (keep.fm.status === "approved" || keep.fm.status === "verified")) drafts.push({ id: ar.id, type: "Area", title: keep.fm.title, fingerprint: "capabilities.reviewed" });
+        else
+          drafts.push({
+            id: ar.id,
+            type: "Area",
+            title: ar.title,
+            status: "proposed",
+            confidence: 0.5,
+            tags: ["inferred"],
+            edges: product ? { part_of: [product.fm.id] } : {},
+            blocks: { summary: { heading: "Summary", content: ar.description || "_The model gave no description._" }, inferred: { heading: "Why kbx proposes this", content: `Proposed by a model because the application has ${caps.size} capabilities (${areasFrom} or more). Approve it if it is a real part of the business, rename it, or reject it. Its capabilities: ${ar.capabilities.map((c) => caps.get(c)!.title).join(", ")}.` } },
+            fingerprint: stableHash({ t: ar.title, d: ar.description, c: ar.capabilities }),
+          });
+      }
+    }
+    // areas approved earlier stay
+    for (const n of nodes)
+      if (n.fm.type === "Area" && n.fm.origin === CAPABILITIES_PLUGIN_ID && !drafts.some((d) => d.id === n.fm.id) && (n.fm.status === "approved" || n.fm.status === "verified"))
+        drafts.push({ id: n.fm.id, type: "Area", title: n.fm.title, fingerprint: "capabilities.reviewed" });
+    for (const [c, ar] of areaOf) {
+      const d = drafts.find((x) => x.id === c && x.type === "Capability");
+      if (d) d.edges = { ...d.edges, part_of: [...new Set([...(d.edges?.part_of ?? []), ar])] };
+      else drafts.push({ id: c, type: "Capability", title: caps.get(c)!.title, edges: { part_of: [ar] }, fingerprint: "capabilities.area" });
+    }
 
     for (const [a, b] of dupes) {
       for (const [x, y] of [[a, b], [b, a]] as const)
@@ -226,7 +298,7 @@ export const capabilitiesPlugin = definePlugin({
     return {
       drafts,
       warnings,
-      stats: { calls, features: features.length, proposed: [...accepted.values()].filter((a) => !a.target).length, grouped: taken.size, rejected: rejected.length, duplicates: dupes.length },
+      stats: { calls, features: features.length, proposed: [...accepted.values()].filter((a) => !a.target).length, grouped: taken.size, rejected: rejected.length, duplicates: dupes.length, areas: new Set(areaOf.values()).size, big: [...accepted.values()].filter((a) => a.big).length },
     };
   },
 });
@@ -409,6 +481,67 @@ function evidenceBlock(id: string, a: { features: string[]; code: number; runtim
     lines.push(`| ${link(f)} | ${[...fp.entities].map((e) => byId.get(e)?.fm.title ?? e).slice(0, 3).join(", ")} | ${[...fp.journeys].map(link).slice(0, 3).join(", ")} |`);
   }
   return lines.join("\n");
+}
+
+function splitBlock(flows: number, above: number): { heading: string; content: string } {
+  return {
+    heading: "Could be split",
+    content: `Its features take part in ${flows} recorded or tested workflows, more than ${above}: one page for it is long to read. Consider splitting it into 2 to 4 capabilities with one business purpose each: reject it in the review queue and run \`kbx group\` again, or move features to other capabilities by hand.`,
+  };
+}
+
+export interface AreaCandidate {
+  title: string;
+  description: string;
+  capabilities: string[];
+  existing?: string;
+}
+
+/** The model's areas, checked: known capability ids, each in one area, 2 or more per area, titles not a capability's, at least 2 areas. */
+export function judgeAreas(
+  answer: AreaCandidate[],
+  caps: Map<string, { title: string }>,
+  known: Map<string, KbNode>,
+  all: Map<string, KbNode>,
+): { areas: { id: string; title: string; description: string; capabilities: string[]; target?: KbNode }[]; why?: string } {
+  const taken = new Set<string>();
+  const capTitles = new Set([...caps.values()].map((c) => slugify(c.title)));
+  // a model may name capabilities by title instead of id
+  const byTitle = new Map([...caps].map(([id, c]) => [slugify(c.title), id]));
+  const idOf = (x: string) => (caps.has(x) ? x : byTitle.get(slugify(x.replace(/^\[|\]$/g, ""))));
+  const out: { id: string; title: string; description: string; capabilities: string[]; target?: KbNode }[] = [];
+  for (const a of answer) {
+    const target = (a.existing && findByTitle(known, a.existing)) || findByTitle(known, a.title);
+    const title = target?.fm.title ?? a.title;
+    if (!title || (!target && capTitles.has(slugify(title)))) continue;
+    const id = target?.fm.id ?? makeId("Area", title);
+    if (!target && all.get(id)?.fm.status === "deprecated") continue;
+    const mine = [...new Set(a.capabilities.map(idOf).filter((c): c is string => !!c))].filter((c) => !taken.has(c));
+    if (mine.length < 2) continue;
+    mine.forEach((c) => taken.add(c));
+    const same = out.find((x) => x.id === id);
+    if (same) same.capabilities.push(...mine);
+    else out.push({ id, title, description: a.description, capabilities: mine.sort(), ...(target ? { target } : {}) });
+  }
+  if (out.length < 2) return { areas: [], why: out.length ? "only one area had 2 or more known capabilities" : "no area had 2 or more known capabilities" };
+  return { areas: out.sort((x, y) => x.id.localeCompare(y.id)) };
+}
+
+async function askAreas(llm: LlmProvider, prompt: string, dir: string): Promise<AreaCandidate[]> {
+  const key = createHash("sha1").update(`${CAPABILITIES_PROMPT_VERSION}\n${cacheId(llm)}\n${AREAS}\n${prompt}`).digest("hex").slice(0, 20);
+  const file = path.join(dir, `area-${key}.json`);
+  const hit = await readFile(file, "utf8").catch(() => undefined);
+  if (hit) return JSON.parse(hit) as AreaCandidate[];
+  const raw = await llm.complete({ system: AREAS, prompt, maxTokens: 2000 });
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const out = jsonList(raw, "areas")
+    .filter((x) => x && typeof x === "object")
+    .map((x) => x as Record<string, unknown>)
+    .map((x) => ({ title: str(x.title), description: str(x.description), capabilities: Array.isArray(x.capabilities) ? x.capabilities.map(str).filter(Boolean) : [], ...(str(x.existing) ? { existing: str(x.existing) } : {}) }))
+    .filter((x) => x.title);
+  await mkdir(dir, { recursive: true });
+  await writeFile(file, JSON.stringify(out, null, 2));
+  return out;
 }
 
 // ---------------------------------------------------------------------------- models

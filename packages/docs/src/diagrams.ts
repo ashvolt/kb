@@ -19,6 +19,72 @@ export const label = (s: string) => s.replace(/"/g, "'").replace(/[<>]/g, "");
 const msg = (s: string) => s.replace(/[;#\n]/g, " ").replace(/\s+/g, " ").trim();
 
 const inScope = (g: Graph, within?: string) => (within ? g.scope(within) : undefined);
+
+/** A diagram with more boxes than this is cut into an overview and one diagram per part. */
+export const MAX_BOXES = 15;
+
+export interface Cut {
+  title: string;
+  ids: string[];
+}
+
+/**
+ * Cuts boxes into parts of at most `max`: by the key given (their module), then a part still too big by what
+ * links them (pieces with no link between them), packed together up to `max`, then alphabetically.
+ */
+export function cutBoxes(ids: string[], keyOf: (id: string) => string | undefined, links: [string, string][], max = MAX_BOXES): Cut[] {
+  const byKey = new Map<string, string[]>();
+  for (const id of [...ids].sort()) {
+    const k = keyOf(id) ?? "Other";
+    byKey.set(k, [...(byKey.get(k) ?? []), id]);
+  }
+  // keys that say nothing (nearly one box each): cut by links alone
+  const groups = byKey.size > Math.max(2, ids.length / 2) ? new Map([["", [...ids].sort()]]) : byKey;
+  const out: Cut[] = [];
+  for (const [k, members] of [...groups].sort(([a], [b]) => (a === "Other" ? 1 : b === "Other" ? -1 : a.localeCompare(b)))) {
+    if (members.length <= max) {
+      out.push({ title: k, ids: members });
+      continue;
+    }
+    // connected pieces within the group
+    const inGroup = new Set(members);
+    const next = new Map<string, string[]>(members.map((m) => [m, []]));
+    for (const [a, b] of links) if (inGroup.has(a) && inGroup.has(b)) (next.get(a)!.push(b), next.get(b)!.push(a));
+    const seen = new Set<string>();
+    const pieces: string[][] = [];
+    for (const m of members) {
+      if (seen.has(m)) continue;
+      const piece: string[] = [];
+      const todo = [m];
+      seen.add(m);
+      while (todo.length) {
+        const x = todo.pop()!;
+        piece.push(x);
+        for (const y of next.get(x)!) if (!seen.has(y)) (seen.add(y), todo.push(y));
+      }
+      pieces.push(piece.sort());
+    }
+    const bins: string[][] = [];
+    for (const p of pieces.sort((a, b) => b.length - a.length || a[0]!.localeCompare(b[0]!))) {
+      if (p.length > max) {
+        for (let i = 0; i < p.length; i += max) bins.push(p.slice(i, i + max));
+        continue;
+      }
+      const bin = bins.find((b) => b.length + p.length <= max);
+      if (bin) bin.push(...p);
+      else bins.push([...p]);
+    }
+    bins.forEach((b, i) => out.push({ title: [k, bins.length > 1 ? `part ${i + 1} of ${bins.length}` : ""].filter(Boolean).join(", "), ids: b.sort() }));
+  }
+  return out;
+}
+
+/** The module a node is in (its own, else the module of what holds it). */
+export function moduleTitle(g: Graph, id: string): string | undefined {
+  const own = (x: string) => g.out(x, "part_of").find((m) => m.fm.type === "Module");
+  const m = own(id) ?? [...g.in(id, "renders"), ...g.in(id, "reads"), ...g.in(id, "writes")].map((n) => own(n.fm.id)).find(Boolean);
+  return m?.fm.title;
+}
 const capabilityOf = (g: Graph, f: KbNode) => [...g.out(f.fm.id, "realizes"), ...g.out(f.fm.id, "part_of")].find((c) => c.fm.type === "Capability");
 
 /** Product BRD: the product, its capabilities and the features in each. */
@@ -33,6 +99,26 @@ export function capabilityMap(g: Graph): Figure[] {
   const groups: [string, string, KbNode[]][] = caps.map((c) => [mid(c.fm.id), c.fm.title, feats.filter((f) => capabilityOf(g, f)?.fm.id === c.fm.id)]);
   const loose = feats.filter((f) => !capabilityOf(g, f));
   if (loose.length) groups.push(["no_capability", "Not in a capability yet", loose]);
+  if (caps.length + feats.length > MAX_BOXES && caps.length) {
+    // the overview: the product, its areas and capabilities, with how many features each has; then one diagram each
+    const overview = ["flowchart LR", `  ${root}(["<b>${label(product?.fm.title ?? "Product")}</b>"])`];
+    const areas = g.select("Area");
+    const areaOf = (c: string) => g.out(c, "part_of").find((a) => a.fm.type === "Area");
+    for (const a of areas) overview.push(`  ${mid(a.fm.id)}[["${label(a.fm.title)}"]]`, `  ${root} --> ${mid(a.fm.id)}`);
+    for (const [id, title, fs] of groups) {
+      const a = groups.length && id !== "no_capability" ? areaOf(caps.find((c) => mid(c.fm.id) === id)!.fm.id) : undefined;
+      overview.push(`  ${id}["${label(title)}<br/><small>${fs.length} feature${fs.length === 1 ? "" : "s"}</small>"]`, `  ${a ? mid(a.fm.id) : root} --> ${id}`);
+    }
+    const figs: Figure[] = [{ caption: "**Overview**", body: overview.join("\n") }];
+    for (const [id, title, fs] of groups) {
+      if (!fs.length) continue;
+      for (const part of cutBoxes(fs.map((f) => f.fm.id), () => title, [])) {
+        const body = ["flowchart LR", `  ${id}(["<b>${label(title)}</b>"])`, ...part.ids.map((f) => `  ${id} --> ${mid(f)}["${label(g.byId.get(f)!.fm.title)}"]`)];
+        figs.push({ caption: `**${part.title}**`, body: body.join("\n") });
+      }
+    }
+    return figs;
+  }
   for (const [id, title, fs] of groups) {
     lines.push(`  subgraph ${id}["${label(title)}"]`, "    direction TB");
     for (const f of fs) lines.push(`    ${mid(f.fm.id)}["${label(f.fm.title)}"]`);
@@ -55,6 +141,14 @@ export function useCases(g: Graph, within?: string): Figure[] {
   const feats = g.select("Feature").filter((f) => !scope || scope.has(f.fm.id));
   if (!feats.length) return [];
   const system = within ? g.byId.get(within)! : g.select("Product")[0];
+  if (feats.length > MAX_BOXES) {
+    const parts = cutBoxes(feats.map((f) => f.fm.id), (id) => capabilityOf(g, g.byId.get(id)!)?.fm.title ?? "Not in a capability yet", []);
+    return parts.flatMap((p) => useCaseFigure(g, p.ids.map((id) => g.byId.get(id)!), p.title).map((f) => ({ ...f, caption: `**${p.title}**` })));
+  }
+  return useCaseFigure(g, feats, system?.fm.title ?? "System");
+}
+
+function useCaseFigure(g: Graph, feats: KbNode[], systemTitle: string): Figure[] {
   const lines = ["flowchart LR"];
   const actors = new Map<string, string>();
   const links: string[] = [];
@@ -70,7 +164,7 @@ export function useCases(g: Graph, within?: string): Figure[] {
     }
   }
   for (const [id, t] of [...actors].sort()) lines.push(`  ${id}(("${label(t)}"))`);
-  lines.push(`  subgraph system["${label(system?.fm.title ?? "System")}"]`);
+  lines.push(`  subgraph system["${label(systemTitle)}"]`);
   for (const f of feats) lines.push(`    ${mid(f.fm.id)}(["${label(f.fm.title)}"])`);
   lines.push("  end", ...links);
   return [{ body: lines.join("\n") }];
@@ -119,6 +213,34 @@ export function screenFlow(g: Graph, within?: string): Figure[] {
   // a screen outside the scope that leads in or out is drawn too, marked as such
   const shown = new Set(ids);
   for (const k of edges.keys()) for (const x of k.split(" ")) shown.add(x);
+  if (shown.size > MAX_BOXES) {
+    const links = [...edges.keys()].map((k) => k.split(" ") as [string, string]);
+    const parts = cutBoxes([...ids], (id) => moduleTitle(g, id), links);
+    const partOf = new Map(parts.flatMap((p, i) => p.ids.map((id) => [id, i] as const)));
+    // the overview: one box per part, and how many moves lead from one to another
+    const overview = ["flowchart LR", ...parts.map((p, i) => `  part_${i}["${label(p.title || "Screens")}<br/><small>${p.ids.length} screens</small>"]`)];
+    const between = new Map<string, number>();
+    for (const [a, b] of links) {
+      const x = partOf.get(a);
+      const y = partOf.get(b);
+      if (x !== undefined && y !== undefined && x !== y) between.set(`${x} ${y}`, (between.get(`${x} ${y}`) ?? 0) + 1);
+    }
+    for (const [k, n] of [...between].sort()) {
+      const [x, y] = k.split(" ");
+      overview.push(`  part_${x} -->|"${n}"| part_${y}`);
+    }
+    return [
+      { caption: "**Overview**: each part is drawn below", body: overview.join("\n") },
+      ...parts.map((p) => ({ caption: `**${p.title || "Screens"}**`, body: screenFigure(g, new Set(p.ids), new Map([...edges].filter(([k]) => k.split(" ").some((x) => p.ids.includes(x))))) })),
+    ];
+  }
+  return [{ body: screenFigure(g, ids, edges) }];
+}
+
+/** The screens given, with the moves between them; a screen outside them that leads in or out is drawn dashed. */
+function screenFigure(g: Graph, ids: Set<string>, edges: Map<string, Set<string>>): string {
+  const shown = new Set(ids);
+  for (const k of edges.keys()) for (const x of k.split(" ")) shown.add(x);
   const lines = ["flowchart LR"];
   for (const id of [...shown].sort()) {
     const p = g.byId.get(id);
@@ -132,7 +254,7 @@ export function screenFlow(g: Graph, within?: string): Figure[] {
     lines.push(`  ${mid(a)} -->${l ? `|"${l}"|` : ""} ${mid(b)}`);
   }
   if (shown.size > ids.size) lines.push("  classDef outside stroke-dasharray: 4 3,color:#777");
-  return [{ body: lines.join("\n") }];
+  return lines.join("\n");
 }
 
 interface FieldStates {
@@ -152,10 +274,34 @@ function movesBy(g: Graph, by: string, entity: KbNode): string[] {
 export function sequence(g: Graph, within?: string): Figure[] {
   const scope = inScope(g, within);
   const has = (n: KbNode) => !scope || scope.has(n.fm.id);
-  const apis = g.select("Endpoint").filter(has).slice(0, 10);
+  const apis = g.select("Endpoint").filter(has);
   if (!apis.length) return [];
   const apiIds = new Set(apis.map((a) => a.fm.id));
-  const screens = g.select({ type: ["Page", "Component"] }).filter((s) => has(s) && (s.fm.edges.calls ?? []).some((c) => apiIds.has(c))).slice(0, 4);
+  const screens = g.select({ type: ["Page", "Component"] }).filter((s) => has(s) && (s.fm.edges.calls ?? []).some((c) => apiIds.has(c)));
+  // small enough for one diagram: up to 4 screens and 8 APIs
+  if (screens.length <= 4 && apis.length <= 8) return [{ body: sequenceFigure(g, screens, apis) }];
+  // else screens packed together, up to 4 screens and 8 APIs a diagram (a screen with more has its own), and the APIs no screen calls
+  const figs: Figure[] = [];
+  const called = new Set<string>();
+  const bins: { screens: KbNode[]; apis: Set<string> }[] = [];
+  for (const s of screens) {
+    const mine = apis.filter((a) => (s.fm.edges.calls ?? []).includes(a.fm.id)).map((a) => a.fm.id);
+    mine.forEach((a) => called.add(a));
+    const bin = bins.find((b) => b.screens.length < 4 && new Set([...b.apis, ...mine]).size <= 8);
+    if (bin) (bin.screens.push(s), mine.forEach((a) => bin.apis.add(a)));
+    else bins.push({ screens: [s], apis: new Set(mine) });
+  }
+  for (const b of bins) {
+    const mine = apis.filter((a) => b.apis.has(a.fm.id));
+    const name = b.screens.map((s) => s.fm.title).join(", ");
+    for (let i = 0; i < mine.length; i += 8) figs.push({ caption: `**${name}**${mine.length > 8 ? ` (part ${i / 8 + 1})` : ""}`, body: sequenceFigure(g, b.screens, mine.slice(i, i + 8)) });
+  }
+  const rest = apis.filter((a) => !called.has(a.fm.id));
+  for (let i = 0; i < rest.length; i += 8) figs.push({ caption: `**APIs no screen in the KB calls**${rest.length > 8 ? ` (part ${i / 8 + 1})` : ""}`, body: sequenceFigure(g, [], rest.slice(i, i + 8)) });
+  return figs;
+}
+
+function sequenceFigure(g: Graph, screens: KbNode[], apis: KbNode[]): string {
   const lines = ["sequenceDiagram", "  actor U as User"];
   for (const s of screens) lines.push(`  participant ${mid(s.fm.id)} as ${msg(s.fm.title)}`);
   const orphan = apis.filter((a) => !screens.some((s) => (s.fm.edges.calls ?? []).includes(a.fm.id)));
@@ -184,7 +330,7 @@ export function sequence(g: Graph, within?: string): Figure[] {
   }
   if (orphan.length) lines.push("  U->>client: request");
   for (const a of orphan) call("client", a);
-  return [{ body: lines.join("\n") }];
+  return lines.join("\n");
 }
 
 /**

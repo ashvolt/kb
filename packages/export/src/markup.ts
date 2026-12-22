@@ -5,7 +5,7 @@
  * bold, italics, links and <br>.
  */
 
-type Block =
+export type Block =
   | { t: "h"; level: number; text: string }
   | { t: "p"; text: string }
   | { t: "code"; lang: string; text: string }
@@ -205,6 +205,9 @@ const emphasis = (h: string) =>
 
 function inlineHtml(s: string, o: HtmlOptions): string {
   const br = o.xhtml ? "<br/>" : "<br>";
+  // a note in italics that has code in it ("_TBD: run `kbx ask`._"): the code splits it, so it is taken whole
+  const note = s.match(/^_([^_\s][\s\S]*[^\s\\])_$/);
+  if (note && note[1]!.includes("`")) return `<em>${inlineHtml(note[1]!, o)}</em>`;
   return inline(
     s,
     (c) => `<code>${esc(c)}</code>`,

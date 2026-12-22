@@ -2,7 +2,7 @@ import { EDGE_LABELS, NODE_STATUS, NODE_TYPE_NAMES, type EdgeType, type KbNode }
 import { escapeMd, firstSentence, getPath, sectionOf, summaryOf, type Filter, type Graph } from "./query.js";
 import { blockText, control, dictionary, endpoints, features, moduleOf, overview, scope, testIdeas } from "./detail.js";
 import { threadRows, threadTable } from "./rtm.js";
-import { capabilityMap, deployment, label, mid, screenFlow, sequence, states, useCases, type Figure } from "./diagrams.js";
+import { capabilityMap, cutBoxes, deployment, label, MAX_BOXES, mid, moduleTitle, screenFlow, sequence, states, useCases, type Figure } from "./diagrams.js";
 import { fillSpec, fillText, isTbd } from "./fills.js";
 import { capmap, gaps, health, nextSteps, proof, understood, workflows, type BookData } from "./book.js";
 
@@ -302,7 +302,7 @@ function diagram(ctx: DirectiveCtx, kind: string, spec: Spec, empty: string) {
   const one = (body: string): Figure[] => (body ? [{ body }] : []);
   const figs: Figure[] | undefined =
     kind === "modules" ? one(modulesDiagram(ctx, within))
-    : kind === "er" ? one(erDiagram(ctx, within))
+    : kind === "er" ? erFigures(ctx, within)
     : kind === "graph" ? one(graphDiagram(ctx, spec))
     : kind === "capabilities" ? capabilityMap(g)
     : kind === "usecases" ? useCases(g, within)
@@ -361,8 +361,37 @@ function modulesDiagram({ g }: DirectiveCtx, within?: string): string {
 }
 
 /** Entities with fields; relations inferred from fields named after other entities (orderId, order_id, type Order). */
-function erDiagram({ g }: DirectiveCtx, within?: string): string {
-  const ents = g.select(within ? { type: "Entity", within } : "Entity");
+/** Entities and their links; more than MAX_BOXES are cut by module, then by what links them, each part with the links it has to the others. */
+function erFigures(ctx: DirectiveCtx, within?: string): Figure[] {
+  const ents = ctx.g.select(within ? { type: "Entity", within } : "Entity");
+  if (ents.length <= MAX_BOXES) return erDiagram(ctx, ents) ? [{ body: erDiagram(ctx, ents) }] : [];
+  const links = erLinks(ents);
+  const parts = cutBoxes(ents.map((e) => e.fm.id), (id) => moduleTitle(ctx.g, id), links.map((l) => [l.from, l.to]));
+  const title = new Map(ents.map((e) => [e.fm.id, e.fm.title]));
+  return parts.map((p) => {
+    const inPart = new Set(p.ids);
+    const out = links.filter((l) => inPart.has(l.from) !== inPart.has(l.to)).map((l) => `${title.get(l.from)} → ${title.get(l.to)}`);
+    const uniq = [...new Set(out)].sort();
+    const caption = `**${p.title || "Data"}**${uniq.length ? ` (links to other parts: ${uniq.slice(0, 6).join(", ")}${uniq.length > 6 ? `, and ${uniq.length - 6} more` : ""})` : ""}`;
+    return { caption, body: erDiagram(ctx, ents.filter((e) => inPart.has(e.fm.id))) };
+  });
+}
+
+/** Links between entities: a field named after another entity (`userId`) or typed as one. */
+function erLinks(ents: KbNode[]): { from: string; to: string; field: string }[] {
+  const byName = new Map(ents.map((e) => [e.fm.title.toLowerCase(), e]));
+  const out: { from: string; to: string; field: string }[] = [];
+  for (const e of ents)
+    for (const f of (e.fm.attrs.fields as { name: string; type?: string }[] | undefined) ?? []) {
+      const ref = f.name.replace(/(_id|Id|_ids|Ids)$/, "").toLowerCase();
+      const typeRef = (f.type ?? "").replace(/[\[\]<>?]|List|Set|Array/g, "").toLowerCase();
+      const target = byName.get(ref) ?? byName.get(typeRef);
+      if (target && target.fm.id !== e.fm.id) out.push({ from: target.fm.id, to: e.fm.id, field: f.name });
+    }
+  return out;
+}
+
+function erDiagram(_ctx: DirectiveCtx, ents: KbNode[]): string {
   if (!ents.length) return "";
   const names = new Map(ents.map((e) => [e.fm.title.toLowerCase(), e.fm.title]));
   const lines = ["erDiagram"];

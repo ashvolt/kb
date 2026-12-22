@@ -59,3 +59,5 @@ export function createTracker(o: CreateTrackerOptions): Tracker {
       return new GitHubIssuesTracker(http({ Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }), c);
   }
 }
+export { buildExport, exportHtml, cleanMarkdown, linkTarget, plain, unescapeMd, type ExportDoc, type ExportChapter, type ExportSource, type Drawn } from "./document.js";
+export { exportDocx, zip } from "./docx.js";

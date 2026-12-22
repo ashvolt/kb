@@ -81,6 +81,12 @@ export function Business() {
         <section key={c.id}>
           <h2>
             <Link n={c} /> <Status status={c.status} />
+            {c.area && (
+              <span className="muted small">
+                {" "}
+                in <Link n={c.area} />
+              </span>
+            )}
           </h2>
           {c.features.length ? (
             <ul className="lens-tree">

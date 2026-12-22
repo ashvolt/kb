@@ -287,7 +287,7 @@ export interface LensFeature extends LensItem {
   tests: { passed: number; failed: number };
 }
 export interface BusinessLens {
-  capabilities: (LensItem & { features: LensFeature[] })[];
+  capabilities: (LensItem & { features: LensFeature[]; area?: LensItem })[];
   unassigned: LensFeature[];
   stale: number;
 }
@@ -356,8 +356,12 @@ export interface ReportStep {
 
 export interface ReportPart {
   title: string;
-  /** mark: the person named it while recording; screen: named after the screen. */
-  by: "mark" | "screen";
+  /** mark: the person named it while recording; auto: a business step kbx found from the steps. */
+  by: "mark" | "auto";
+  /** What happened in it, in a line. */
+  detail?: string;
+  /** Something in it did not work. */
+  failed?: string;
   steps: ReportStep[];
 }
 
