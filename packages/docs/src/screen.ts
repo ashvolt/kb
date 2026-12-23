@@ -74,6 +74,38 @@ export function patternsOf(c: KbNode, g: Graph): Pattern[] {
   return out;
 }
 
+/** Where screens keep their names in business words and people's changes: kb/_screens/. */
+export const SCREEN_DIR = "_screens";
+
+/** Names a model gave (kb/_screens/names.json), by screen: the screen's own (key "screen") and each part's. */
+export type ScreenNames = Record<string, { hash?: string; names: Record<string, string> }>;
+
+/** What people changed on a screen (kb/_screens/<PAGE>.json). Always wins over the code and the model. */
+export interface ScreenEdits {
+  /** New names, by part id, or "screen" for the screen's own. */
+  rename?: Record<string, string>;
+  /** The owner a person set for a part: a capability id, a feature id, or "navigation". */
+  owner?: Record<string, string>;
+  /** Parts a person confirmed are right (name, owner and where they start and end). */
+  confirmed?: Record<string, { by?: string; at?: string }>;
+}
+
+export interface ScreenData {
+  names: ScreenNames;
+  edits: Record<string, ScreenEdits>;
+}
+
+/** Who a part belongs to. */
+export interface Owner {
+  /** capability: one capability; feature: one feature, no capability yet; shared: several (an owner per action);
+   * navigation: the menu, header and other ways around; unknown: nothing in the code says. */
+  kind: "capability" | "feature" | "shared" | "navigation" | "unknown";
+  ids: string[];
+  titles: string[];
+  /** code: worked out from the code (action, API, feature, capability); person: set in the studio. */
+  source: "code" | "person";
+}
+
 export type ActionKind = "link" | "row link" | "button" | "row button" | "submit" | "choice" | "field" | "toggle" | "upload" | "download" | "opens dialog" | "drag";
 
 export interface ScreenAction {
@@ -90,6 +122,9 @@ export interface ScreenAction {
   /** Times recordings (and walks) did it, and times tests did. */
   seen: number;
   tested: number;
+  /** The feature it belongs to, and that feature's capability (from the code). */
+  feature?: { id: string; title: string };
+  capability?: { id: string; title: string };
 }
 
 export interface Region {
@@ -111,6 +146,10 @@ export interface Region {
   tested: number;
   /** How the running app showed it when people used it: "dialog Send document", "tab Signers" (the app's words, masked). */
   seenAs: string[];
+  owner: Owner;
+  /** Where the name comes from: the code (heading or component), the model, or a person. */
+  named: "code" | "model" | "person";
+  confirmed?: { by?: string; at?: string };
 }
 
 export interface WayIn {
@@ -123,6 +162,8 @@ export interface WayIn {
 export interface ScreenModel {
   screen: string;
   title: string;
+  /** In business words (the model's or a person's); the title when none. */
+  name: string;
   route?: string;
   /** Opened with an id in its route (a detail screen): reached from a list or a link, not the menu. */
   needsId: boolean;
@@ -136,6 +177,10 @@ export interface ScreenModel {
   leadsTo?: { id: string; title: string }[];
   /** What recordings and tests showed on this screen. */
   runs: ScreenRuns;
+  /** Its parts belong to more than one capability (a dashboard): each part says whose it is. */
+  hub: boolean;
+  /** The capabilities (or features, when there is no capability yet) its parts belong to. */
+  owners: { id: string; title: string }[];
 }
 
 export interface ScreenRuns {
@@ -239,6 +284,15 @@ export const humanName = (name: string) => {
   return s ? s[0]!.toUpperCase() + s.slice(1).toLowerCase() : name;
 };
 
+const ownerWords = (o: Owner) =>
+  o.kind === "capability" || o.kind === "feature"
+    ? `Belongs to ${o.titles[0]}${o.source === "person" ? " (set by a person)" : ""}.`
+    : o.kind === "shared"
+      ? `Shared by ${o.titles.join(", ")}: each action says whose.`
+      : o.kind === "navigation"
+        ? "Navigation (the way around, no capability)."
+        : "Owner not known yet.";
+
 const seenWords = (a: { seen: number; tested: number }) =>
   [a.seen ? `${a.seen} ${a.seen === 1 ? "time" : "times"}` : "", a.tested ? `tested ${a.tested}` : ""].filter(Boolean).join(", ") || "not yet";
 
@@ -289,7 +343,7 @@ function rootsOf(page: KbNode, g: Graph): KbNode[] {
 }
 
 /** The screen model of one screen (a Page). Undefined for anything else. */
-export function screenModel(g: Graph, pageId: string, opts: { maxDepth?: number } = {}): ScreenModel | undefined {
+export function screenModel(g: Graph, pageId: string, opts: { maxDepth?: number; data?: ScreenData } = {}): ScreenModel | undefined {
   const page = g.byId.get(pageId);
   if (!page || page.fm.type !== "Page") return undefined;
   const maxDepth = opts.maxDepth ?? 4;
@@ -339,6 +393,8 @@ export function screenModel(g: Graph, pageId: string, opts: { maxDepth?: number 
       seen: 0,
       tested: 0,
       seenAs: [],
+      owner: { kind: "unknown", ids: [], titles: [], source: "code" },
+      named: "code",
     };
   };
   const regions = rootsOf(page, g).map((c) => regionOf(c, 0, new Set([c.fm.id]), true));
@@ -373,6 +429,66 @@ export function screenModel(g: Graph, pageId: string, opts: { maxDepth?: number 
     }
     reg.seenAs = [...as];
   }
+  // owners: each action's feature and capability, then each part from its actions, what it reads and its parts
+  const own = ownersOf(g);
+  for (const reg of all(regions))
+    for (const a of reg.actions) {
+      const o = own.ofAction(a.id);
+      if (o.feature) a.feature = o.feature;
+      if (o.capability) a.capability = o.capability;
+    }
+  const edits = opts.data?.edits[page.fm.id] ?? {};
+  const named = opts.data?.names[page.fm.id]?.names ?? {};
+  const decide = (reg: Region): { caps: Map<string, string>; feats: Map<string, string> } => {
+    const caps = new Map<string, string>();
+    const feats = new Map<string, string>();
+    for (const a of reg.actions) {
+      if (a.capability) caps.set(a.capability.id, a.capability.title);
+      if (a.feature) feats.set(a.feature.id, a.feature.title);
+    }
+    const comp = g.byId.get(reg.component);
+    for (const e of comp ? g.out(comp.fm.id, "calls") : []) {
+      const o = own.ofNode(e.fm.id);
+      if (o.capability) caps.set(o.capability.id, o.capability.title);
+      if (o.feature) feats.set(o.feature.id, o.feature.title);
+    }
+    if (comp) {
+      const o = own.ofNode(comp.fm.id);
+      if (o.capability) caps.set(o.capability.id, o.capability.title);
+      if (o.feature) feats.set(o.feature.id, o.feature.title);
+    }
+    for (const c of reg.regions) {
+      const k = decide(c);
+      for (const [id, t] of k.caps) caps.set(id, t);
+      for (const [id, t] of k.feats) feats.set(id, t);
+    }
+    const set = edits.owner?.[reg.id];
+    if (set) {
+      const n = set === "navigation" ? undefined : g.byId.get(set);
+      reg.owner = set === "navigation" ? { kind: "navigation", ids: [], titles: [], source: "person" } : { kind: n?.fm.type === "Capability" ? "capability" : "feature", ids: [set], titles: [n?.fm.title ?? set], source: "person" };
+    } else if (caps.size === 1) reg.owner = { kind: "capability", ids: [...caps.keys()], titles: [...caps.values()], source: "code" };
+    else if (caps.size > 1) reg.owner = { kind: "shared", ids: [...caps.keys()], titles: [...caps.values()], source: "code" };
+    else if (feats.size === 1) reg.owner = { kind: "feature", ids: [...feats.keys()], titles: [...feats.values()], source: "code" };
+    else if (feats.size > 1) reg.owner = { kind: "shared", ids: [...feats.keys()], titles: [...feats.values()], source: "code" };
+    else if (reg.patterns.some((p) => p.key === "nav") || page.fm.attrs.shell) reg.owner = { kind: "navigation", ids: [], titles: [], source: "code" };
+    // names: a person's, then the model's, then the code's
+    if (edits.rename?.[reg.id]) (reg.name = edits.rename[reg.id]!), (reg.named = "person");
+    else if (named[reg.id]) (reg.name = named[reg.id]!), (reg.named = "model");
+    if (edits.confirmed?.[reg.id]) reg.confirmed = edits.confirmed[reg.id];
+    return { caps, feats };
+  };
+  const top = regions.map(decide);
+  const capsAll = new Map<string, string>();
+  const featsAll = new Map<string, string>();
+  for (const k of top) {
+    for (const [id, t] of k.caps) capsAll.set(id, t);
+    for (const [id, t] of k.feats) featsAll.set(id, t);
+  }
+  // a hub: its parts (the screen's own component's parts) belong to more than one capability or feature
+  const partOwners = new Set(regions.flatMap((r) => r.regions).flatMap((r) => (r.owner.kind === "capability" || r.owner.kind === "feature" ? r.owner.ids : r.owner.kind === "shared" ? r.owner.ids : [])));
+  const hub = partOwners.size > 1;
+  const owners = capsAll.size ? [...capsAll].map(([id, title]) => ({ id, title })) : [...featsAll].map(([id, title]) => ({ id, title }));
+  const name = edits.rename?.screen ?? named.screen ?? page.fm.title;
   const conditions = [...new Set(all(regions).flatMap((r) => r.actions.map((a) => a.condition).filter((c): c is string => !!c)))];
   return {
     screen: page.fm.id,
@@ -385,6 +501,45 @@ export function screenModel(g: Graph, pageId: string, opts: { maxDepth?: number 
     conditions,
     ...(page.fm.attrs.shell ? { leadsTo: g.out(page.fm.id, "navigates_to").map((p) => ({ id: p.fm.id, title: p.fm.title })) } : {}),
     runs: r.runs,
+    name,
+    hub,
+    owners,
+  };
+}
+
+/**
+ * Whose each action and code page is: the feature it implements (the API it calls, its component, or the screen
+ * it opens), and the capability that feature realizes. The first that says wins, in that order: the API is the
+ * most precise (one screen's component can serve several features).
+ */
+function ownersOf(g: Graph) {
+  const featureOf = (id: string): KbNode | undefined => g.out(id, "implements").find((f) => f.fm.type === "Feature" && f.fm.status !== "deprecated");
+  const capOf = (f: KbNode | undefined) => (f ? g.out(f.fm.id, "realizes").find((c) => c.fm.type === "Capability" && c.fm.status !== "deprecated") : undefined);
+  const pair = (f: KbNode | undefined) => {
+    const c = capOf(f);
+    return { ...(f ? { feature: { id: f.fm.id, title: f.fm.title } } : {}), ...(c ? { capability: { id: c.fm.id, title: c.fm.title } } : {}) };
+  };
+  return {
+    ofNode: (id: string) => pair(featureOf(id)),
+    ofAction: (id: string) => {
+      const a = g.byId.get(id);
+      if (!a) return {};
+      const direct = featureOf(id);
+      if (direct) return pair(direct);
+      for (const e of g.out(id, "calls")) {
+        const f = featureOf(e.fm.id);
+        if (f) return pair(f);
+      }
+      for (const c of g.out(id, "part_of").filter((x) => x.fm.type === "Component")) {
+        const f = featureOf(c.fm.id);
+        if (f) return pair(f);
+      }
+      for (const p of g.out(id, "navigates_to")) {
+        const f = featureOf(p.fm.id);
+        if (f) return pair(f);
+      }
+      return {};
+    },
   };
 }
 
@@ -428,6 +583,12 @@ export function screenMarkdown(m: ScreenModel, opts: { view?: "business" | "deve
     out.push(`On most screens. **Leads to:** ${m.leadsTo.map((p) => link(p.id)).join(", ") || "nothing found"}.`);
     return out.join("\n");
   }
+  const flat = (rs: Region[]): Region[] => rs.flatMap((r) => [r, ...flat(r.regions)]);
+  // no part with a known owner: said once for the screen, not on every part
+  const known = flat(m.regions).some((r) => r.owner.kind !== "unknown");
+  if (!known && m.regions.length) out.push("**Belongs to:** not known yet. No feature in the KB is tied to this screen's code: group the code into features first.");
+  else if (!m.hub && m.owners.length) out.push(`**Belongs to:** ${m.owners.map((o) => o.title).join(", ")}.`);
+  if (m.hub) out.push(`**A hub:** its parts belong to ${m.owners.map((o) => o.title).join(", ")}; each part says whose it is.`);
   const ways = m.waysIn.map((w) => (w.kind === "menu" ? "the menu" : w.kind === "start screen" ? "it is the first screen" : w.from));
   out.push(`**Ways in:** ${ways.length ? ways.join("; ") : m.needsId ? "from a list or a link (it needs an id); no link to it was found" : "none found in the code"}.`);
   if (dev && m.route) out.push(`**Route:** \`${m.route}\``);
@@ -435,16 +596,20 @@ export function screenMarkdown(m: ScreenModel, opts: { view?: "business" | "deve
   const esc = (s: string) => s.replace(/\|/g, "\\|");
   const region = (r: Region, depth: number) => {
     const head = `${"#".repeat(Math.min(3 + depth, 6))} ${r.name}`;
-    out.push("", head, "");
+    out.push("", head);
     const bits = [r.patterns.length ? `Built as: ${r.patterns.map((p) => p.label).join(", ")}.` : "", r.alsoOn.length ? `Also on: ${r.alsoOn.map(link).join(", ")}.` : ""].filter(Boolean);
+    if (known) bits.unshift(ownerWords(r.owner));
     if (r.seenAs.length) bits.push(`In the running app: ${r.seenAs.join("; ")}.`);
     if (dev) bits.push(`Component: ${link(r.component)}${r.code ? ` (\`${r.code}\`)` : ""}.`, r.reads.length ? `Reads: ${r.reads.map((x) => `\`${x}\``).join(", ")}.` : "");
-    if (bits.filter(Boolean).length) out.push(bits.filter(Boolean).join(" "));
+    if (bits.filter(Boolean).length) out.push("", bits.filter(Boolean).join(" "));
     if (r.actions.length) {
-      out.push("", dev ? "| Action | Kind | Leads to | Shown when | Seen | Code |" : "| Action | Kind | Leads to | Shown when | Seen |", dev ? "|---|---|---|---|---|---|" : "|---|---|---|---|---|");
+      const shared = r.owner.kind === "shared";
+      const cols = ["Action", "Kind", "Leads to", "Shown when", "Seen", ...(shared ? ["Belongs to"] : []), ...(dev ? ["Code"] : [])];
+      out.push("", `| ${cols.join(" | ")} |`, `|${cols.map(() => "---").join("|")}|`);
       for (const a of r.actions) {
         const leads = [a.leadsTo.screenTitle ? `screen ${a.leadsTo.screenTitle}` : "", a.leadsTo.dialog ? `dialog ${a.leadsTo.dialog}` : "", dev && a.leadsTo.api ? a.leadsTo.api.map((x) => `\`${x}\``).join(", ") : !dev && a.leadsTo.api && !a.leadsTo.screenTitle ? "the system" : ""].filter(Boolean).join("; ");
         const cells = [esc(a.label), a.kind, esc(leads || "—"), a.condition ? (dev ? `\`${esc(a.condition)}\`` : "on a condition") : "always", seenWords(a)];
+        if (shared) cells.push(esc(a.capability?.title ?? a.feature?.title ?? "not known"));
         if (dev) cells.push(a.code ? `\`${a.code}\`` : "");
         out.push(`| ${cells.join(" | ")} |`);
       }

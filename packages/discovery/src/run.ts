@@ -16,6 +16,7 @@ import { journeysPlugin } from "./journeys/plugin.js";
 import { docsPlugin } from "./docs/plugin.js";
 import { glossaryPlugin } from "./glossary/plugin.js";
 import { processPlugin } from "./process/plugin.js";
+import { screensPlugin } from "./screens/plugin.js";
 
 /** Plugins shipped with @kbx/discovery, addressable by short name. */
 export const BUILTIN_PLUGINS: Record<string, DiscoveryPlugin> = {
@@ -31,6 +32,7 @@ export const BUILTIN_PLUGINS: Record<string, DiscoveryPlugin> = {
   docs: docsPlugin,
   glossary: glossaryPlugin,
   process: processPlugin,
+  screens: screensPlugin,
 };
 
 /**

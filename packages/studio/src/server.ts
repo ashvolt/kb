@@ -26,7 +26,7 @@ import {
   type NodeType,
 } from "@kbx/spec";
 import { EXPORT_KINDS, EXPORT_MIME, exportFileName, type ExportFormat, type ExportKind, type ExportRequest, type StudioExporter } from "./export.js";
-import { Graph, editableTemplate, loadBookData, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, reportMarkdown, summaryOf, firstSentence, processModel, processMermaid, PROCESS_DIR, screenModel, type ProcessEdits } from "@kbx/docs";
+import { Graph, editableTemplate, loadBookData, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, reportMarkdown, summaryOf, firstSentence, processModel, processMermaid, PROCESS_DIR, screenModel, SCREEN_DIR, type ProcessEdits, type ScreenEdits } from "@kbx/docs";
 import type { StudioFlow } from "./flow.js";
 import { businessLens, technicalLens } from "./lens.js";
 import { buildReport, isRun, localRecording, runKind, shotFile } from "./report.js";
@@ -662,12 +662,67 @@ export function createApp(opts: StudioOptions & { token?: string }) {
   });
 
   // ---- the screen model: a screen's parts, what each is, its actions, and the ways in (book structure, P1)
+  // people's names, owners and confirmations for a screen's parts are kept in kb/_screens/<screen>.json (P3)
+  const screenFile = (id: string) => path.join(opts.kbRoot, SCREEN_DIR, `${id}.json`);
+  const screenOf = async (id: string) => {
+    const { nodes } = await cache.get();
+    const book = await loadBookData(opts.kbRoot);
+    return screenModel(new Graph(nodes), id, { data: book.screens });
+  };
   app.get("/api/screen/:id", async (c) => {
     const id = c.req.param("id");
     if (!/^PAGE-[a-z0-9][a-z0-9-]*$/.test(id)) return c.json({ error: "a screen id (PAGE-…)" }, 400);
-    const { nodes } = await cache.get();
-    const m = screenModel(new Graph(nodes), id);
+    const m = await screenOf(id);
     return m ? c.json(m) : c.json({ error: "no such screen" }, 404);
+  });
+  app.post("/api/screen/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!/^PAGE-[a-z0-9][a-z0-9-]*$/.test(id)) return c.json({ error: "a screen id (PAGE-…)" }, 400);
+    const body = (await c.req.json().catch(() => ({}))) as { op?: string; part?: string; name?: string; owner?: string };
+    const m = await screenOf(id);
+    if (!m) return c.json({ error: "no such screen" }, 404);
+    const parts = new Set<string>(["screen"]);
+    const walk = (rs: typeof m.regions) => rs.forEach((r) => (parts.add(r.id), walk(r.regions)));
+    walk(m.regions);
+    const part = typeof body.part === "string" && parts.has(body.part) ? body.part : undefined;
+    if (!part) return c.json({ error: "part: the id of a part of this screen, or \"screen\"" }, 400);
+    let e: ScreenEdits = {};
+    try {
+      e = JSON.parse(await readFile(screenFile(id), "utf8")) as ScreenEdits;
+    } catch {
+      /* none yet */
+    }
+    switch (body.op) {
+      case "rename": {
+        const text = typeof body.name === "string" ? body.name.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+        e.rename = { ...e.rename };
+        if (text) e.rename[part] = text;
+        else delete e.rename[part];
+        break;
+      }
+      case "owner": {
+        const o = typeof body.owner === "string" ? body.owner : "";
+        const { nodes } = await cache.get();
+        const ok = o === "navigation" || nodes.some((n) => n.fm.id === o && (n.fm.type === "Capability" || n.fm.type === "Feature"));
+        if (o && !ok) return c.json({ error: "owner: a capability or feature id, or navigation" }, 400);
+        e.owner = { ...e.owner };
+        if (o) e.owner[part] = o;
+        else delete e.owner[part];
+        break;
+      }
+      case "confirm":
+        e.confirmed = { ...e.confirmed, [part]: { ...(opts.user ? { by: opts.user } : {}), at: new Date().toISOString().slice(0, 10) } };
+        break;
+      case "unconfirm":
+        e.confirmed = { ...e.confirmed };
+        delete e.confirmed[part];
+        break;
+      default:
+        return c.json({ error: "op: rename, owner, confirm or unconfirm" }, 400);
+    }
+    await mkdir(path.dirname(screenFile(id)), { recursive: true });
+    await writeFile(screenFile(id), `${JSON.stringify(e, null, 2)}\n`, "utf8");
+    return c.json(await screenOf(id));
   });
 
   // ---- process diagrams: a feature's business process, and people's edits to it (kb/_process/<feature>.json)

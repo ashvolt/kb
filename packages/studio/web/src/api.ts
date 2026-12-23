@@ -415,8 +415,11 @@ export interface ScreenRegion {
   name: string;
   component: string;
   patterns: { key: string; family: string; label: string }[];
-  actions: { id: string; label: string; kind: string; leadsTo: { screen?: string; screenTitle?: string; dialog?: string; api?: string[] }; condition?: string; code?: string; seen: number; tested: number }[];
+  actions: { id: string; label: string; kind: string; leadsTo: { screen?: string; screenTitle?: string; dialog?: string; api?: string[] }; condition?: string; code?: string; seen: number; tested: number; feature?: { id: string; title: string }; capability?: { id: string; title: string } }[];
   regions: ScreenRegion[];
+  owner: ScreenOwner;
+  named: "code" | "model" | "person";
+  confirmed?: { by?: string; at?: string };
   alsoOn: string[];
   reads: string[];
   code?: string;
@@ -424,9 +427,19 @@ export interface ScreenRegion {
   tested: number;
   seenAs: string[];
 }
+/** Whose a part is: from the code (its actions' features and capabilities) or set by a person. */
+export interface ScreenOwner {
+  kind: "capability" | "feature" | "shared" | "navigation" | "unknown";
+  ids: string[];
+  titles: string[];
+  source: "code" | "person";
+}
 export interface ScreenView {
   screen: string;
   title: string;
+  name: string;
+  hub: boolean;
+  owners: { id: string; title: string }[];
   route?: string;
   needsId: boolean;
   waysIn: { kind: string; from: string; fromId?: string }[];
@@ -439,6 +452,7 @@ export interface ScreenView {
 
 export const api = {
   screen: (id: string) => call<ScreenView>("GET", `/api/screen/${encodeURIComponent(id)}`),
+  editScreen: (id: string, body: { op: string; part: string; name?: string; owner?: string }) => call<ScreenView>("POST", `/api/screen/${encodeURIComponent(id)}`, body),
   process: (id: string) => call<ProcessView>("GET", `/api/process/${encodeURIComponent(id)}`),
   editProcess: (id: string, op: string, box: string, label?: string) => call<ProcessView>("POST", `/api/process/${encodeURIComponent(id)}`, { op, box, label }),
   report: (id: string, values: "real" | "masked") => call<WorkflowReport>("GET", `/api/report/${encodeURIComponent(id)}?values=${values}`),

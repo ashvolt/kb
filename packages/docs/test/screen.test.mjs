@@ -124,3 +124,53 @@ test("recordings and tests: counts per action and part, how the app showed each 
   assert.match(biz, /- Choice: All, Signed › Next › Send \(1 recording\)/);
   assert.equal(screenModel(g2, "PAGE-dashboard").regions[0].regions[1].actions.find((a) => a.label === "Upgrade").seen, 1);
 });
+
+test("owners from the code: a hub's parts by capability, a mixed list shared, the menu as navigation; names a model gave, then a person's", () => {
+  const extra = [
+    n("CAP-signing", "Capability", "Document signing"),
+    n("CAP-billing", "Capability", "Billing"),
+    n("FEAT-sign", "Feature", "Sign a document", {}, { realizes: ["CAP-signing"] }),
+    n("FEAT-plans", "Feature", "Change the plan", {}, { realizes: ["CAP-billing"] }),
+    n("FEAT-usage", "Feature", "See usage", {}, { realizes: ["CAP-billing"] }),
+    n("FEAT-open", "Feature", "Open a document", {}, {}),
+  ];
+  // what implements what: the sign API, the usage card, the upgrade action's component through the usage API, the detail screen
+  const nodes = NODES.map((x) => {
+    const add = { "API-sign": ["FEAT-sign"], "API-usage": ["FEAT-usage"], "PAGE-doc": ["FEAT-open"] }[x.fm.id];
+    return add ? { ...x, fm: { ...x.fm, edges: { ...x.fm.edges, implements: add } } } : x;
+  });
+  const g3 = new Graph([...nodes, ...extra]);
+  const m = screenModel(g3, "PAGE-dashboard");
+  const [waiting, usage] = m.regions[0].regions;
+  // the usage card reads the usage API (Billing); its own actions say nothing
+  assert.deepEqual(usage.owner, { kind: "capability", ids: ["CAP-billing"], titles: ["Billing"], source: "code" });
+  // the documents table: Sign is Document signing, the row link opens a screen of a feature with no capability yet
+  const table = waiting.regions[0];
+  assert.deepEqual(table.actions.map((a) => a.capability?.title ?? a.feature?.title), ["Open a document", "Document signing"]);
+  assert.equal(table.owner.kind, "capability", "one capability, plus a feature with none: the capability");
+  assert.deepEqual(waiting.owner.titles, ["Document signing"], "a card is whose its parts are");
+  assert.equal(m.hub, true);
+  assert.deepEqual(m.owners.map((o) => o.title).sort(), ["Billing", "Document signing"]);
+  const md = screenMarkdown(m, { view: "business" });
+  assert.match(md, /\*\*A hub:\*\* its parts belong to/);
+  assert.match(md, /#### Usage card\n\nBelongs to Billing\. Built as: card, chart\./);
+  // a part shared by two capabilities: each action says whose
+  const mixed = new Graph([...nodes.map((x) => (x.fm.id === "ACT-upgrade" ? { ...x, fm: { ...x.fm, edges: { ...x.fm.edges, calls: ["API-sign"] } } } : x)), ...extra]);
+  const usage2 = screenModel(mixed, "PAGE-dashboard").regions[0].regions[1];
+  assert.equal(usage2.owner.kind, "shared");
+  assert.match(screenMarkdown(screenModel(mixed, "PAGE-dashboard")), /\| Upgrade \| button \| the system \| on a condition \| not yet \| Document signing \|/);
+  // the menu and header
+  assert.equal(screenModel(g3, "PAGE-shell").regions.length, 0);
+  // names: the model's, then a person's; a person's owner wins
+  const data = {
+    names: { "PAGE-dashboard": { names: { screen: "Home", "PAGE-dashboard#usage-card": "Your usage this month", "PAGE-dashboard#waiting-card": "Waiting for you" } } },
+    edits: { "PAGE-dashboard": { rename: { "PAGE-dashboard#waiting-card": "Documents to sign" }, owner: { "PAGE-dashboard#usage-card": "navigation" }, confirmed: { "PAGE-dashboard#usage-card": { by: "Ana", at: "2026-12-23" } } } },
+  };
+  const named = screenModel(g3, "PAGE-dashboard", { data });
+  assert.equal(named.name, "Home");
+  const [w2, u2] = named.regions[0].regions;
+  assert.deepEqual([w2.name, w2.named], ["Documents to sign", "person"]);
+  assert.deepEqual([u2.name, u2.named], ["Your usage this month", "model"]);
+  assert.deepEqual(u2.owner, { kind: "navigation", ids: [], titles: [], source: "person" });
+  assert.deepEqual(u2.confirmed, { by: "Ana", at: "2026-12-23" });
+});

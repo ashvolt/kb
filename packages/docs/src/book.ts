@@ -12,6 +12,7 @@ import { escapeMd, type Graph } from "./query.js";
 import { businessLens, type Coverage, type LensFeature } from "./lens.js";
 import { buildReport, isRun } from "./workflow.js";
 import { PROCESS_DIR, type ProcessData, type ProcessEdits } from "./process.js";
+import { SCREEN_DIR, type ScreenData, type ScreenEdits } from "./screen.js";
 
 export const LEVELS = ["critical", "high", "medium", "low"] as const;
 export type Level = (typeof LEVELS)[number];
@@ -53,6 +54,7 @@ export interface BookData {
   understanding?: UnderstandingLike;
   /** People's edits to the process diagrams and the names a model gave their boxes (kb/_process). */
   process?: ProcessData;
+  screens?: ScreenData;
 }
 
 async function json<T>(file: string): Promise<T | undefined> {
@@ -66,12 +68,13 @@ async function json<T>(file: string): Promise<T | undefined> {
 
 export async function loadBookData(kbRoot: string): Promise<BookData> {
   const r = path.join(kbRoot, "_reports");
-  const [sla, debt, security, understanding, process] = await Promise.all([
+  const [sla, debt, security, understanding, process, screens] = await Promise.all([
     json<BookData["sla"]>(path.join(r, "sla.json")),
     json<BookData["debt"]>(path.join(r, "debt.json")),
     json<BookData["security"]>(path.join(r, "security-summary.json")),
     json<UnderstandingLike>(path.join(kbRoot, "_understand", "understanding.json")),
     readProcessData(kbRoot),
+    readScreenData(kbRoot),
   ]);
   return {
     sla: Array.isArray(sla?.findings) ? sla : undefined,
@@ -79,10 +82,26 @@ export async function loadBookData(kbRoot: string): Promise<BookData> {
     security: security?.counts ? { generatedAt: security.generatedAt, counts: security.counts } : undefined,
     understanding: understanding?.workflows ? understanding : undefined,
     process,
+    screens,
   };
 }
 
 /** kb/_process: one file of edits per feature (FEAT-x.json) and the model's names (names.json). */
+/** Screen names a model gave and people's changes (kb/_screens/). */
+export async function readScreenData(kbRoot: string): Promise<ScreenData> {
+  const dir = path.join(kbRoot, SCREEN_DIR);
+  const out: ScreenData = { edits: {}, names: {} };
+  if (!existsSync(dir)) return out;
+  for (const f of await readdir(dir)) {
+    if (!f.endsWith(".json")) continue;
+    const j = await json<unknown>(path.join(dir, f));
+    if (!j || typeof j !== "object") continue;
+    if (f === "names.json") out.names = j as ScreenData["names"];
+    else out.edits[f.replace(/\.json$/, "")] = j as ScreenEdits;
+  }
+  return out;
+}
+
 export async function readProcessData(kbRoot: string): Promise<ProcessData> {
   const dir = path.join(kbRoot, PROCESS_DIR);
   const out: ProcessData = { edits: {}, names: {} };

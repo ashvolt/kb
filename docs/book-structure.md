@@ -309,7 +309,7 @@ Built on the branch `book-v2`; the state before is tagged `book-v1`. Each phase 
 | P0 | Fix section 7: honest totals, links only to what exists, no emoji or screenshots in shared output, status values, the shell and missing actions | done (docs 3.6.0) |
 | P1 | The UI model from the code: screens, regions, actions, the pattern families, ways in, conditions | done (docs 3.7.0): `screenModel`, the studio's Screen map |
 | P2 | The running app and recordings: a region path for each recorded step, the element-to-code link, region boundaries confirmed | done (docs 3.8.0, record 2.6.0): where each step happened, counts, the app's names for parts, actions only recordings saw, tab and step order, paths |
-| P3 | Owners from the code chain; hubs and shared regions; Kiro names regions; ids and owners of wording (section 2) | |
+| P3 | Owners from the code chain; hubs and shared regions; Kiro names regions; ids and owners of wording (section 2) | done (docs 3.9.0, screens 1.0.0): owners and hubs from the code, names by the model (checked), people's renames, owners and confirmations in the studio |
 | P4 | The findings register, the questions queue and the impact computation | |
 | P5 | The documents of sections 4 and 5, generated from shared rows; studio lenses for each ground | |
 | P6 | Sign-off per layer; verify asks again only when that layer's code changed; the pull-request block | |

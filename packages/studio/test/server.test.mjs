@@ -603,6 +603,8 @@ test("screen: a screen's parts, actions and ways in", async () => {
   await writeFile(path.join(kb, "ux/pages/PAGE-orders.md"), page("PAGE-orders", "Page", "Orders", "attrs:\n  route: /orders\nedges:\n  renders: [CMP-orders-page]\n"));
   await writeFile(path.join(kb, "ux/components/CMP-orders-page.md"), page("CMP-orders-page", "Component", "OrdersPage", "attrs:\n  uses: [DataGrid]\n"));
   await writeFile(path.join(kb, "_parts/interactions/ACT-export.md"), page("ACT-export", "Interaction", "Export CSV (click)", "attrs:\n  element: { tag: button, label: Export CSV }\n  event: click\n  condition: user.isManager\nedges:\n  part_of: [CMP-orders-page]\n"));
+  await mkdir(path.join(kb, "business/capabilities"), { recursive: true });
+  await writeFile(path.join(kb, "business/capabilities/CAP-sales.md"), page("CAP-sales", "Capability", "Sales", ""));
   const m = await (await req("/api/screen/PAGE-orders")).json();
   assert.equal(m.route, "/orders");
   assert.equal(m.regions[0].name, "Orders");
@@ -610,4 +612,25 @@ test("screen: a screen's parts, actions and ways in", async () => {
   assert.deepEqual(m.regions[0].actions.map((a) => [a.label, a.kind, a.condition]), [["Export CSV", "download", "user.isManager"]]);
   assert.equal((await req("/api/screen/CMP-orders-page")).status, 400);
   assert.equal((await req("/api/screen/PAGE-none")).status, 404);
+
+  // people rename a part, set its owner and confirm it; kept in kb/_screens/<screen>.json
+  const post = (body) => req("/api/screen/PAGE-orders", { method: "POST", headers: { "content-type": "application/json", "x-kbx": "1" }, body: JSON.stringify(body) });
+  const part = m.regions[0].id;
+  const first = await post({ op: "rename", part, name: "  Your   orders " });
+  let r = await first.json();
+  assert.equal(first.status, 200, JSON.stringify(r));
+  assert.deepEqual([r.regions[0].name, r.regions[0].named], ["Your orders", "person"]);
+  const ow = await post({ op: "owner", part, owner: "CAP-sales" });
+  r = await ow.json();
+  assert.equal(ow.status, 200, JSON.stringify(r));
+  assert.deepEqual(r.regions[0].owner, { kind: "capability", ids: ["CAP-sales"], titles: ["Sales"], source: "person" });
+  r = await (await post({ op: "confirm", part })).json();
+  assert.ok(r.regions[0].confirmed.at);
+  r = await (await post({ op: "rename", part: "screen", name: "Orders list" })).json();
+  assert.equal(r.name, "Orders list");
+  const saved = JSON.parse(await readFile(path.join(kb, "_screens/PAGE-orders.json"), "utf8"));
+  assert.deepEqual(Object.keys(saved).sort(), ["confirmed", "owner", "rename"]);
+  assert.equal((await post({ op: "owner", part, owner: "PAGE-orders" })).status, 400, "an owner is a capability or feature");
+  assert.equal((await post({ op: "rename", part: "../x", name: "x" })).status, 400);
+  assert.equal((await post({ op: "drop", part })).status, 400);
 });

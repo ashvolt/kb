@@ -350,6 +350,10 @@ table.grid td.check { width: 24px; }
 .screen-panel .region .region { margin-left: 12px; }
 .screen-panel .region-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; font-weight: 600; }
 .screen-panel .chip { font-weight: normal; font-size: 11px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); }
+.screen-panel .region-owner { margin: 2px 0 4px; }
+.screen-panel .chip.hub, .screen-panel .chip.owner-shared { border-color: var(--accent); }
+.screen-panel .chip.owner-unknown { color: var(--muted, #888); border-style: dashed; }
+.screen-panel h2 button { font-size: 11px; margin-left: 6px; }
 .screen-panel .fam-container { background: rgba(80, 130, 220, 0.12); }
 .screen-panel .fam-sequence { background: rgba(220, 160, 60, 0.15); }
 .screen-panel .fam-collection { background: rgba(70, 170, 110, 0.15); }
