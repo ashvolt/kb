@@ -610,12 +610,26 @@ The studio's left menu has four parts:
 
 | Part | Holds |
 |---|---|
-| **Read** | the book, the capability pages, the other documents |
+| **Read** | the book, the capability pages, the **Business book** and the **Developer book**, the other documents |
 | **Reports** | speed, technical debt, security: set a finding's status, level and note |
-| **Explore** | the graph, and three views: **Business** (capabilities, features, and what shows each working), **Technical** (services, modules, their screens, APIs and data), **Runtime** (recordings, walks, test runs, workflow reports) |
+| **Explore** | the graph, **Decisions** (findings, questions, sign-offs, the impact of a change), and three views: **Business** (capabilities, features, and what shows each working), **Technical** (services, modules, their screens, APIs and data), **Runtime** (recordings, walks, test runs, workflow reports) |
 | **Work** | review queue, board, interview, change requests, whiteboards |
 
 **Sharing from the studio.** The documents under **Read**, a workflow report and the speed and debt reports have **PDF** and **Word** buttons at the top: each takes a few seconds, with the diagrams drawn as pictures. A workflow report's file is its business view with masked values only. The security report has no button: it stays on this machine. Every diagram has **PNG**, **SVG**, **Copy code** and **.mmd** in its bar, for slides, emails, draw.io or mermaid.live.
+
+**Findings, questions and sign-offs.** kbx compares the code with itself, with no model, and lists where it contradicts itself: a button whose word does not match what it does ("Cancel" that deletes), a form that never sends what the server requires, a button shown to everyone that only some roles may use, a change with no access check found. It also lists what the KB cannot settle alone: screens nobody recorded, parts of screens nobody owns, requirements no code is tied to.
+
+```powershell
+kbx findings                    # the business rows and the queue (--developer: every row, with code lines)
+kbx findings set FND-<id> --status accepted --note "why"   # or fixed, ignored; questions: --answer "..."
+kbx signoff --list              # what can be signed: screens, parts of screens, features, capabilities, rules, objects
+kbx signoff PAGE-<id> --layer business --note "checked with sales"   # a business analyst or product owner
+kbx signoff PAGE-<id> --layer code     # a developer
+```
+
+- A decision or a sign-off is asked again only when what it was about changes. A business sign-off is not asked again when the code is only moved; a code sign-off is not asked again when only the wording changes.
+- The access-check rows read each API's own handler only. If your application checks access in one place for every request (middleware, a gateway), those rows can be wrong: confirm with a developer before acting on one.
+- The same is in the studio, under **Explore**, then **Decisions**: each reader decides and signs at their own layer.
 
 To let colleagues on your network open the studio from your machine:
 
@@ -662,6 +676,8 @@ The documents in `kb\_docs\`, in reading order:
 | | `services\<id>\tdd.md`, `modules\<id>\tdd.md` | Technical design of each service and module |
 | | `openapi.json` | OpenAPI 3.1 description of every API |
 | Testing and planning | `test-strategy.md`, `traceability.md` (and `.csv`), `wbs.md` | Test strategy; requirement → feature → screen and API → data → test; work breakdown |
+| Business book | `business\start-here.md` and the documents it lists | For stakeholders, product owners and business analysts: the product on a page, capabilities, people and access (who a screen shows each action to against who may use it), business objects and their statuses, the screen guide, asked for against built, where new work goes, health, what needs a decision, and a brief per feature. No code, routes or commands |
+| Developer book | `developer\start-here.md` and the documents it lists | The same facts with where each is in the code: run it (configuration names only, never values), system map, roles and access checks with file and line, words to code, screen atlas, findings with evidence, change impact, test map, reference, quality |
 
 In the documents:
 - _(proposed)_ after a link means nobody has approved that item yet;
@@ -778,7 +794,21 @@ git add -A
 git commit -m "kb: refresh"
 ```
 
-Only what changed is sent to Kiro again. Pages someone edited by hand are never overwritten. When a workflow's screens changed, record it again under the same name; the newest recording is used.
+Only what changed is sent to Kiro again. Pages someone edited by hand are never overwritten. Then look at what the change reopened:
+
+```powershell
+kbx findings                   # new findings, and decisions asked again because their code changed
+kbx signoff                    # sign-offs to check again, per layer, with what changed
+```
+
+**For a pull request of the application:** in folder B, switch to the pull request's branch; then in folder C:
+
+```powershell
+kbx map                        # the KB reads the branch's code
+kbx impact --diff main --pr    # main: the branch the pull request goes into
+```
+
+It prints a block for the pull request's description: the capabilities, features, screens and parts, workflow steps, findings and tests the changed files touch, and the sign-offs to check again. Switch folder B back and run `kbx map` again before the next refresh. When a workflow's screens changed, record it again under the same name; the newest recording is used.
 
 **When kbx itself changes:**
 
