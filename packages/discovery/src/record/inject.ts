@@ -511,8 +511,9 @@ const mount = () => {
   const btn = (a) => root.querySelector("[data-a=" + a + "]");
   const paint = () => {
     p.classList.toggle("rec", state.recording && !state.paused);
-    for (const a of ["pause", "mark", "skip", "stop"]) if (btn(a)) btn(a).disabled = !state.recording;
-    if (btn("start")) btn("start").disabled = state.recording;
+    for (const a of ["pause", "mark", "skip", "stop"]) if (btn(a)) btn(a).disabled = !state.recording || !!state.stopping;
+    if (btn("start")) btn("start").disabled = state.recording || !!state.stopping;
+    if (state.stopping) { count.textContent = (state.message || "Stopping: saving the recording") + "…"; return; }
     btn("pause").textContent = state.paused ? "Resume" : "Pause";
     const s = state.recording ? Math.round((Date.now() - state.startedAt) / 1000) : 0;
     const clock = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
@@ -521,7 +522,12 @@ const mount = () => {
       : (state.message || (OPTS.mode === "auto" ? "Starting…" : "Press Start, then use the app. Nothing is recorded before Start."));
   };
   const act = async (a, label) => {
+    // the panel answers at once; kbx's own answer follows when the page lets it through
+    if (a === "stop") { state = Object.assign({}, state, { stopping: true, message: "Stopping: saving the recording" }); paint(); }
+    else if (a === "pause") { state = Object.assign({}, state, { paused: !state.paused }); paint(); }
+    else if (a === "skip" && btn("skip")) { btn("skip").disabled = true; setTimeout(() => paint(), 1500); }
     const r = await window.__kbxRecord({ kind: "control", action: a, label, t: now() });
+    if (a === "stop") { if (r) state = r; return; }
     if (r) state = r;
     paint();
   };

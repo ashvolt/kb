@@ -108,3 +108,40 @@ test("the panel is on top of the app, inside the window, draggable, kept where i
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
   }
 });
+
+test("Stop is quick: the screenshots still waiting when it is pressed are dropped", { timeout: 90_000 }, async (t) => {
+  const { browser } = await runtimeBrowser();
+  if (!browser) return t.skip("no browser for playwright-core");
+  // a page that keeps changing after each click, so each screenshot first waits for it to settle
+  const busy = `<!doctype html><title>x</title><body><button id=b>Add</button><ul id=l></ul>
+<script>document.getElementById("b").onclick = () => { let n = 0; const t = setInterval(() => { const li = document.createElement("li"); li.textContent = "row " + Date.now(); document.getElementById("l").append(li); if (++n > 20) clearInterval(t); }, 60); };</script>`;
+  const s = http.createServer((req, res) => res.writeHead(200, { "content-type": "text/html" }).end(busy));
+  await new Promise((r) => s.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-stop-"));
+  let pressed = 0;
+  try {
+    const r = await recordSession({
+      title: "Stop", mode: "manual", baseUrl: url, repo: root, dir: path.join(root, "rec"), headless: true, video: false, trace: false, browser: { name: browser }, settleMs: 3000,
+      async drive(c) {
+        const pg = c.page;
+        await pg.goto(url);
+        await pg.waitForTimeout(800);
+        await pg.keyboard.press("Control+Alt+KeyR");
+        await pg.waitForTimeout(500);
+        for (let i = 0; i < 12; i++) await pg.click("#b");
+        pressed = Date.now();
+        await pg.keyboard.press("Control+Alt+KeyR");
+        await pg.waitForTimeout(10_000);
+      },
+    });
+    const took = Date.now() - pressed;
+    const shots = r.session.steps.filter((x) => x.shot).length;
+    assert.equal(r.stoppedBy, "panel");
+    assert.ok(shots < 12, `queued screenshots dropped after Stop (${shots} kept)`);
+    assert.ok(took < 8_000, `stopped in ${took} ms`);
+  } finally {
+    s.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  }
+});

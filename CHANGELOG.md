@@ -17,6 +17,8 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **The recording panel answers at once, and Stop is quicker (record 2.6.2).** The panel's buttons changed only after kbx answered, which on a busy page could take seconds: Pause, Skip page and Stop now show at once ("Stopping: saving the recording…", the buttons off), and the panel's own refresh no longer turns them back on while kbx saves. After Stop, the screenshots still waiting are dropped instead of each first waiting for the page to settle (a walk with many quick steps could take a minute or more to stop). The terminal says what is being saved; the window closes when the trace, video and network log are written.
+
 - **A saved login is no longer taken for logged out because one call answers 403 (record 2.6.1).** Before a walk, kbx checks that the saved login still works. Any API call answering 401 or 403 on the start page counted as "not logged in", also when the other calls worked: an app with a call the user may not make (an admin feature), or one that calls before its token is ready and then retries, asked for the login on every run. A 401 or 403 now counts only when no API call on that page worked.
 
 - **Kiro guide and README: branch book-v2.** Step 3 switches to `book-v2` (and says how to go back), the steps table lists `kbx findings` and `kbx signoff` under Step 26, a paragraph of "Keeping the KB up to date" is back in its place, and the README's documents list has the business and developer books. Documentation only.

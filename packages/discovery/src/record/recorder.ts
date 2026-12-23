@@ -242,7 +242,7 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     const steps = () => events.filter((e) => !NOT_A_STEP.has(e.kind)).length;
     /** Bodies still being read. */
     const reading = new Set<Promise<void>>();
-    const stateOf = () => ({ recording, paused, steps: steps(), calls: calls.filter((c) => c.t >= startedAt).length, startedAt, message });
+    const stateOf = () => ({ recording, paused, steps: steps(), calls: calls.filter((c) => c.t >= startedAt).length, startedAt, message, ...(stoppedAt ? { stopping: true } : {}) });
 
     const busy = [...DEFAULT_BUSY, ...(o.busySelectors ?? [])];
     const waitMs = o.settleMs ?? 10_000;
@@ -297,8 +297,10 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     const shoot = (index: number, page: Page) => {
       if (o.screenshots === false) return;
       shooting = shooting.then(async () => {
+        // after Stop the screenshots still waiting are dropped: each would first wait for the page to settle
+        if (stoppedAt) return;
         await settle(page);
-        if (!recording || page.isClosed() || "site" in whereIs(page)) return;
+        if (!recording || stoppedAt || page.isClosed() || "site" in whereIs(page)) return;
         const rel = `shots/${String(shots.size + 1).padStart(3, "0")}.jpg`;
         try {
           const mask = (o.maskSelectors ?? ["input[type=password]", "[data-sensitive]"]).map((s) => page.locator(s));
@@ -397,6 +399,8 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     const stop = async () => {
       if (!recording || stoppedAt) return void stopResolve();
       stoppedAt = Date.now();
+      message = "Stopping: saving the recording";
+      log("stopping: saving the recording (trace, video, network log); the window closes when it is saved");
       stopResolve();
     };
 
