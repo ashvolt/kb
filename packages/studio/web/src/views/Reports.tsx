@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type ReportData, type ReportFinding } from "../api";
 import { useKb } from "../store";
+import { Download } from "../Download";
 
 const LEVELS = ["critical", "high", "medium", "low"];
 const STATUSES = ["open", "accepted", "fixed", "ignored"];
@@ -56,6 +57,12 @@ export function Reports({ name }: { name: string }) {
       <header className="row">
         <h1>{r.title}</h1>
         {r.generatedAt && <span className="muted small">run {r.generatedAt.slice(0, 16).replace("T", " ")}</span>}
+        {r.exists && (name === "sla" || name === "debt") && (
+          <>
+            <span className="grow" />
+            <Download kind={name} what="this report" />
+          </>
+        )}
       </header>
       <p className="muted">{WHAT[name]}</p>
       {!r.exists ? (

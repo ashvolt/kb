@@ -43,7 +43,7 @@ export const STEP_VERSIONS = {
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
   sections: "2.0.0",
   /** studio: the browser editor */
-  studio: "1.10.1",
+  studio: "1.11.0",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */
   record: "2.5.3",
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */
@@ -61,7 +61,7 @@ export const STEP_VERSIONS = {
   /** kbx security: the security report (secrets by place, packages, obfuscation, access checks, OSV, other scanners) */
   security: "1.0.0",
   /** kbx export book, doc and report: Word and PDF files, diagrams drawn in a headless browser */
-  "word-pdf": "1.0.0",
+  "word-pdf": "1.1.0",
   /** kbx export confluence: the page tree published to a Confluence space */
   confluence: "1.2.0",
   /** llm: providers, routing, concurrency, retries */

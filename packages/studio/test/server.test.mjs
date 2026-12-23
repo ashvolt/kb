@@ -502,3 +502,63 @@ test("graph: features and capabilities carry what shows them working", async () 
   assert.equal(by.get("CAP-orders").coverage, "none");
   assert.equal(by.get("API-get-orders").coverage, undefined);
 });
+
+test("downloads: documents, a workflow report's business view (masked) and the speed and debt reports; never security, never real values", async () => {
+  const asked = [];
+  const exporter = async (doc, format) => {
+    asked.push({ doc, format });
+    return new TextEncoder().encode(`${format}:${doc.title}`);
+  };
+  // without the writer: no buttons, no route
+  const bare = await setup();
+  assert.equal((await (await bare.req("/api/meta")).json()).exports, false);
+  assert.equal((await bare.req("/api/export/doc?name=index&format=pdf")).status, 404);
+
+  const rec = await mkdtemp(path.join(os.tmpdir(), "kbx-rec-"));
+  const dir = path.join(rec, "2027-01-15-invite");
+  await mkdir(path.join(dir, "raw"), { recursive: true });
+  await writeFile(path.join(dir, "invite.kbx-session.json"), JSON.stringify({ kbxSession: 1, startedAt: "2027-01-15T10:00:00.000Z", steps: [{ n: 1, kind: "fill", value: "b***@acme.com", target: { control: "email", label: "Email" } }] }));
+  await writeFile(path.join(dir, "raw/details.json"), JSON.stringify({ kbxDetails: 1, steps: [{ n: 1, label: "Email", value: "bob@acme.com" }], calls: [] }));
+  const { kb, req } = await setup({ exporter, recordingsDir: rec });
+  await mkdir(path.join(kb, "functional/flows"), { recursive: true });
+  const steps = [{ n: 1, kind: "fill", text: "fill “Email”", value: "b***@acme.com", t: 0 }];
+  const attrs = { source: "recording", file: ".kbx/recordings/2027-01-15-invite/invite.kbx-session.json", recordedAt: "2027-01-15T10:00:00.000Z", steps };
+  await writeFile(path.join(kb, "functional/flows/FLOW-invite.md"), `---\nid: FLOW-invite\ntype: UserFlow\ntitle: Invite\nstatus: draft\nconfidence: 0.5\norigin: discovery.journeys\nattrs: ${JSON.stringify(attrs)}\n---\n\n# Invite\n`);
+  assert.equal((await (await req("/api/meta")).json()).exports, true);
+
+  // a document, as the studio shows it
+  const pdf = await req("/api/export/doc?name=index&format=pdf");
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers.get("content-type"), "application/pdf");
+  assert.match(pdf.headers.get("content-disposition"), /^attachment; filename="[\w.-]+-\d{4}-\d{2}-\d{2}\.pdf"$/);
+  assert.equal(asked[0].format, "pdf");
+  assert.equal(asked[0].doc.sources[0].rel, "index.md");
+  assert.match(asked[0].doc.subtitle, /From the knowledge base of demo/);
+  const word = await req("/api/export/doc?name=index&format=docx");
+  assert.equal(word.headers.get("content-type"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  assert.equal((await req("/api/export/doc?name=nope&format=pdf")).status, 404);
+  assert.equal((await req("/api/export/doc?name=index&format=html")).status, 400);
+
+  // a workflow report: the masked values, even here where the real ones are on disk
+  const r = await req("/api/export/report?name=FLOW-invite&format=pdf");
+  assert.equal(r.status, 200);
+  const md = asked.at(-1).doc.sources[0].md;
+  assert.match(md, /b\*\*\*@acme\.com|b\\\*\\\*\\\*@acme\.com/);
+  assert.doesNotMatch(md, /bob@acme\.com/);
+  assert.match(asked.at(-1).doc.subtitle, /^Workflow report of demo/);
+
+  // speed and debt: their Markdown from kb/_reports; security: never
+  assert.equal((await req("/api/export/sla?format=pdf")).status, 404);
+  await mkdir(path.join(kb, "_reports"), { recursive: true });
+  await writeFile(path.join(kb, "_reports/sla.md"), "# Speed\n\nAll fast.\n");
+  assert.equal((await req("/api/export/sla?format=docx")).status, 200);
+  assert.equal(asked.at(-1).doc.title, "Speed report");
+  assert.equal((await req("/api/export/security?format=pdf")).status, 403);
+  assert.equal((await req("/api/export/nodes?format=pdf")).status, 404);
+
+  // a writer that fails says why
+  const broken = await setup({ exporter: async () => { throw new Error("no browser"); } });
+  const b = await broken.req("/api/export/doc?name=index&format=pdf");
+  assert.equal(b.status, 500);
+  assert.match((await b.json()).error, /no browser/);
+});

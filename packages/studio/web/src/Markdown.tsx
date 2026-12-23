@@ -65,7 +65,7 @@ export function Markdown({ md, basePath }: { md: string; basePath: string }) {
         try {
           const { svg } = await mermaid.render(`mmd-${++seq}`, src);
           if (cancelled) return;
-          zoomable(b, svg);
+          zoomable(b, svg, src);
         } catch (e) {
           b.innerHTML = `<pre class="diagram-error">Diagram error: ${escapeHtml((e as Error).message)}</pre>`;
         }

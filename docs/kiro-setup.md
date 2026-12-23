@@ -613,6 +613,8 @@ The studio's left menu has four parts:
 | **Explore** | the graph, and three views: **Business** (capabilities, features, and what shows each working), **Technical** (services, modules, their screens, APIs and data), **Runtime** (recordings, walks, test runs, workflow reports) |
 | **Work** | review queue, board, interview, change requests, whiteboards |
 
+**Sharing from the studio.** The documents under **Read**, a workflow report and the speed and debt reports have **PDF** and **Word** buttons at the top: each takes a few seconds, with the diagrams drawn as pictures. A workflow report's file is its business view with masked values only. The security report has no button: it stays on this machine. Every diagram has **PNG**, **SVG**, **Copy code** and **.mmd** in its bar, for slides, emails, draw.io or mermaid.live.
+
 To let colleagues on your network open the studio from your machine:
 
 ```powershell

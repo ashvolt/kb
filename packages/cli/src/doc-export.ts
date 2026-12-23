@@ -162,27 +162,41 @@ export async function printPdf(browser: Browser, html: string, title: string): P
   }
 }
 
-/** Writes the document in each format asked for; returns the files written. */
-export async function writeDocument(doc: ExportDoc, formats: Format[], base: string, o: { browser?: BrowserSetting; repo: string; log?: (m: string) => void }): Promise<string[]> {
+/** The document in each format asked for, as bytes. */
+export async function renderDocument(doc: ExportDoc, formats: Format[], o: { browser?: BrowserSetting; repo: string; log?: (m: string) => void; warn?: (m: string) => void }): Promise<Map<Format, Uint8Array>> {
   const b = (await launch({ browser: typeof o.browser === "string" ? o.browser : undefined, headless: true }, o.log ?? (() => {}), o.repo)) as unknown as Browser;
   try {
     const drawn = await drawDiagrams(b, doc.diagrams, formats.includes("docx"));
     const failed = drawn.filter((d) => d.error);
-    if (failed.length) warn(`${failed.length} of ${drawn.length} diagram(s) could not be drawn; their text is in the file instead (${failed[0]!.error})`);
-    await mkdir(path.dirname(base), { recursive: true });
-    const out: string[] = [];
-    if (formats.includes("pdf")) {
-      await writeFile(`${base}.pdf`, await printPdf(b, exportHtml(doc, drawn), doc.title));
-      out.push(`${base}.pdf`);
-    }
-    if (formats.includes("docx")) {
-      await writeFile(`${base}.docx`, exportDocx(doc, drawn));
-      out.push(`${base}.docx`);
-    }
+    if (failed.length) (o.warn ?? warn)(`${failed.length} of ${drawn.length} diagram(s) could not be drawn; their text is in the file instead (${failed[0]!.error})`);
+    const out = new Map<Format, Uint8Array>();
+    if (formats.includes("pdf")) out.set("pdf", new Uint8Array(await printPdf(b, exportHtml(doc, drawn), doc.title)));
+    if (formats.includes("docx")) out.set("docx", exportDocx(doc, drawn));
     return out;
   } finally {
     await b.close();
   }
+}
+
+/** Writes the document in each format asked for; returns the files written. */
+export async function writeDocument(doc: ExportDoc, formats: Format[], base: string, o: { browser?: BrowserSetting; repo: string; log?: (m: string) => void }): Promise<string[]> {
+  const files = await renderDocument(doc, formats, o);
+  await mkdir(path.dirname(base), { recursive: true });
+  const out: string[] = [];
+  for (const [f, bytes] of files) {
+    await writeFile(`${base}.${f}`, bytes);
+    out.push(`${base}.${f}`);
+  }
+  return out;
+}
+
+/** The studio's Download as PDF / Word: the same writer as kbx export, one file at a time. */
+export function studioExporter(cfg: ResolvedConfig, log: (m: string) => void = () => {}) {
+  return async (req: { title: string; subtitle?: string; sources: ExportSource[] }, format: Format): Promise<Uint8Array> => {
+    const doc = buildExport(req.title, req.sources, req.subtitle);
+    const files = await renderDocument(doc, [format], { browser: recordConfig(cfg).browser, repo: cfg.root, warn: log });
+    return files.get(format)!;
+  };
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

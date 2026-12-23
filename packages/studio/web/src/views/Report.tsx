@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type ReportCall, type ReportStep, type WorkflowReport } from "../api";
 import { go, href, useKb } from "../store";
+import { Download } from "../Download";
 
 type View = "business" | "developer";
 
@@ -316,6 +317,7 @@ export function Report({ id, view }: { id: string; view: View }) {
         <a href={href("runtime")}>Runtime</a> · Workflow report
         <span className="grow" />
         <Switch label="Reader" value={view} options={[["business", "Business"], ["developer", "Developer"]]} onChange={(v) => go("report", id, v)} />
+        <Download kind="report" name={id} what="the business view of this report (masked values only)" />
         {r.realAvailable && <Switch label="Values" value={values} options={[["real", "Real values"], ["masked", "Masked"]]} onChange={setValues} />}
       </div>
       <h1>{r.title.replace(/^(Test run|Walk): /, "")}</h1>

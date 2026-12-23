@@ -3,6 +3,7 @@ import { api } from "../api";
 import { Markdown } from "../Markdown";
 import { TemplateEditor } from "../TemplateEditor";
 import { useKb } from "../store";
+import { Download } from "../Download";
 
 /** A composed document (BRD, HLD, …) rendered live from the graph. Read-only: edit the pages it is made of. */
 export function DocView({ name }: { name: string }) {
@@ -32,6 +33,7 @@ export function DocView({ name }: { name: string }) {
         <span className="type">document</span>
         <code>kb/{doc.path}</code>
         <span className="grow" />
+        <Download kind="doc" name={doc.name} />
         <button onClick={() => setEditing(true)} title="Change the document's layout: headings, text, which tables and sections it has">
           Edit template
         </button>

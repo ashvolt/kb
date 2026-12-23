@@ -23,6 +23,7 @@ import { recordRuns, versionLine, versionReport } from "./runinfo.js";
 import { oldCommandHint, registerStepCommands } from "./steps-cmds.js";
 import { registerReportCommands } from "./report-cmds.js";
 import { registerUnderstandCommand } from "./understand-cmds.js";
+import { studioExporter } from "./doc-export.js";
 
 const program = new Command();
 program
@@ -422,7 +423,7 @@ program
     }
     const { reportDirOf } = await import("@kbx/discovery");
     const { recordConfig } = await import("./record-cmds.js");
-    const s = await startStudio({ kbRoot: cfg.kbAbs, port: Number(o.port), host: o.host, token: o.token, user, flow, interview, reportDir: reportDirOf(path.join(cfg.workAbs, "test-results")), recordingsDir: recordConfig(cfg).dirAbs, securityDir: path.join(cfg.workAbs, "reports") });
+    const s = await startStudio({ kbRoot: cfg.kbAbs, port: Number(o.port), host: o.host, token: o.token, user, flow, interview, reportDir: reportDirOf(path.join(cfg.workAbs, "test-results")), recordingsDir: recordConfig(cfg).dirAbs, securityDir: path.join(cfg.workAbs, "reports"), exporter: studioExporter(cfg, (m) => console.log(pc.yellow(`⚠ ${m}`))) });
     ok(`studio running at ${pc.cyan(s.url)}`);
     if (s.shareUrls.length > 1) for (const u of s.shareUrls.slice(1)) console.log(`  also at ${pc.cyan(u)}`);
     if (s.shareUrls.length) console.log(pc.dim(`  share a link above with people on your network; on this machine use http://localhost:${o.port}/?token=${s.token}`));

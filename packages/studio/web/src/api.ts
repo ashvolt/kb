@@ -22,6 +22,8 @@ export interface Meta {
   flowWrite: boolean;
   /** Guided interview available. */
   interview: boolean;
+  /** Download as PDF / Word available (kbx studio gives the writer). */
+  exports?: boolean;
 }
 
 export interface InterviewQuestion {

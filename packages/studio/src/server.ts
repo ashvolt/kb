@@ -25,7 +25,8 @@ import {
   type Manifest,
   type NodeType,
 } from "@kbx/spec";
-import { Graph, editableTemplate, loadBookData, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, summaryOf, firstSentence } from "@kbx/docs";
+import { EXPORT_KINDS, EXPORT_MIME, exportFileName, type ExportFormat, type ExportKind, type ExportRequest, type StudioExporter } from "./export.js";
+import { Graph, editableTemplate, loadBookData, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, reportMarkdown, summaryOf, firstSentence } from "@kbx/docs";
 import type { StudioFlow } from "./flow.js";
 import { businessLens, technicalLens } from "./lens.js";
 import { buildReport, isRun, localRecording, runKind, shotFile } from "./report.js";
@@ -54,6 +55,8 @@ export interface StudioOptions {
   recordingsDir?: string;
   /** This machine's security report folder (.kbx/reports). Read only in local mode; a shared studio shows its counts. */
   securityDir?: string;
+  /** Word and PDF files of what people share (kbx export's writer, given by the CLI); no download buttons without it. */
+  exporter?: StudioExporter;
 }
 
 export interface StudioHandle {
@@ -152,6 +155,7 @@ export function createApp(opts: StudioOptions & { token?: string }) {
       workItemStates: WORK_ITEM_STATES,
       flow: !!opts.flow,
       interview: !!opts.interview,
+      exports: !!opts.exporter,
       // CR actions commit, switch branches and push as the person running the studio: local mode only
       flowWrite: !!opts.flow && !remote,
     });
@@ -655,6 +659,53 @@ export function createApp(opts: StudioOptions & { token?: string }) {
     const file = local && shotFile(local, Number(c.req.param("n")));
     if (!file) return c.text("not found", 404);
     return c.body(new Uint8Array(await readFile(file)), 200, { "content-type": "image/jpeg", "cache-control": "no-store", "cross-origin-resource-policy": "same-origin" });
+  });
+
+  // ---- Word and PDF downloads -------------------------------------------------
+  // what people share: documents, a workflow report's business view (masked), the speed and debt reports.
+  // One at a time: each starts the headless browser that draws the diagrams.
+  let exportQueue: Promise<unknown> = Promise.resolve();
+  const today = () => new Date().toISOString().slice(0, 10);
+  const exportRequest = async (kind: ExportKind, name: string): Promise<ExportRequest | string> => {
+    const product = (await readManifest(opts.kbRoot))?.product;
+    const from = `From the knowledge base${product ? ` of ${product}` : ""}, ${today()}`;
+    if (kind === "doc") {
+      const d = await renderDoc(name);
+      if (!d) return `no document "${name}"`;
+      return { title: d.title, subtitle: from, sources: [{ rel: d.path.replace(/^_docs\//, ""), md: d.markdown }] };
+    }
+    if (kind === "report") {
+      const r = await runOf(name);
+      if (!r) return `no recorded workflow "${name}"`;
+      // the business view with the masked values the KB has, wherever the studio runs
+      const w = buildReport(r.flow, new Map(r.nodes.map((x) => [x.fm.id, x])), { values: "masked" });
+      return { title: w.title, subtitle: `Workflow report${product ? ` of ${product}` : ""}, ${today()}`, sources: [{ rel: `reports/${r.flow.fm.id}.md`, md: reportMarkdown(w) }] };
+    }
+    const file = path.join(opts.kbRoot, "_reports", `${kind}.md`);
+    if (!existsSync(file)) return `no ${kind} report yet: run kbx ${kind}`;
+    return { title: `${kind === "sla" ? "Speed" : "Technical debt"} report`, subtitle: from, sources: [{ rel: `../_reports/${kind}.md`, md: await readFile(file, "utf8") }] };
+  };
+  app.get("/api/export/:kind", async (c) => {
+    const kind = c.req.param("kind");
+    if (kind === "security") return c.json({ error: "the security report is not exported: it stays on the machine that ran kbx security" }, 403);
+    if (!(EXPORT_KINDS as readonly string[]).includes(kind)) return c.json({ error: "export: doc, report, sla or debt" }, 404);
+    if (!opts.exporter) return c.json({ error: "downloads need kbx studio (it gives the studio the Word and PDF writer)" }, 404);
+    const format = c.req.query("format");
+    if (format !== "pdf" && format !== "docx") return c.json({ error: "format: pdf or docx" }, 400);
+    const req = await exportRequest(kind as ExportKind, c.req.query("name") ?? "");
+    if (typeof req === "string") return c.json({ error: req }, 404);
+    const run = exportQueue.then(() => opts.exporter!(req, format as ExportFormat));
+    exportQueue = run.catch(() => undefined);
+    try {
+      const bytes = await run;
+      return c.body(bytes as Uint8Array<ArrayBuffer>, 200, {
+        "content-type": EXPORT_MIME[format as ExportFormat],
+        "content-disposition": `attachment; filename="${exportFileName(req.title, format as ExportFormat)}"`,
+        "cache-control": "no-store",
+      });
+    } catch (e) {
+      return c.json({ error: `could not write the file: ${(e as Error).message}` }, 500);
+    }
   });
 
   // Playwright's HTML report (and its trace viewer), as files under the report folder only

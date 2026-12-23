@@ -1,10 +1,22 @@
-/** Zoom, move and full screen for a rendered diagram. Works on the SVG's viewBox, so text stays sharp. */
+/**
+ * Zoom, move and full screen for a rendered diagram. Works on the SVG's viewBox, so text stays sharp.
+ * With the diagram's Mermaid code: download it as a picture (PNG, SVG) or as code (copy, .mmd file).
+ */
+import { diagramName, savePicture, saveText } from "./diagram-files";
 
 const MIN = 0.05;
 const MAX = 8;
 
-export function zoomable(host: HTMLElement, svgText: string) {
-  host.innerHTML = `<div class="zoom-bar" role="toolbar" aria-label="Diagram">
+export function zoomable(host: HTMLElement, svgText: string, code?: string) {
+  const files = code
+    ? `<span class="zoom-files" role="group" aria-label="Download the diagram">
+<button type="button" data-do="png" title="Download as a PNG picture (for slides, email, Word)">PNG</button>
+<button type="button" data-do="svg" title="Download as an SVG picture: sharp at any size, editable in draw.io or Figma">SVG</button>
+<button type="button" data-do="copy" title="Copy the Mermaid code">Copy code</button>
+<button type="button" data-do="mmd" title="Download the Mermaid code as a .mmd file (mermaid.live, Confluence, VS Code)">.mmd</button>
+</span><span class="zoom-gap"></span>`
+    : "";
+  host.innerHTML = `<div class="zoom-bar" role="toolbar" aria-label="Diagram">${files}
 <button type="button" data-do="out" title="Zoom out (-)" aria-label="Zoom out">−</button>
 <button type="button" data-do="real" title="Show at 100%" aria-live="polite"></button>
 <button type="button" data-do="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
@@ -71,7 +83,25 @@ export function zoomable(host: HTMLElement, svgText: string) {
     else if (what === "real") zoom(1 / scale());
     else if (what === "fit") fit();
     else if (what === "full") setFull(!isFull());
+    else if (code && what) void download(what);
   });
+  /** The files are made from the diagram as drawn first (not zoomed), with its code. */
+  const download = async (what: string) => {
+    const button = host.querySelector<HTMLButtonElement>(`[data-do=${what}]`)!;
+    const was = button.textContent;
+    const name = diagramName(code!, host);
+    try {
+      if (what === "copy") {
+        await navigator.clipboard.writeText(code!);
+        button.textContent = "Copied";
+      } else if (what === "mmd") saveText(code!, `${name}.mmd`, "text/plain");
+      else await savePicture(svgText, code!, name, what === "png" ? "png" : "svg");
+    } catch (e) {
+      button.textContent = "Failed";
+      button.title = (e as Error).message;
+    }
+    if (button.textContent !== was) setTimeout(() => (button.textContent = was), 1500);
+  };
   host.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && isFull()) setFull(false);
     else if (e.ctrlKey || e.metaKey || e.altKey) return;
