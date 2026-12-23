@@ -17,6 +17,8 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **Kiro guide and README: branch book-v2.** Step 3 switches to `book-v2` (and says how to go back), the steps table lists `kbx findings` and `kbx signoff` under Step 26, a paragraph of "Keeping the KB up to date" is back in its place, and the README's documents list has the business and developer books. Documentation only.
+
 - **No more DEP0190 warning on Windows (llm 1.2.1, journeys-generate 1.5.2).** Node warned "Passing args to a child process with shell option true" on every Kiro call, Kiro model list and journey test run, because on Windows the command and its arguments were given as a list with a shell (needed for kiro-cli's .cmd shim). They are now given as one command line, quoted as before; the command run is the same.
 
 - **Kiro guide: the book structure's new parts.** Step 26 shows the findings, questions and sign-offs (`kbx findings`, `kbx findings set`, `kbx signoff`, the studio's Decisions page) and warns that access-check rows read each API's own handler only. Step 28 lists the business book and the developer book. Keeping the KB up to date adds what a refresh reopened and the pull-request block (`kbx impact --diff main --pr`). Documentation only; no step changed.

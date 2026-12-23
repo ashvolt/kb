@@ -89,7 +89,7 @@ Run every command from folder C. The order matters, because each step uses what 
 | | 23 | `kbx book` | glossary, summaries, use cases, BRD and TDD sections | writer |
 | | 24 | `kbx ask`, `kbx book`, `kbx check --docs` | your answers to what the code can't show | writer |
 | | 25 | `kbx verify --critique` | the critic checks what was written | critic |
-| **8. Review and share** | 26 | `kbx review` or `kbx studio` | you approve, correct or reject | |
+| **8. Review and share** | 26 | `kbx review` or `kbx studio`, `kbx findings`, `kbx signoff` | you approve, correct or reject; decide findings; sign each layer | |
 | | 27 | `kbx understand` | how each approved workflow works, checked in the code | writer, critic |
 | | 28 | `kbx book`, `kbx export book` | final documents; Word and PDF | writer |
 | | 29 | `git commit` | the KB shared | |
@@ -129,9 +129,12 @@ It should print `OK` and nothing else. If other text appears around it, keep the
 ```powershell
 git clone https://github.com/ashvolt/kb C:\tools\kb
 cd C:\tools\kb
+git switch book-v2     # the book structure (business and developer books, findings, sign-offs); until it is merged
 pnpm install
 pnpm build
 ```
+
+The branch `book-v2` holds the business book, the developer book, `kbx findings`, `kbx signoff` and `kbx impact --diff` used below. Without it (on `master`), those commands do not exist yet. To go back: `git switch master`, then `pnpm build`.
 
 ### Step 4. Make the `kbx` command
 
@@ -794,7 +797,7 @@ git add -A
 git commit -m "kb: refresh"
 ```
 
-Only what changed is sent to Kiro again. Pages someone edited by hand are never overwritten. Then look at what the change reopened:
+Only what changed is sent to Kiro again. Pages someone edited by hand are never overwritten. When a workflow's screens changed, record it again under the same name; the newest recording is used. Then look at what the change reopened:
 
 ```powershell
 kbx findings                   # new findings, and decisions asked again because their code changed
@@ -808,7 +811,7 @@ kbx map                        # the KB reads the branch's code
 kbx impact --diff main --pr    # main: the branch the pull request goes into
 ```
 
-It prints a block for the pull request's description: the capabilities, features, screens and parts, workflow steps, findings and tests the changed files touch, and the sign-offs to check again. Switch folder B back and run `kbx map` again before the next refresh. When a workflow's screens changed, record it again under the same name; the newest recording is used.
+It prints a block for the pull request's description: the capabilities, features, screens and parts, workflow steps, findings and tests the changed files touch, and the sign-offs to check again. Switch folder B back and run `kbx map` again before the next refresh.
 
 **When kbx itself changes:**
 
