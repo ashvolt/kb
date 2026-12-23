@@ -17,7 +17,7 @@ const serve = (handler) =>
 
 /** An app that keeps its token in session storage, and the site people log in on. */
 async function ssoApp() {
-  const state = { sso: true, valid: "tok1", next: 1, seen: [], app: "" };
+  const state = { sso: true, valid: "tok1", next: 1, seen: [], app: "", forbid: false };
   const page = (res, html, headers = {}) => res.writeHead(200, { "content-type": "text/html", ...headers }).end("<!doctype html><title>x</title>" + html);
   const idp = await serve((req, res) => {
     const u = new URL(req.url, "http://x");
@@ -39,10 +39,13 @@ async function ssoApp() {
   });
   const app = await serve((req, res) => {
     state.seen.push(`app ${req.method} ${req.url}`);
+    // a call this user may not make (an admin feature): 403 also when logged in
+    if (req.url === "/api/admin-only") return res.writeHead(state.forbid ? 403 : 200, { "content-type": "application/json" }).end("{}");
     if (req.url.startsWith("/api/")) return res.writeHead(req.headers.authorization === `Bearer ${state.valid}` ? 200 : 401, { "content-type": "application/json" }).end('{"name":"x"}');
     page(res, `<h1>Loading</h1><script>
 const authorize = () => setTimeout(() => { location.href = "${idp.url}/common/oauth2/v2.0/authorize"; }, 300);
 const show = async () => {
+  fetch("/api/admin-only");
   const r = await fetch("/api/me", { headers: { authorization: "Bearer " + sessionStorage.getItem("msal.token") } });
   if (r.status === 401) { sessionStorage.removeItem("msal.token"); return authorize(); }
   document.querySelector("h1").textContent = "Orders";
@@ -97,6 +100,12 @@ test("login on another site: recognised, waited for until the token is there, ke
     const har = await readFile(r1.sessions[0].raw.har, "utf8");
     assert.match(har, /\/api\/me/);
     assert.doesNotMatch(har, /Bearer|SECRET/, "no tokens in the HAR");
+
+    // a call the user may not make answers 403, the others work: still logged in
+    app.state.forbid = true;
+    assert.deepEqual(reached(await run()), ["/", "/orders"]);
+    assert.equal(logins, 1, "a 403 next to calls that work is not a login wall");
+    app.state.forbid = false;
 
     // the login site has forgotten us: only the kept session storage can work
     app.state.sso = false;

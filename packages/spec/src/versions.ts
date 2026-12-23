@@ -53,7 +53,7 @@ export const STEP_VERSIONS = {
   /** discover -p runtime: crawling the running app (pages, calls, links, menu and header, local screenshots) */
   crawl: "2.0.0",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */
-  record: "2.6.0",
+  record: "2.6.1",
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */
   journeys: "3.2.0",
   /** kbx journeys generate: Playwright journey tests from the KB, every name checked against it */

@@ -184,15 +184,17 @@ export async function ensureLogin(host: BrowserHost, o: LoginOptions, log: (m: s
 
     const statuses: number[] = [];
     let ok = 0;
+    /** API calls that succeeded since the page last navigated: a 401 before the token is ready, then a retry that works, is logged in. */
+    let okHere = 0;
     const api = new Set([base.origin, ...[...(o.apiOrigins ?? []), ...(o.appOrigins ?? [])].map((x) => new URL(x).origin)]);
     ctx.on("response", (r) => {
       if (!/^(fetch|xhr)$/.test(r.request().resourceType()) || !api.has(new URL(r.url()).origin)) return;
       statuses.push(r.status());
-      if (r.status() < 300) ok++;
+      if (r.status() < 300) ok++, okHere++;
     });
     const page = ctx.pages()[0] ?? (await ctx.newPage());
     // what the API answered before going to the login site and back is over
-    page.on("framenavigated", (f) => void (f === page.mainFrame() && (statuses.length = 0)));
+    page.on("framenavigated", (f) => void (f === page.mainFrame() && ((statuses.length = 0), (okHere = 0))));
     const quiet = () => page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
     await page.goto(base.href, { waitUntil: "domcontentloaded", timeout: o.pageTimeoutMs ?? 30_000 });
     await quiet();
@@ -202,7 +204,7 @@ export async function ensureLogin(host: BrowserHost, o: LoginOptions, log: (m: s
     const patience = Date.now() + (known ? 10_000 : 0);
     let wall: string | undefined;
     for (let clear = 0; ; await page.waitForTimeout(250)) {
-      wall = await loginWall(page, o, statuses);
+      wall = await loginWall(page, o, okHere ? [] : statuses);
       if (!wall) {
         clear ||= Date.now();
         if (Date.now() - clear >= 1_500) break;

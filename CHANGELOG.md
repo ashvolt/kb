@@ -17,6 +17,8 @@ When reporting a problem, include the output of `kbx version` and the debug log 
 
 ## Unreleased
 
+- **A saved login is no longer taken for logged out because one call answers 403 (record 2.6.1).** Before a walk, kbx checks that the saved login still works. Any API call answering 401 or 403 on the start page counted as "not logged in", also when the other calls worked: an app with a call the user may not make (an admin feature), or one that calls before its token is ready and then retries, asked for the login on every run. A 401 or 403 now counts only when no API call on that page worked.
+
 - **Kiro guide and README: branch book-v2.** Step 3 switches to `book-v2` (and says how to go back), the steps table lists `kbx findings` and `kbx signoff` under Step 26, a paragraph of "Keeping the KB up to date" is back in its place, and the README's documents list has the business and developer books. Documentation only.
 
 - **No more DEP0190 warning on Windows (llm 1.2.1, journeys-generate 1.5.2).** Node warned "Passing args to a child process with shell option true" on every Kiro call, Kiro model list and journey test run, because on Windows the command and its arguments were given as a list with a shell (needed for kiro-cli's .cmd shim). They are now given as one command line, quoted as before; the command run is the same.
