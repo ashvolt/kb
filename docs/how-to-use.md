@@ -2,7 +2,7 @@
 
 This guide is for the people who run kbx on a real project: developers, SDETs, business analysts and tech leads. It covers both starting points, an application that already exists and one that does not yet. Then it goes through every feature: what it gives you, the commands, the settings, and where the result lands.
 
-For a first walk-through on the sample app, see [Getting started](getting-started.md). For machines that only have Kiro, see [Running kbx with Kiro](kiro-setup.md). The format of the knowledge base itself is in the [KB Format Specification](spec/kb-format.md).
+For a first walk-through on the sample app, see [Getting started](getting-started.md). For machines that only have Kiro, see [Describe an application with kbx and Kiro](kiro-setup.md). The format of the knowledge base itself is in the [KB Format Specification](spec/kb-format.md).
 
 - [1. The idea in one minute](#1-the-idea-in-one-minute)
 - [2. Set up once](#2-set-up-once)

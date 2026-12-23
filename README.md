@@ -1,110 +1,157 @@
-# kbx: knowledge-base-driven software delivery
+# kbx: a knowledge base of your application, kept true to its code
 
-`kbx` builds and maintains a **knowledge base (KB) of an application that everyone can read and edit**: business, stakeholders, managers, business analysts, developers and SDETs. That KB then drives delivery. A change request starts as an edit to the KB (spec-first). Work items are generated from the approved change, code is written against it, and verification brings the KB and the code back into agreement.
+`kbx` reads an application (its code, the running app, and the documents people wrote about it) and builds a **knowledge base (KB)** that everyone can read and correct: business owners, managers, business analysts, developers and testers. From that KB it writes the documents teams usually write by hand, checks every page against the code, and keeps them current as the code changes.
 
+The KB is plain Markdown in git. The same KB can then drive delivery: a change request starts as an edit to the KB, and work items, code and verification follow from it.
+
+## What you get
+
+| | |
+|---|---|
+| **The book** | The whole application in one readable narrative: what it is for, what people can do, how it is built, how well it works, what is not known yet. Every number in it comes from the KB, never from a model |
+| **Business documents** | A BRD for the product, each capability and each module; functional and UI specifications; a glossary of the domain's words |
+| **Technical documents** | A TDD for the application, each service and each module; HLD, LLD, traceability matrix, test strategy, and an OpenAPI 3.1 description of every API |
+| **Evidence on every page** | Each page links to the code it describes (`file#Lx-Ly`). Each sentence of a BRD or TDD links to the KB pages it comes from. Business pages are written without code names; technical pages name things exactly |
+| **Recorded workflows** | Walk a workflow in the running app once; kbx turns it into a page with business steps, timings, API calls and diagrams. Real values stay on your machine |
+| **Reports** | Technical debt, security (secrets, risky packages, missing access checks) and speed, ranked and with fixes. No model involved |
+| **The studio** | A browser editor to read, correct, review and approve the KB, with graph, business, technical and runtime views |
+| **Exports** | Word and PDF with the diagrams drawn; Confluence pages in reading order; Jira, Azure Boards, Linear and GitHub Issues for work items |
+
+## How it works
+
+kbx builds the KB in eight steps, one command each. `kbx status` shows where each step stands and what to run next.
+
+| Step | Command | What it does | Model |
+|---|---|---|---|
+| 1 | `kbx connect` | Settings and KB folder; checks the models and the browser | |
+| 2 | `kbx map` | Reads the code: screens, user actions, APIs, server checks, data, services | none |
+| 3 | `kbx watch` | Walks the running app (`--auto`), or records a workflow you perform | |
+| 4 | `kbx group` | Proposes features, modules and capabilities, each checked against the code and the recordings | writer, critic |
+| 5 | `kbx understand` | A model reads the code of each approved workflow; every claim names its file and lines and is checked | writer, critic |
+| 6 | `kbx verify` | Checks every page against the code and the recordings; `--critique` adds a second model | (critic) |
+| 7 | `kbx ask` | Asks what the code cannot show (goals, rules, acceptance criteria); with files, reads your documents | (writer) |
+| 8 | `kbx book` | Writes the glossary, summaries, use cases, BRD and TDD sections, and every document | writer |
+
+**Principles.**
+
+- **Private by default.** With `llm.localOnly`, nothing goes to a cloud model you have not approved. Screenshots, recordings and secrets never leave the machine.
+- **Facts check the models.** Models propose and write; deterministic checks and a second model judge. An answer that names something the facts don't contain is refused, and what no source states is marked **TBD**, never guessed.
+- **People decide.** Nothing becomes `verified` without a person, and nothing a person wrote is overwritten.
+- **Reproducible.** Running again on unchanged code leaves every file byte-identical, so a git diff of `kb/` is a reliable change signal.
+
+## Get started
+
+| You want to | Read |
+|---|---|
+| Describe an existing application on a machine with Kiro, step by step | [Describe an application with kbx and Kiro](docs/kiro-setup.md) |
+| Use kbx on a project: every feature, command and setting | [How to use kbx](docs/how-to-use.md) |
+| See the whole loop on a sample app in about 20 minutes | [Getting started](docs/getting-started.md) |
+
+Install from source (Node.js 22 or newer):
+
+```bash
+git clone https://github.com/ashvolt/kb && cd kb
+pnpm install && pnpm build
+pnpm pack:all && npm i -g ./packs/*.tgz    # a global `kbx` from local tarballs (nothing is published)
 ```
- INPUTS                         DISCOVERY (pluggable)            KB  (graph = docs, in git)
- code, running app ─────────►  brownfield: scan, crawl     ─┐
- BRD/PRD, meetings,            greenfield: import,          ├─►  as-is KB  ◄── diff ──►  to-be KB
- interviews, templates ─────►  interview, transcripts      ─┘          │      (modernization backlog)
-                                                                       │
-          ┌──────────────── STUDIO (local; optional team server) ──────┴─────────────────┐
-          │ WYSIWYG pages · composed docs (BRD/HLD/LLD/WBS/test) · Mermaid · Excalidraw   │
-          │ whiteboard · graph view · board · approvals (git PRs underneath)              │
-          └──────────────────────────────────────┬───────────────────────────────────────┘
- SPEC-FIRST:  ① CR = KB edit (proposed) → ② review/approve → ③ PLANNER: diff → epics/stories/tasks
-              → export Jira / Azure DevOps / Linear / GitHub → ④ AGENT or dev builds from a context pack
-              → ⑤ verify code vs spec → ⑥ sync (verified)
+
+Try it on the bundled samples: `pnpm demo`, then open `examples/sample-app/kb/index.md` (React + Express + Mongoose, FastAPI + SQLAlchemy, Spring + JPA). `examples/angular-express-pg` is a second sample (Angular + Express + PostgreSQL).
+
+## Commands
+
+**Build the KB** (in this order):
+
+```bash
+kbx connect                          # 1 settings, KB folder, models and browser checked
+kbx map                              # 2 read the code
+kbx watch --auto                     # 3 walk the running app; kbx watch "Create project" records a workflow
+kbx group                            # 4 features, modules, capabilities to approve
+kbx understand                       # 5 each approved workflow's code read and checked
+kbx verify --critique                # 6 every page checked against code and recordings
+kbx ask                              # 7 questions the code cannot answer; kbx ask <files…> reads documents
+kbx book                             # 8 glossary, summaries, BRD and TDD sections, documents
+kbx status                           # where each step stands, and what to run next
 ```
 
-## The contract: KB Format Specification
+**Reports, review and sharing:**
 
-Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/kb-format.md)**. That is why each module can be used on its own.
+| Command | Does |
+|---|---|
+| `kbx debt` · `kbx security` · `kbx sla` | Technical debt, security and speed reports (`set <id> --status …` keeps a decision) |
+| `kbx review` | What waits for a decision: `approve 'FEAT-*'`, `reject`, `verify`, `deprecate` |
+| `kbx studio` | The browser editor at http://localhost:4321 (`--host 0.0.0.0 --token …` to share on your network) |
+| `kbx check` · `kbx check --docs` | Validate the KB; list document sections still TBD |
+| `kbx export book` · `export doc` · `export report` | Word and PDF |
+| `kbx export openapi [--compare file]` | OpenAPI 3.1, and its differences from an existing spec |
+| `kbx export confluence [--dry-run]` | Publish the documents and pages to a Confluence space |
+| `kbx export sync jira` | Mirror work items in a tracker; state syncs both ways |
 
-- **The graph is the documentation.** Each node is one Markdown file: the frontmatter is the graph (type, edges, evidence) and the body is the readable page.
-- **40 node types** across business, functional, UX/API, architecture, quality, ops, delivery and provenance, plus **23 edge types**.
-- **Two lifecycles.** *Truth status* (`proposed → approved → verified`, plus `draft`, `changed`, `stale`…) is separate from *work-item state* (`todo → in-progress → done`).
-- **Ownership rules.** Generated and human content coexist: tools rewrite only their own `kbx:auto` blocks and the edges they wrote before, recorded in a committed provenance ledger. Nothing is ever deleted automatically.
-- **Word and PDF.** `kbx export book` writes the book with its capability pages, `kbx export doc` any documents, `kbx export report` a workflow report, as Word and PDF files with the diagrams drawn, on this machine.
-- **The book.** `kb/_docs/book.md` tells the whole application in one narrative of a few pages (what it is for, what people can do, how it is built, how well it works, what is unknown, what to do next), with the data in an appendix; every number in it comes from the KB and the reports (security as counts only), not from a model. Each capability gets a page with the same seven parts: overview, workflows (with the claims checked in the code), requirements, design, proof, health and gaps.
-- **Composed documents.** BRD, functional spec, HLD, LLD, WBS, traceability matrix, test strategy and UI specification are Markdown templates with `kbx` query blocks, rendered from the graph. The traceability matrix reads both ways: from requirements and features down to code, and from each user action on a screen through the API, the server's checks and the tables it touches, with gaps marked; the same rows are written to `kb/_docs/traceability.csv` for spreadsheets and audits.
-- **Component specs.** Each component page says what the user can do on it in plain words ("“Create order”: checks customer email (required, a valid email), quantity (at least 1, at most 100); sends POST /api/orders; on success goes to /orders/:id; on error shows …"), then the events with handler, call chain and API for developers, the form checks with the messages they show, inputs and outputs, and the stylesheets. Actions that call an API but show nothing when it fails are marked. With `kbx discover --enrich`, a local model also writes a short "How it works" description from those facts only; answers that name a button, message, path or status code the facts do not contain are refused, and `kbx verify --critique` has a second model check it. The UI specification document collects them per screen.
-- **OpenAPI.** With the LLD, `kb/_docs/openapi.json` (OpenAPI 3.1) is written from the KB: request bodies and parameters from what the server checks (required, types, limits, patterns, messages), status codes the code returns, entity schemas from the data model, `x-kbx-id` back to each page; nothing guessed. `kbx export openapi [-o api.yaml] --compare docs/swagger.yaml` lists operations missing on either side and required fields the server does not actually check.
-- **A document set grouped by module.** A short product BRD with the map of every document, the application TDD (services, modules, data, deployment), a TDD per service, and a BRD and a TDD per module and per feature (`kb/_docs/modules/<module>/features/<feature>/`). A feature's TDD is full for workflows, changes and system features and short for sign-in and read-only ones; pages no longer in the code get no document. Each carries Mermaid diagrams drawn from the KB: capability map, use cases, screen flow, sequence, entity states (found in the code), data model and deployment.
-- **BRD and TDD that write themselves, from your templates.** `brd-capability` renders one BRD per capability (`kb/_docs/capabilities/<id>/brd.md`), `tdd` one system technical design, `cr` one document per change request. A template's `fill` blocks declare the sections it needs, and `kbx discover -p docs` writes them onto the capability or product page: business sections only from your documents and interview answers (quoted word for word, every number in a quote), the rest from the KB and the repository's config files. What no source states is written **TBD** with an open question, never guessed; `kbx check --docs` lists those gaps for approvers. The tech stack table comes from the manifest files, without a model. Edit a template in `kb/_templates/` and the next run generates its new sections.
-- **Recorded workflows.** `kbx record "Create project"` opens the running app with a small Start/Stop panel. Walk the workflow; kbx writes a session (which element and what was entered, masked; what changed on the screen; each API call with status, time and field names, attached to the step that caused it; a screenshot per step) and turns it into a UserFlow page: a timed step table, a sequence diagram, a screen-flow diagram, linked to the pages, actions and endpoints found in the code. Real values, API data, screenshots and the raw Playwright trace stay on your machine (`kbx record --open`). `kbx record --auto` does the same without a person: it walks each module from the KB, asks only for the login, never changes data, and lists the pages it could not reach. For the workflows that change data, `kbx journeys generate` writes Playwright tests from what the KB knows (a model plans them; kbx refuses any label, route, API or message the KB has not seen), and `kbx journeys run` runs them with tracing against a test environment and imports the runs the same way.
-- **Documentation tree (layout).** For teams that expect a fixed folder structure, `layouts: [sdlc]` in `kb.yaml` (or `kbx docs --layout sdlc`) also writes `kb/_sdlc/`: 00-Home, 01-Business … 15-Sample-Project, each folder's README filled from the KB (capability maps, journeys, BRD, HLD, RTM with its CSV, APIs, database, test cases, metrics…). Folders only people can write (business case, security, release, operations, governance) get a blank template and a worked sample; templates, samples and pages people add are never overwritten. Override any file in `kb/_templates/layouts/sdlc/`.
+**Spec-first delivery:**
+
+| Command | Does |
+|---|---|
+| `kbx cr new "<title>"` · `cr submit` · `cr approve` | A change request as a KB edit on a branch, reviewed as a pull request; approval plans the work |
+| `kbx work start STORY-…` · `work submit` | A branch and a context pack for a developer, then a pull request |
+| `kbx agent run STORY-… --submit` | Or let an agent build it, supervised by your tests and `kbx verify` |
+| `kbx sync` · `kbx cr accept` | Merged work becomes done; verified pages become verified |
+
+**Utilities:** `kbx ls -t Endpoint` · `kbx show PAGE-orders` · `kbx search export csv` · `kbx impact ENT-order` (what a change affects) · `kbx doctor` · `kbx version` · `kbx kiro models --set`.
+
+Older command names still work and print the step they now belong to: `kbx discover` (map, group), `kbx record` (watch), `kbx intake` and `kbx interview` (ask), `kbx docs` (book).
 
 ## Modules
 
-| Package | Use it for | Status |
-|---|---|---|
-| [`@kbx/spec`](packages/spec) | Ontology, schemas, file store, graph index (impact analysis), reconciliation, validation | ✅ |
-| [`@kbx/discovery`](packages/discovery) | Pluggable discovery engine. Built-in plugins: `static` (tree-sitter), `runtime` (Playwright crawler), `journeys` (user journeys from e2e tests and recorded sessions), `intake` (greenfield: documents, transcripts, recordings), `features` (brownfield: feature proposals from code), `figma` (greenfield: screens and components from a Figma file). Load your own plugins by package or path. | ✅ |
-| [`@kbx/verify`](packages/verify) | The discriminator: code-evidence checks, code↔runtime corroboration, safe GET probes, second-model critique → confidence + review queue | ✅ |
-| [`@kbx/docs`](packages/docs) | Composed-document engine and 8 built-in templates (overridable per KB) | ✅ |
-| [`@kbx/llm`](packages/llm) | Model adapters (Ollama / LM Studio / vLLM / any OpenAI-compatible, Anthropic), per-task routing, local-only guard | ✅ |
-| [`@kbx/studio`](packages/studio) | Local editor: WYSIWYG pages, live composed docs with Mermaid (templates editable in place), the SDLC tree, Excalidraw whiteboards, graph, Kanban board, review queue, change requests (diff, approve, planned work) | ✅ |
-| [`@kbx/planner`](packages/planner) | KB diff → epic, stories and tasks (through the graph, with acceptance criteria); context packs for builders | ✅ |
-| [`@kbx/flow`](packages/flow) | Spec-first workflow: change requests, approvals, work branches, pull requests on GitHub, GitLab, Azure DevOps, Bitbucket or plain git | ✅ |
-| [`@kbx/export`](packages/export) | Work items mirrored in Jira, Azure Boards, Linear, GitHub Issues; KB pages and documents published to Confluence | ✅ |
-| [`@kbx/agent`](packages/agent) | Build work items from context packs: built-in local loop, or Claude Code / Aider / any CLI agent, supervised by your tests and `kbx verify` | ✅ |
-| [`kbx`](packages/cli) | CLI plus a re-export of every module as an SDK | ✅ |
+Each module reads and writes one format, so each can be used on its own.
 
-## Quick start
+| Package | Use it for |
+|---|---|
+| [`@kbx/spec`](packages/spec) | The KB format: node types, schemas, file store, graph index (impact analysis), reconciliation, validation |
+| [`@kbx/discovery`](packages/discovery) | Pluggable discovery. Built-in plugins: `static` (code scan), `services`, `runtime` (crawler), `journeys` (e2e tests and recordings), `intake` (documents and transcripts), `features`, `modules`, `capabilities`, `glossary`, `docs` (BRD and TDD sections), `figma`. Load your own by package or path |
+| [`@kbx/verify`](packages/verify) | Code-evidence checks, code and runtime corroboration, safe GET probes, second-model critique; confidence and the review queue |
+| [`@kbx/docs`](packages/docs) | The document engine and 21 built-in templates (book, BRD, TDD, HLD, LLD, specs…), each overridable per KB |
+| [`@kbx/llm`](packages/llm) | Model adapters (Kiro, Ollama, LM Studio, vLLM, any OpenAI-compatible server, Anthropic, any CLI), per-task routing, the local-only guard |
+| [`@kbx/studio`](packages/studio) | The browser editor: pages, live documents with diagrams, reports, graph and views, board, review queue, interview, change requests, whiteboards |
+| [`@kbx/planner`](packages/planner) | KB diff → epics, stories and tasks; context packs for builders |
+| [`@kbx/flow`](packages/flow) | Change requests, approvals, branches and pull requests on GitHub, GitLab, Azure DevOps, Bitbucket or plain git |
+| [`@kbx/export`](packages/export) | Word and PDF, Confluence, and work items in Jira, Azure Boards, Linear and GitHub Issues |
+| [`@kbx/agent`](packages/agent) | Build work items from context packs: a built-in loop, or Claude Code, Aider or any CLI agent |
+| [`kbx`](packages/cli) | The CLI, plus every module re-exported as an SDK |
 
-Using kbx on a project? [How to use kbx](docs/how-to-use.md) gives the flow for an existing application and for a new one, then every feature with its commands and settings. New to kbx? [Getting started](docs/getting-started.md) walks through the whole loop on the sample app (describe → interview → change spec-first → build → verify → accept), locally, in about 20 minutes. On a machine with only Kiro, describing another repository: [Running kbx with Kiro](docs/kiro-setup.md), step by step.
+## The KB format
 
-```bash
-pnpm install && pnpm build && pnpm test
-pnpm pack:all && npm i -g ./packs/*.tgz    # checked tarballs → a global `kbx` (nothing is published)
+Every module reads and writes one format: **[docs/spec/kb-format.md](docs/spec/kb-format.md)**.
 
-cd path/to/your/app
-kbx status                                 # the eight steps below, where each stands, what to run next
-kbx connect                                # 1 settings + KB folder, checks models and browser
-kbx map                                    # 2 read the code
-kbx watch --auto                           # 3 walk the running app; kbx watch "Create project" records a workflow
-kbx group                                  # 4 features, modules, capabilities to approve
-kbx understand                             # 5 a model reads each workflow's code; every claim names its file and lines, checked
-kbx verify                                 # 6 check pages against code and recordings
-kbx ask                                    # 7 questions the code cannot answer; kbx ask <docs…> reads documents
-kbx book                                   # 8 summaries, BRD/TDD sections, documents
-kbx debt                                   # technical debt: packages, large files, circular imports, copies, untested workflows
-kbx security                               # signs of risk: secrets (place only), install scripts, typosquats; stays on this machine
-kbx sla                                    # speed report from the recordings: slow calls and screens, causes, fixes, ranked
-# the commands each step runs, also usable on their own:
-kbx init                                   # kbx.config.json + kb/kb.yaml
-kbx discover                               # run discovery plugins → reconcile → render documents
-kbx discover --enrich                      # + plain-language summaries from a local LLM
-kbx discover --plugin runtime              # crawl the running app (discovery.options.runtime.baseUrl)
-kbx discover --plugin journeys             # user journeys from Playwright/Cypress tests, HAR files and traces
-kbx record "Create project" --role admin   # record a workflow by hand: steps, API timings, screenshots → a UserFlow page with diagrams
-kbx record --auto                          # autopilot: walk every module by itself (you only log in), one session per module
-kbx journeys generate FEAT-create-project  # Playwright journey tests from the KB (every name checked against it), in e2e/kbx
-kbx journeys run --role admin              # run them with tracing against a test environment, import the runs
-kbx intake brd.docx standup.vtt            # greenfield: propose capabilities, features, requirements, rules
-kbx interview                              # greenfield without documents: guided questions → proposed nodes
-kbx verify --probe --critique              # discriminator: confidence + review queue
-kbx review                                 # what waits for a decision; kbx review approve 'FEAT-*', reject, verify, flag, deprecate
-kbx studio                                 # http://localhost:4321: edit, review, change requests, board, graph, whiteboards
-kbx cr new "Export orders as CSV"          # spec-first change: branch + CR page, then edit the KB
-kbx cr submit · kbx cr approve             # review as a pull request; approval plans epic/stories/tasks
-kbx work start STORY-… · kbx work submit   # branch + context pack, then a pull request
-kbx agent run STORY-… --submit             # or let an agent build it: tests + verify must pass
-kbx sync · kbx cr accept                   # merged → done; verified nodes → verified
-kbx export sync jira CR-…                  # mirror the CR's epic/stories/tasks in a tracker; state syncs both ways
-kbx discover -p docs                       # BRD/TDD sections the templates declare, from sources + KB + config; TBD where unstated
-kbx check --docs                           # document sections still TBD or not written, per page
-kbx kiro models --set                      # pick the Kiro models for the writer and critic from kiro-cli's list
-kbx docs --list                            # composed document templates and layouts
-kbx docs --layout sdlc                     # + the 00–15 documentation tree in kb/_sdlc
-kbx check                                  # validate against the spec
-kbx impact ENT-order                       # blast radius of changing Order
-kbx ls -t Endpoint · kbx show PAGE-orders · kbx search export csv · kbx plugins
-kbx doctor                                 # config, models, git, KB state, and what to do next
-```
+- **The graph is the documentation.** Each page is one Markdown file: its frontmatter is the graph (type, links, evidence), its body the readable page.
+- **40 page types** across business, functional, UX and API, architecture, quality, operations, delivery and provenance, linked by **23 kinds of link**.
+- **Two lifecycles.** *Truth* (`proposed → approved → verified`, plus `draft`, `changed`, `stale`…) is separate from *work* (`todo → in-progress → done`).
+- **Ownership.** Tools rewrite only their own generated blocks and the links they made, recorded in a committed ledger. Nothing is ever deleted automatically.
 
-Try it on the bundled multi-stack sample (React + Express + Mongoose, FastAPI + SQLAlchemy, Spring + JPA): `pnpm demo`, then open `examples/sample-app/kb/index.md`. `examples/angular-express-pg` is a second sample: Angular + Express + PostgreSQL.
+---
+
+# Reference
+
+## Documents
+
+All documents are Markdown templates with query blocks, rendered from the KB into `kb/_docs/`. Override any of them in `kb/_templates/`, or edit one in the studio (**Edit template**).
+
+- **The book** (`book.md`) and a page per capability in seven parts: overview, workflows (with the claims checked in the code), requirements, design, proof, health and gaps. The book's appendix holds the glossary and the data.
+- **A document set grouped by module.** A short product BRD with a map of every document; the application TDD (services, modules, data, deployment); a TDD per service; a BRD and a TDD per module and per feature. Each carries diagrams drawn from the KB: capability map, use cases, screen flow, sequence, entity states, data model and deployment. Diagrams over 15 boxes are cut into an overview and parts.
+- **Whole-product documents:** BRD, TDD, functional specification, UI specification, HLD, LLD, WBS, test strategy, and a traceability matrix that reads both ways (requirement → feature → screen and API → server checks → table → test), also as `traceability.csv`.
+- **Sections that write themselves.** A template's `fill` blocks declare the sections it needs, and `kbx book` writes them onto the capability or product page:
+  - business sections only from your documents and interview answers, quoted word for word;
+  - the rest from the KB and the repository's config files, every sentence linked to the KB pages it comes from.
+  - What no source states is written **TBD** with an open question; `kbx check --docs` lists those gaps.
+  - `for: business` or `for: technical` in a fill sets its readers. `style:` in `kb.yaml` sets the team's spelling, tone and words.
+- **Component specs** say in plain words what a user can do on each component ("“Create order”: checks customer email (required, a valid email), quantity (1 to 100); sends POST /api/orders; on success goes to /orders/:id"), then the events, handlers, call chains, form checks and their messages, for developers.
+- **OpenAPI 3.1** (`openapi.json`): request bodies and parameters from what the server checks, the status codes the code returns, entity schemas from the data model; nothing guessed. `kbx export openapi --compare swagger.yaml` lists operations missing on either side and required fields the server doesn't check.
+- **Word and PDF:** `kbx export book` (the book and every capability page), `kbx export doc <files>`, `kbx export report FLOW-<id>`, with the diagrams drawn in a headless browser on your machine.
+- **Documentation tree (optional).** For teams that expect a fixed folder structure, `kbx docs --layout sdlc` (or `layouts: [sdlc]` in `kb.yaml`) also arranges the same content into a 00–15 folder tree in `kb/_sdlc/`, with templates for the parts only people can write.
+
+## Recorded workflows
+
+`kbx watch "Create project"` opens the running app with a small Start/Stop panel. Walk the workflow; kbx records each step (which element, what was entered, masked; what changed on the screen; each API call with status, time and field names; a screenshot) and turns it into a workflow page: business steps, a timed step table, a sequence diagram and a screen-flow diagram, linked to the screens, actions and APIs found in the code. Real values, API data, screenshots and the raw trace stay on your machine (`kbx watch --open`).
+
+`kbx watch --auto` does the same without a person: it walks every module from the KB, asks only for the login, never changes data, and lists the screens it could not reach. For workflows that change data, `kbx journeys generate` writes Playwright tests from what the KB knows (every label, route and message checked against it), and `kbx journeys run` runs them against a test environment.
 
 ## Writing a discovery plugin
 
@@ -176,7 +223,7 @@ It is **read-only by design**: it follows links, never submits forms, blocks eve
 
 Each step links to what the KB already knows: the page (by route), the action on that page (by label, test id or handler), the API (by method and path). Steps nothing matches stay in the list, marked “not found in the KB”. Flows `navigates_to` their pages, `performs` their actions and `calls` their APIs; a role `performs` the flows it was seen in.
 
-**Scrubbed on import** (HAR files and traces; for `kbx record` sessions see [how to use kbx](docs/how-to-use.md)). Only the method, the path reduced to a route template (ids, emails and tokens become `:param`; origin, query and hash dropped) and the status of each request are read. Headers, cookies, request and response bodies, other origins and the values a test or user typed are never read into the KB, and nothing raw is copied.
+**Scrubbed on import** (HAR files and traces; for `kbx watch` sessions see [how to use kbx](docs/how-to-use.md)). Only the method, the path reduced to a route template (ids, emails and tokens become `:param`; origin, query and hash dropped) and the status of each request are read. Headers, cookies, request and response bodies, other origins and the values a test or user typed are never read into the KB, and nothing raw is copied.
 
 ```jsonc
 "discovery": { "options": { "journeys": {
@@ -223,7 +270,7 @@ A scanned codebase has pages, components and endpoints, but nothing says which *
 
 Accepted features are `proposed`, with an `implements` link from each part, and wait in the studio's review queue. When the code implements a feature the KB already has (from intake or a person), the parts are linked to it instead of creating a duplicate. Suggestions that fail a check are listed with the reason on the module page. A rejected proposal (deprecated) is not suggested again; approved features keep their links on later runs. Answers are cached, so rerunning on unchanged code changes nothing. Add `"features"` to `discovery.plugins` to run it with every `kbx discover`.
 
-**Tidying.** Each feature then gets a kind from its code (access, workflow, change, system, read; navigation, display and technical are not features and stay part of their page or service), following imported helpers into the app's own packages. The model proposes merges of pieces of one goal ("Request password reset" + "Reset password" → "Reset a forgotten password"); a merge is kept only when the code ties the pieces, it does not mix a person's action with a system's, the recorded sessions do not argue against it, and the critic accepts it. New sessions (`kbx record`, `kbx journeys run`) recheck features and capabilities from the cached answers, with no new model call.
+**Tidying.** Each feature then gets a kind from its code (access, workflow, change, system, read; navigation, display and technical are not features and stay part of their page or service), following imported helpers into the app's own packages. The model proposes merges of pieces of one goal ("Request password reset" + "Reset password" → "Reset a forgotten password"); a merge is kept only when the code ties the pieces, it does not mix a person's action with a system's, the recorded sessions do not argue against it, and the critic accepts it. New sessions (`kbx watch`, `kbx journeys run`) recheck features and capabilities from the cached answers, with no new model call.
 
 ## Modules from areas
 
@@ -238,7 +285,7 @@ A repo may hold one app, a front end and an API, a monorepo of many, or code in 
 Features say what users can do; **capabilities** group them by business purpose ("Document signing", "Billing"), and the capability BRDs hang off them. An existing app has none in its code. `kbx discover -p capabilities` asks the `generate` model to group the features, and judges each grouping with two independent sets of evidence, like a discriminator judges a generator:
 
 - **the code**: each feature must share data, an API, a screen or a module with another feature of the group, or sit near one in the graph; a feature tied to nothing in its group is left out;
-- **the running app**: recorded journeys (kbx record, e2e tests and their runs, traces; not the autopilot's walks, which only follow the modules) show which features people use together;
+- **the running app**: recorded journeys (kbx watch, e2e tests and their runs, traces; not the autopilot's walks, which only follow the modules) show which features people use together;
 - **a critic model** (the `critique` route) accepts or rejects each grouping with both numbers in front of it;
 - the title must use words its features use.
 
@@ -363,6 +410,3 @@ While `llm.localOnly` is true, builders that send code off the machine need `--a
 - Only changed pages are sent. The mapping is `kb/_meta/publish/confluence.json`; commit it. `--dry-run` lists the pages without reading or sending anything (no token needed). The KB's git remote, when there is one, adds "view source" links.
 - **Credentials:** Cloud uses `CONFLUENCE_EMAIL` + `CONFLUENCE_API_TOKEN` (or the `ATLASSIAN_*` names); Data Center uses a personal access token in `CONFLUENCE_API_TOKEN` alone. **Data:** the space receives the full text of every published page; a self-hosted Data Center keeps it in-house.
 
-## Principles
-
-Local-first and private by default (`llm.localOnly`). Deterministic facts check AI output (generator vs discriminator). Every claim carries evidence (`file#Lx-Ly`). Re-running on unchanged code leaves every file byte-identical, so a git diff of `kb/` is a reliable change signal.
