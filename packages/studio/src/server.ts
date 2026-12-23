@@ -26,7 +26,7 @@ import {
   type NodeType,
 } from "@kbx/spec";
 import { EXPORT_KINDS, EXPORT_MIME, exportFileName, type ExportFormat, type ExportKind, type ExportRequest, type StudioExporter } from "./export.js";
-import { Graph, editableTemplate, loadBookData, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, reportMarkdown, summaryOf, firstSentence, processModel, processMermaid, PROCESS_DIR, screenModel, SCREEN_DIR, type ProcessEdits, type ScreenEdits } from "@kbx/docs";
+import { Graph, editableTemplate, loadBookData, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, reportMarkdown, summaryOf, firstSentence, processModel, processMermaid, PROCESS_DIR, screenModel, SCREEN_DIR, findings, questions, decisionQueue, impactOf, impactMarkdown, prBlock, recordDecision, type ProcessEdits, type ScreenEdits } from "@kbx/docs";
 import type { StudioFlow } from "./flow.js";
 import { businessLens, technicalLens } from "./lens.js";
 import { buildReport, isRun, localRecording, runKind, shotFile } from "./report.js";
@@ -662,6 +662,36 @@ export function createApp(opts: StudioOptions & { token?: string }) {
   });
 
   // ---- the screen model: a screen's parts, what each is, its actions, and the ways in (book structure, P1)
+  // ---- the findings register, the questions queue and the impact of a change (book structure, P4)
+  const register = async () => {
+    const { nodes } = await cache.get();
+    const g = new Graph(nodes);
+    const book = await loadBookData(opts.kbRoot);
+    const fs = findings(g, book.findings);
+    const qs = questions(g, { data: book.screens, decisions: book.findings });
+    return { g, book, fs, qs };
+  };
+  app.get("/api/findings", async (c) => {
+    const { fs, qs } = await register();
+    const view = c.req.query("view") === "developer" ? "developer" : "business";
+    return c.json({ findings: fs, questions: qs, queue: decisionQueue(fs, qs, view) });
+  });
+  app.post("/api/findings/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!/^(FND|Q)-[a-z0-9][a-z0-9-]*$/.test(id)) return c.json({ error: "a finding (FND-…) or question (Q-…) id" }, 400);
+    const body = (await c.req.json().catch(() => ({}))) as { status?: string; answer?: string; note?: string };
+    const { g, book } = await register();
+    const r = await recordDecision(opts.kbRoot, g, id, { status: typeof body.status === "string" ? body.status : undefined, answer: typeof body.answer === "string" ? body.answer : undefined, note: typeof body.note === "string" ? body.note : undefined, by: opts.user }, { data: book.screens, decisions: book.findings });
+    return "error" in r ? c.json(r, 400) : c.json(r);
+  });
+  app.get("/api/impact", async (c) => {
+    const q = (c.req.query("q") ?? "").slice(0, 300);
+    if (!q.trim()) return c.json({ error: "q: a file, function, API, route, table or page id" }, 400);
+    const { g, book, fs } = await register();
+    const r = impactOf(g, q, { data: book.screens, findings: fs });
+    return c.json({ impact: r, business: impactMarkdown(r, "business"), developer: impactMarkdown(r, "developer"), pr: prBlock(r) });
+  });
+
   // people's names, owners and confirmations for a screen's parts are kept in kb/_screens/<screen>.json (P3)
   const screenFile = (id: string) => path.join(opts.kbRoot, SCREEN_DIR, `${id}.json`);
   const screenOf = async (id: string) => {

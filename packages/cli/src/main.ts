@@ -22,6 +22,7 @@ import { suggestNext } from "./next.js";
 import { recordRuns, versionLine, versionReport } from "./runinfo.js";
 import { oldCommandHint, registerStepCommands } from "./steps-cmds.js";
 import { registerReportCommands } from "./report-cmds.js";
+import { registerFindingsCommands } from "./findings-cmds.js";
 import { registerUnderstandCommand } from "./understand-cmds.js";
 import { studioExporter } from "./doc-export.js";
 
@@ -487,19 +488,6 @@ program
   });
 
 program
-  .command("impact <id>")
-  .description("everything that depends on this node (change-request blast radius)")
-  .option("-d, --depth <n>", "max hops", "4")
-  .action(async (id: string, o: { depth: string }) => {
-    const idx = await reindex(await loadConfig());
-    if (!idx.get(id)) return fail(`no node ${id}`);
-    const rows = idx.impact(id, Number(o.depth));
-    console.log(`Changing ${pc.bold(id)} affects ${rows.length} node(s):`);
-    for (const r of rows) console.log(`  ${"  ".repeat(r.depth - 1)}${pc.dim(`[${r.depth}]`)} ${pc.dim((r.type ?? "?").padEnd(12))} ${r.id} ${r.title ?? pc.red("(missing)")}`);
-    idx.close();
-  });
-
-program
   .command("search <terms...>")
   .description("search titles and content")
   .action(async (q: string[]) => {
@@ -610,6 +598,7 @@ registerReviewCommands(program);
 registerKiroCommands(program);
 registerStepCommands(program);
 registerReportCommands(program);
+registerFindingsCommands(program, reindex);
 registerUnderstandCommand(program);
 program.addHelpText(
   "after",

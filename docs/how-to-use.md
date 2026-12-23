@@ -574,8 +574,13 @@ For a team server: `--host 0.0.0.0` (needs an access token; `--token`, or one is
 kbx ls -t Endpoint            # nodes, by type
 kbx show FEAT-upload          # a node and its links
 kbx search "reset password"   # titles and content
-kbx impact ENT-user           # everything that depends on it (a change's blast radius)
+kbx impact ENT-user           # what changing it touches: screens, parts, actions, workflow steps, features, rules, findings, tests
+kbx impact "DELETE /api/orders/:id" --developer   # also a file, a function, a route or a table; --pr prints the block for a pull request
+kbx findings                  # what the code says against what it does, and what needs a decision (--developer: all, with evidence)
+kbx findings set FND-cancel-order-removes-order --status accepted --note "why"   # asked again when the code under it changes
 ```
+
+The studio's **Decisions** page shows the same queue, with buttons to decide or answer, and the impact of a change.
 
 ### 5.17 Change requests (spec first)
 

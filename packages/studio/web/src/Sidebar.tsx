@@ -136,6 +136,7 @@ export function Sidebar({ onNew }: { onNew: () => void }) {
       <a className={cls("business")} href={href("business")} title="Capabilities, features and the runs that show them">Business</a>
       <a className={cls("technical")} href={href("technical")} title="Services and modules, and what each holds">Technical</a>
       <a className={cls("runtime")} href={href("runtime")} title="Test runs, recorded sessions and autopilot walks">Runtime</a>
+      <a className={cls("decisions")} href={href("decisions")} title="Findings, open questions and the impact of a change">Decisions</a>
       {[...sets].map(([set, types]) => {
         const isOpen = open[set] ?? (route[0] === "type" && types.some((t) => t.name === route[1]));
         return (

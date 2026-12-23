@@ -298,7 +298,7 @@ const seenWords = (a: { seen: number; tested: number }) =>
 
 const DOWNLOAD = /\b(export|download|csv|pdf|xlsx?|print)\b/i;
 
-function actionOf(a: KbNode, g: Graph): ScreenAction {
+export function actionOf(a: KbNode, g: Graph): ScreenAction {
   const at = a.fm.attrs as {
     element?: { tag?: string; label?: string; control?: string };
     event?: string;
@@ -512,7 +512,7 @@ export function screenModel(g: Graph, pageId: string, opts: { maxDepth?: number;
  * it opens), and the capability that feature realizes. The first that says wins, in that order: the API is the
  * most precise (one screen's component can serve several features).
  */
-function ownersOf(g: Graph) {
+export function ownersOf(g: Graph) {
   const featureOf = (id: string): KbNode | undefined => g.out(id, "implements").find((f) => f.fm.type === "Feature" && f.fm.status !== "deprecated");
   const capOf = (f: KbNode | undefined) => (f ? g.out(f.fm.id, "realizes").find((c) => c.fm.type === "Capability" && c.fm.status !== "deprecated") : undefined);
   const pair = (f: KbNode | undefined) => {
@@ -544,7 +544,7 @@ function ownersOf(g: Graph) {
 }
 
 /** The screens an action is on: its component's pages. */
-function pageHostsOf(a: KbNode, g: Graph): Set<string> {
+export function pageHostsOf(a: KbNode, g: Graph): Set<string> {
   const out = new Set<string>();
   const seen = new Set<string>();
   const up = (id: string, depth: number) => {

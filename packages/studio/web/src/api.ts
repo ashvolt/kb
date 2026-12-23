@@ -450,7 +450,57 @@ export interface ScreenView {
   runs: { recordings: number; tests: number; recordedOnly: { label: string; kind: string; where: string; times: number }[]; tabs: string[]; steps: string[]; paths: { actions: string[]; runs: number }[] };
 }
 
+/** The findings register and the questions queue (src/server.ts, @kbx/docs findings.ts). */
+export interface FindingRow {
+  id: string;
+  kind: string;
+  layer: "business" | "code";
+  title: string;
+  why: string;
+  detail: string;
+  screens: { id: string; title: string }[];
+  capabilities: { id: string; title: string }[];
+  decide: string;
+  evidence: string[];
+  status: "open" | "accepted" | "fixed" | "ignored";
+  decision?: { status?: string; note?: string; by?: string; at?: string };
+  reopened?: boolean;
+}
+export interface QuestionRow {
+  id: string;
+  kind: string;
+  text: string;
+  why: string;
+  decide: string;
+  open: boolean;
+  answer?: { answer?: string; by?: string; at?: string };
+  reopened?: boolean;
+}
+export interface QueueRow {
+  id: string;
+  kind: string;
+  text: string;
+  why: string;
+  affects: string[];
+  decide: string;
+  reopened?: boolean;
+}
+export interface FindingsView {
+  findings: FindingRow[];
+  questions: QuestionRow[];
+  queue: QueueRow[];
+}
+export interface ImpactView {
+  impact: { matched: { id: string; title: string }[] };
+  business: string;
+  developer: string;
+  pr: string;
+}
+
 export const api = {
+  register: (view: "business" | "developer") => call<FindingsView>("GET", `/api/findings?view=${view}`),
+  decideFinding: (id: string, body: { status?: string; answer?: string; note?: string }) => call<unknown>("POST", `/api/findings/${encodeURIComponent(id)}`, body),
+  impact: (q: string) => call<ImpactView>("GET", `/api/impact?q=${encodeURIComponent(q)}`),
   screen: (id: string) => call<ScreenView>("GET", `/api/screen/${encodeURIComponent(id)}`),
   editScreen: (id: string, body: { op: string; part: string; name?: string; owner?: string }) => call<ScreenView>("POST", `/api/screen/${encodeURIComponent(id)}`, body),
   process: (id: string) => call<ProcessView>("GET", `/api/process/${encodeURIComponent(id)}`),

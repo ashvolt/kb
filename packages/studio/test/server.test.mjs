@@ -634,3 +634,30 @@ test("screen: a screen's parts, actions and ways in", async () => {
   assert.equal((await post({ op: "rename", part: "../x", name: "x" })).status, 400);
   assert.equal((await post({ op: "drop", part })).status, 400);
 });
+
+test("decisions: the findings register, a decision kept, the impact of a change", async () => {
+  const { kb, req } = await setup();
+  const page = (id, type, title, extra) => `---\nid: ${id}\ntype: ${type}\ntitle: ${title}\nstatus: draft\nconfidence: 0.5\norigin: discovery.static\n${extra}---\n\n# ${title}\n`;
+  for (const d of ["ux/pages", "ux/components", "_parts/interactions", "api"]) await mkdir(path.join(kb, d), { recursive: true });
+  await writeFile(path.join(kb, "ux/pages/PAGE-order.md"), page("PAGE-order", "Page", "Order", "attrs:\n  route: /orders/:id\nedges:\n  renders: [CMP-order]\n"));
+  await writeFile(path.join(kb, "ux/components/CMP-order.md"), page("CMP-order", "Component", "OrderPage", ""));
+  await writeFile(path.join(kb, "api/API-cancel.md"), page("API-cancel", "Endpoint", "DELETE /api/orders/{id}", "attrs:\n  method: DELETE\n  rawPath: /api/orders/:id\n  dataAccess:\n    - { entity: Order, op: write, call: Order.findByIdAndDelete }\n"));
+  await writeFile(path.join(kb, "_parts/interactions/ACT-cancel.md"), page("ACT-cancel", "Interaction", "Cancel order (click)", "attrs:\n  element: { tag: button, label: Cancel order }\n  event: click\nedges:\n  part_of: [CMP-order]\n  calls: [API-cancel]\n"));
+  const d = await (await req("/api/findings")).json();
+  assert.deepEqual(d.findings.map((f) => f.id).sort(), ["FND-cancel-order-no-access-check", "FND-cancel-order-removes-order"]);
+  assert.ok(d.queue.some((q) => q.id === "FND-cancel-order-removes-order"));
+  const post = (id, body) => req(`/api/findings/${id}`, { method: "POST", headers: { "content-type": "application/json", "x-kbx": "1" }, body: JSON.stringify(body) });
+  const ok = await post("FND-cancel-order-removes-order", { status: "accepted", note: "for now" });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).finding.status, "accepted");
+  assert.ok(!(await (await req("/api/findings")).json()).queue.some((q) => q.id === "FND-cancel-order-removes-order"));
+  assert.equal(JSON.parse(await readFile(path.join(kb, "_findings/decisions.json"), "utf8"))["FND-cancel-order-removes-order"].note, "for now");
+  assert.equal((await post("FND-cancel-order-removes-order", { status: "done" })).status, 400);
+  assert.equal((await post("../x", { status: "fixed" })).status, 404);
+  assert.equal((await post("FND-x", { status: "fixed" })).status, 400);
+  const im = await (await req(`/api/impact?q=${encodeURIComponent("DELETE /api/orders/:id")}`)).json();
+  assert.deepEqual(im.impact.screens.map((s) => s.id), ["PAGE-order"]);
+  assert.match(im.business, /\*\*Actions:\*\* “Cancel order”\./);
+  assert.match(im.pr, /FND-cancel-order-removes-order/);
+  assert.equal((await req("/api/impact?q=")).status, 400);
+});

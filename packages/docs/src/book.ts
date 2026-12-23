@@ -13,6 +13,7 @@ import { businessLens, type Coverage, type LensFeature } from "./lens.js";
 import { buildReport, isRun } from "./workflow.js";
 import { PROCESS_DIR, type ProcessData, type ProcessEdits } from "./process.js";
 import { SCREEN_DIR, type ScreenData, type ScreenEdits } from "./screen.js";
+import { FINDINGS_DECISIONS, FINDINGS_DIR, type Decisions as FindingDecisions } from "./findings.js";
 
 export const LEVELS = ["critical", "high", "medium", "low"] as const;
 export type Level = (typeof LEVELS)[number];
@@ -55,6 +56,8 @@ export interface BookData {
   /** People's edits to the process diagrams and the names a model gave their boxes (kb/_process). */
   process?: ProcessData;
   screens?: ScreenData;
+  /** People's decisions on findings and answers to questions (kb/_findings/decisions.json). */
+  findings?: FindingDecisions;
 }
 
 async function json<T>(file: string): Promise<T | undefined> {
@@ -68,13 +71,14 @@ async function json<T>(file: string): Promise<T | undefined> {
 
 export async function loadBookData(kbRoot: string): Promise<BookData> {
   const r = path.join(kbRoot, "_reports");
-  const [sla, debt, security, understanding, process, screens] = await Promise.all([
+  const [sla, debt, security, understanding, process, screens, findings] = await Promise.all([
     json<BookData["sla"]>(path.join(r, "sla.json")),
     json<BookData["debt"]>(path.join(r, "debt.json")),
     json<BookData["security"]>(path.join(r, "security-summary.json")),
     json<UnderstandingLike>(path.join(kbRoot, "_understand", "understanding.json")),
     readProcessData(kbRoot),
     readScreenData(kbRoot),
+    json<FindingDecisions>(path.join(kbRoot, FINDINGS_DIR, FINDINGS_DECISIONS)),
   ]);
   return {
     sla: Array.isArray(sla?.findings) ? sla : undefined,
@@ -83,6 +87,7 @@ export async function loadBookData(kbRoot: string): Promise<BookData> {
     understanding: understanding?.workflows ? understanding : undefined,
     process,
     screens,
+    findings: findings && typeof findings === "object" ? findings : {},
   };
 }
 
