@@ -907,7 +907,14 @@ The links in the documents, including each statement's source links, open the Co
 
 Run `kbx export confluence` again after each `kbx book`: only the pages that changed are sent. Edit the KB, not Confluence. A page someone edited in Confluence is reported, and only `--force` replaces it. Commit `kb\_meta\publish\confluence.json` so the team shares the page mapping.
 
-Diagrams appear as Mermaid code blocks, because Confluence does not draw Mermaid by itself.
+**Diagrams** (capability maps, screen flows, sequences, the data model) are drawn as pictures in the same headless browser kbx records with, attached to their pages, with the Mermaid code folded under each one. Each picture is drawn once and kept in `.kbx\confluence-diagrams\`. To change this, add `"diagrams"` to `export.confluence`:
+
+| Value | On the page |
+|---|---|
+| `"picture+code"` (default) | the picture, and its Mermaid code folded under it |
+| `"picture"` | the picture only |
+| `"code"` | the Mermaid code only |
+| `"macro"` with `"mermaidMacro": "<name>"` | your Confluence's Mermaid app draws it. Ask your Confluence admin for the app's macro name |
 
 ### Step 27. Optional: generate and run journey tests
 

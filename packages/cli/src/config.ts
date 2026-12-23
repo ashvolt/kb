@@ -107,6 +107,10 @@ export const ConfigSchema = z.object({
           docs: z.boolean().optional(),
           work: z.boolean().optional(),
           types: z.array(z.string()).optional(),
+          /** Diagrams: a picture with its Mermaid code folded under it (default), the picture, the code, or a Mermaid app's macro. */
+          diagrams: z.enum(["picture+code", "picture", "code", "macro"]).optional(),
+          /** With diagrams: "macro": the macro name of the Mermaid app installed in your Confluence. */
+          mermaidMacro: z.string().regex(/^[A-Za-z0-9_.:-]+$/).optional(),
           tokenEnv: z.string().optional(),
           userEnv: z.string().optional(),
         })

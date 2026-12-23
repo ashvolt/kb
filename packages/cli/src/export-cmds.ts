@@ -5,11 +5,12 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import YAML from "yaml";
 import { KbStore, readManifest } from "@kbx/spec";
 import { buildOpenApi, compareOpenApi, parseOpenApi } from "@kbx/docs";
-import { createConfluence, createTracker, publishConfluence, readPublishFile, readSyncFile, syncTracker, type BodyMode, type ExportChange, type TrackerConfig } from "@kbx/export";
+import { createConfluence, createTracker, diagramFile, diagramMode, publishConfluence, readPublishFile, readSyncFile, syncTracker, type BodyMode, type ExportChange, type TrackerConfig } from "@kbx/export";
 import { parseRemote } from "@kbx/flow";
 import { context } from "./flow-cmds.js";
 import { loadConfig, type ResolvedConfig } from "./config.js";
-import { registerDocExportCommands } from "./doc-export.js";
+import { drawPictures, registerDocExportCommands } from "./doc-export.js";
+import { recordConfig } from "./record-cmds.js";
 
 const ok = (m: string) => console.log(`${pc.green("✓")} ${m}`);
 const warn = (m: string) => console.log(`${pc.yellow("⚠")} ${m}`);
@@ -160,6 +161,8 @@ export function registerExportCommands(program: Command) {
       const product = (await readManifest(store.root))?.product ?? path.basename(cfg.root);
       const client = o.dryRun ? undefined : createConfluence({ config: c });
       if (!o.dryRun && !(await readPublishFile(store))) warn(`first publish to Confluence space ${c.space}: KB pages and documents will be stored there`);
+      if (c.diagrams === "macro" && !c.mermaidMacro) warn('export.confluence.diagrams is "macro" but mermaidMacro is not set: diagrams are pictures with their code');
+      else note(`diagrams: ${{ "picture+code": "pictures, with their Mermaid code folded under them", picture: "pictures", code: "Mermaid code", macro: `the ${c.mermaidMacro} macro` }[diagramMode(c)]}`);
       if (!c.types) note('KB pages: the kinds readers open (no components, tests, config, sources, stakeholders or security controls); "types": ["all"] in export.confluence publishes every kind');
       const r = await publishConfluence({
         store,
@@ -169,6 +172,8 @@ export function registerExportCommands(program: Command) {
         kbUrl: cfg.export.kbUrl ?? (await context().then(kbUrl).catch(() => undefined)),
         dryRun: o.dryRun,
         force: o.force,
+        // diagrams as pictures: drawn in the headless browser kbx records with, kept in .kbx so each is drawn once
+        draw: (codes) => drawPictures(codes, { cacheDir: path.join(cfg.workAbs, "confluence-diagrams"), browser: recordConfig(cfg).browser, repo: cfg.root, name: diagramFile, log: (m) => note(m) }),
         log: process.stdout.isTTY ? (m) => process.stdout.write(`\r\x1b[K  ${pc.dim(m.slice(0, 100))}`) : undefined,
       });
       if (process.stdout.isTTY) process.stdout.write("\r\x1b[K");

@@ -39,7 +39,7 @@ export const STEP_VERSIONS = {
   /** verify --critique: second model checking machine-written text */
   critique: "1.2.1",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "3.4.0",
+  docs: "3.4.1",
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
   sections: "2.0.0",
   /** studio: the browser editor */
@@ -63,7 +63,7 @@ export const STEP_VERSIONS = {
   /** kbx export book, doc and report: Word and PDF files, diagrams drawn in a headless browser */
   "word-pdf": "1.0.0",
   /** kbx export confluence: the page tree published to a Confluence space */
-  confluence: "1.1.0",
+  confluence: "1.2.0",
   /** llm: providers, routing, concurrency, retries */
   llm: "1.2.0",
 } as const;

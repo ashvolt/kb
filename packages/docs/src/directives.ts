@@ -334,7 +334,7 @@ function modulesDiagram({ g }: DirectiveCtx, within?: string): string {
     const members = g.nodes.filter((n) => moduleOf.get(n.fm.id) === m.fm.id);
     const count = (t: string, word: string) => {
       const k = members.filter((x) => x.fm.type === t).length;
-      return k ? `${k} ${word}${k > 1 ? "s" : ""}` : "";
+      return k ? `${k} ${k > 1 ? word.replace(/y$/, "ie") + "s" : word}` : "";
     };
     const detail = [count("Page", "page"), count("Endpoint", "API"), count("Entity", "entity")].filter(Boolean).join(" · ");
     lines.push(`  ${mid(m.fm.id)}["<b>${label(m.fm.title)}</b><br/>${detail}"]`);

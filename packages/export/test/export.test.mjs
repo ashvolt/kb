@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore } from "@kbx/spec";
-import { DEFAULT_TYPES, buildPages, readComposedDocs, createConfluence, createTracker, mdToHtml, mdToJira, publishConfluence, readPublishFile, readSyncFile, selectItems, syncTracker } from "../dist/index.js";
+import { DEFAULT_TYPES, buildPages, diagramFile, diagramMode, mermaidBlocks, readComposedDocs, createConfluence, createTracker, mdToHtml, mdToJira, publishConfluence, readPublishFile, readSyncFile, selectItems, syncTracker } from "../dist/index.js";
 
 test("markdown → Jira wiki and HTML", () => {
   const md = [
@@ -345,6 +345,17 @@ function fakeConfluence() {
     calls.push(`${method} ${u.pathname}${u.search}`);
     const json = (v, status = 200) => new Response(JSON.stringify(v), { status });
     const view = (p) => ({ ...p, _links: { webui: `/spaces/KB/pages/${p.id}` }, metadata: { labels: { results: p.labels.map((name) => ({ name })) } } });
+    const att = u.pathname.match(/^\/wiki\/rest\/api\/content\/(\d+)\/child\/attachment$/);
+    if (att) {
+      const p = pages.get(att[1]);
+      if (!p) return new Response("gone", { status: 404 });
+      p.files ??= new Map();
+      if (method === "GET") return json({ results: [...p.files.keys()].map((title) => ({ title })) });
+      if (init.headers["X-Atlassian-Token"] !== "no-check") return new Response("XSRF check failed", { status: 403 });
+      const file = init.body.get("file");
+      p.files.set(file.name, Buffer.from(await file.arrayBuffer()));
+      return json({ results: [{ title: file.name }] });
+    }
     const m = u.pathname.match(/^\/wiki\/rest\/api\/content(?:\/(\d+))?$/);
     if (!m) return new Response("no route", { status: 404 });
     if (method === "GET" && m[1]) return pages.has(m[1]) ? json(view(pages.get(m[1]))) : new Response("gone", { status: 404 });
@@ -496,6 +507,72 @@ test("Confluence: documents in reading order, capability BRDs under their page, 
     assert.match(start, /Business readers and new joiners[\s\S]*ri:content-title="The book"[\s\S]*ri:content-title="BRD: Shop"[\s\S]*Shop · Business documents/);
     assert.match(start, /Developers[\s\S]*ri:content-title="TDD: Shop"[\s\S]*ri:content-title="HLD: Shop"[\s\S]*Shop · Technical documents/);
     assert.match(start, /ri:content-title="Shop · Data"/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Confluence diagrams: pictures attached with their code folded, code, a Mermaid app's macro", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-confluence-diagrams-"));
+  try {
+    const store = new KbStore(root);
+    const fm = (id, type, title) => ({ id, type, title, status: "verified", confidence: 1, origin: "human", tags: [], attrs: {}, edges: {}, evidence: { code: [], runtime: [], sources: [] } });
+    const flow = "flowchart LR\n  a --> b";
+    const broken = "flowchart LR\n  a -->";
+    await store.write({ fm: fm("CAP-billing", "Capability", "Billing"), body: `# Billing\n\n## Flow\n\`\`\`mermaid\n${flow}\n\`\`\`\n\n## Other\n\`\`\`mermaid\n${broken}\n\`\`\`\n` });
+    await mkdir(store.abs("_docs"), { recursive: true });
+    await writeFile(store.abs("_docs/hld.md"), `# HLD: Shop\n\n\`\`\`mermaid\n${flow}\n\`\`\`\n`);
+    assert.deepEqual(mermaidBlocks(`x\n\`\`\`mermaid\n${flow}\n\`\`\`\n`), [flow]);
+    assert.equal(diagramFile(flow), diagramFile(flow));
+    assert.notEqual(diagramFile(flow), diagramFile(broken));
+    assert.equal(diagramMode({}), "picture+code");
+    assert.equal(diagramMode({ diagrams: "macro" }), "picture+code", "no macro name: the default");
+    const config = { baseUrl: "https://acme.atlassian.net/wiki", space: "KB" };
+    const nodes = (await store.loadAll()).nodes;
+    const docs = await readComposedDocs(store);
+    const page = (cfg, drawn = new Set([flow])) => buildPages({ nodes, docs, product: "Shop", config: cfg, diagrams: { mode: diagramMode(cfg), macro: cfg.mermaidMacro, drawn } }).find((p) => p.key === "CAP-billing");
+
+    const both = page(config);
+    assert.match(both.storage, new RegExp(`<ac:image ac:alt="Diagram"><ri:attachment ri:filename="${diagramFile(flow)}" /></ac:image>`));
+    assert.match(both.storage, /<ac:structured-macro ac:name="expand"><ac:parameter ac:name="title">Diagram source \(Mermaid\)<\/ac:parameter><ac:rich-text-body><ac:structured-macro ac:name="code">/);
+    assert.match(both.storage, /a -->\]\]>/, "a diagram that could not be drawn shows its code");
+    assert.deepEqual([...both.pictures.keys()], [diagramFile(flow)]);
+    const pic = page({ ...config, diagrams: "picture" });
+    assert.match(pic.storage, /ri:attachment/);
+    assert.doesNotMatch(pic.storage, /Diagram source/);
+    const code = page({ ...config, diagrams: "code" });
+    assert.doesNotMatch(code.storage, /ri:attachment/);
+    assert.equal(code.pictures, undefined);
+    const macro = page({ ...config, diagrams: "macro", mermaidMacro: "mermaid-cloud" });
+    assert.match(macro.storage, /<ac:structured-macro ac:name="mermaid-cloud"><ac:plain-text-body><!\[CDATA\[flowchart LR\n  a --> b\]\]><\/ac:plain-text-body><\/ac:structured-macro>/);
+    assert.doesNotMatch(macro.storage, /ri:attachment/);
+
+    // publish: pictures drawn once per diagram, uploaded once per page, before the page is updated
+    const cf = fakeConfluence();
+    const client = createConfluence({ config, env: { CONFLUENCE_API_TOKEN: "t", CONFLUENCE_EMAIL: "me@acme.test" }, fetch: cf.f });
+    const asked = [];
+    const draw = async (codes) => (asked.push(codes), new Map(codes.filter((c) => c === flow).map((c) => [c, new Uint8Array([137, 80, 78, 71])])));
+    const r1 = await publishConfluence({ store, client, config, product: "Shop", draw });
+    assert.deepEqual(r1.changes.filter((c) => c.action === "error"), []);
+    assert.deepEqual(asked, [[flow, broken]], "each diagram once, over all pages");
+    assert.deepEqual([...cf.byTitle("Billing").files.keys()], [diagramFile(flow)]);
+    assert.deepEqual([...cf.byTitle("HLD: Shop").files.keys()], [diagramFile(flow)]);
+    assert.deepEqual([...cf.byTitle("Billing").files.get(diagramFile(flow))], [137, 80, 78, 71]);
+    // nothing changed: no upload, no page write
+    cf.calls.length = 0;
+    await publishConfluence({ store, client, config, product: "Shop", draw });
+    assert.deepEqual(cf.calls.filter((c) => !c.startsWith("GET")), []);
+    // a changed diagram: its new picture is attached before the page is updated
+    const cap = (await store.loadAll()).nodes.find((n) => n.fm.id === "CAP-billing");
+    await store.write({ ...cap, body: cap.body.replace("a --> b", "a --> c") });
+    const draw2 = async (codes) => new Map(codes.filter((c) => c !== broken).map((c) => [c, new Uint8Array([1])]));
+    cf.calls.length = 0;
+    const r3 = await publishConfluence({ store, client, config, product: "Shop", draw: draw2 });
+    assert.deepEqual(r3.changes.map((c) => [c.key, c.action]), [["CAP-billing", "update"]]);
+    const writes = cf.calls.filter((c) => !c.startsWith("GET"));
+    assert.match(writes[0], /^POST .*\/child\/attachment$/);
+    assert.match(writes[1], /^PUT /);
+    assert.ok(cf.byTitle("Billing").files.has(diagramFile("flowchart LR\n  a --> c")));
   } finally {
     await rm(root, { recursive: true, force: true });
   }

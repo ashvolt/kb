@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { stableHash, WORK_ITEM_TYPES, type KbNode, type KbStore } from "@kbx/spec";
@@ -36,6 +37,13 @@ export interface ConfluenceConfig {
   work?: boolean;
   /** Only these node types; ["all"] for every type. Default: the kinds readers use (DEFAULT_TYPES). */
   types?: string[];
+  /**
+   * How diagrams appear. picture+code (default): a picture, with its Mermaid code folded under it;
+   * picture; code; macro: the macro of the Mermaid app installed in Confluence (mermaidMacro), which draws it.
+   */
+  diagrams?: DiagramMode;
+  /** The macro name of your Confluence's Mermaid app, for diagrams: "macro". */
+  mermaidMacro?: string;
 }
 
 export const PUBLISH_DIR = "_meta/publish";
@@ -55,6 +63,31 @@ export interface PublishPage {
   parent?: string;
   /** Confluence storage format (XHTML). */
   storage: string;
+  /** Diagram pictures the page shows, attached to it: file name → the diagram's Mermaid code. */
+  pictures?: Map<string, string>;
+}
+
+export type DiagramMode = "picture+code" | "picture" | "code" | "macro";
+
+/** How the pages show diagrams: the mode, and the diagrams that have a picture (by their code). */
+export interface DiagramPlan {
+  mode: DiagramMode;
+  macro?: string;
+  drawn: Set<string>;
+}
+
+/** A diagram's picture is named by its code: the same diagram is uploaded once, a changed one gets a new file. */
+export const diagramFile = (code: string) => `kbx-diagram-${createHash("sha1").update(code).digest("hex").slice(0, 12)}.png`;
+
+/** The mode the config asks for; macro without a macro name falls back to the default. */
+export function diagramMode(c: Pick<ConfluenceConfig, "diagrams" | "mermaidMacro">): DiagramMode {
+  const m = c.diagrams ?? "picture+code";
+  return m === "macro" && !c.mermaidMacro ? "picture+code" : m;
+}
+
+/** The Mermaid diagrams in KB Markdown, in order. */
+export function mermaidBlocks(md: string): string[] {
+  return [...md.matchAll(/^\s*```mermaid[ \t]*\n([\s\S]*?)\n\s*```/gm)].map((m) => m[1]!);
 }
 
 export interface PublishEntry {
@@ -139,7 +172,7 @@ const folderTitle = (f: string) => FOLDER_TITLES[f] ?? f.charAt(0).toUpperCase()
 const h1 = (md: string) => md.match(/^# (.+)$/m)?.[1]?.trim();
 
 /** The page tree to publish, parents before children. Pure: no network. */
-export function buildPages(o: { nodes: KbNode[]; docs: ComposedDoc[]; product: string; config: ConfluenceConfig; kbUrl?: string }): PublishPage[] {
+export function buildPages(o: { nodes: KbNode[]; docs: ComposedDoc[]; product: string; config: ConfluenceConfig; kbUrl?: string; diagrams?: DiagramPlan }): PublishPage[] {
   const c = o.config;
   const types = c.types?.includes("all") ? undefined : (c.types ?? DEFAULT_TYPES);
   const nodes = o.nodes
@@ -174,7 +207,14 @@ export function buildPages(o: { nodes: KbNode[]; docs: ComposedDoc[]; product: s
   for (const n of nodes) titleByPath.set(n.path, nodeTitle(n));
   for (const d of docs) titleByPath.set(d.path, docTitle.get(d.name)!);
 
-  const conv = (md: string, from: string) => toStorage(md, from, titleByPath, o.kbUrl);
+  // without a plan (no pictures drawn): pictures fall back to their code
+  const plan: DiagramPlan = o.diagrams ?? { mode: diagramMode(c), macro: c.mermaidMacro, drawn: new Set() };
+  let pictures = new Map<string, string>();
+  const conv = (md: string, from: string) => {
+    pictures = new Map();
+    return toStorage(md, from, titleByPath, o.kbUrl, plan, pictures);
+  };
+  const withPictures = (p: PublishPage): PublishPage => (pictures.size ? { ...p, pictures } : p);
   const pages: PublishPage[] = [];
   const childList = (titles: string[]) => (titles.length ? `<ul>${titles.map((t) => `<li>${pageLink(t, esc(t))}</li>`).join("")}</ul>` : "");
 
@@ -192,7 +232,7 @@ export function buildPages(o: { nodes: KbNode[]; docs: ComposedDoc[]; product: s
       pages.push({ key: `dir:_docs/${g}`, title: groupTitle(g), parent: "dir:_docs", storage: banner(o.kbUrl) + childList(mine.filter((p) => parentOf(p) === `dir:_docs/${g}`).map((p) => docTitle.get(p.d.name)!)) });
       // parents before children: a capability's page before its BRD
       const ordered = [...mine.filter((p) => !parentOf(p).startsWith("doc:")), ...mine.filter((p) => parentOf(p).startsWith("doc:"))];
-      for (const p of ordered) pages.push({ key: `doc:${p.d.name}`, title: docTitle.get(p.d.name)!, parent: parentOf(p), storage: banner(o.kbUrl, p.d.path) + conv(p.d.markdown, p.d.path) });
+      for (const p of ordered) pages.push(withPictures({ key: `doc:${p.d.name}`, title: docTitle.get(p.d.name)!, parent: parentOf(p), storage: banner(o.kbUrl, p.d.path) + conv(p.d.markdown, p.d.path) }));
     }
   }
   for (const f of folders) {
@@ -200,7 +240,7 @@ export function buildPages(o: { nodes: KbNode[]; docs: ComposedDoc[]; product: s
     pages.push({ key: `dir:${f}`, title: sections.get(`dir:${f}`)!, parent: "root", storage: banner(o.kbUrl) + childList(inF.map(nodeTitle)) });
     for (const n of inF) {
       const facts = `<p><em>${esc(n.fm.type)} · ${esc(n.fm.status)}${n.fm.owner ? ` · owner ${esc(String(n.fm.owner))}` : ""} · </em><code>${esc(n.fm.id)}</code></p>`;
-      pages.push({ key: n.fm.id, title: nodeTitle(n), parent: `dir:${f}`, storage: banner(o.kbUrl, n.path) + facts + conv(n.body, n.path) });
+      pages.push(withPictures({ key: n.fm.id, title: nodeTitle(n), parent: `dir:${f}`, storage: banner(o.kbUrl, n.path) + facts + conv(n.body, n.path) }));
     }
   }
   return pages;
@@ -244,6 +284,18 @@ const CODE_LANG: Record<string, string> = {
   sql: "sql", json: "json", yaml: "yaml", yml: "yaml", xml: "xml", html: "html", css: "css", sh: "bash", bash: "bash", shell: "bash", diff: "diff",
 };
 
+/** A diagram as the plan says: picture (attached to the page), its code folded under it, the code, or the Mermaid app's macro. */
+function diagram(code: string, plan: DiagramPlan, pictures: Map<string, string>): string {
+  const cdata = `<![CDATA[${code.replace(/]]>/g, "]]]]><![CDATA[>")}]]>`;
+  if (plan.mode === "macro" && plan.macro) return `<ac:structured-macro ac:name="${esc(plan.macro)}"><ac:plain-text-body>${cdata}</ac:plain-text-body></ac:structured-macro>`;
+  if (plan.mode === "code" || !plan.drawn.has(code)) return codeMacro("mermaid", code);
+  const file = diagramFile(code);
+  pictures.set(file, code);
+  const picture = `<p><ac:image ac:alt="Diagram"><ri:attachment ri:filename="${file}" /></ac:image></p>`;
+  if (plan.mode === "picture") return picture;
+  return `${picture}<ac:structured-macro ac:name="expand"><ac:parameter ac:name="title">Diagram source (Mermaid)</ac:parameter><ac:rich-text-body>${codeMacro("mermaid", code)}</ac:rich-text-body></ac:structured-macro>`;
+}
+
 function codeMacro(lang: string, text: string): string {
   const l = lang.toLowerCase();
   const params =
@@ -253,7 +305,7 @@ function codeMacro(lang: string, text: string): string {
 }
 
 /** KB Markdown → Confluence storage format. KB markers, comments, the H1 and empty sections are dropped. */
-export function toStorage(md: string, from: string, titleByPath: Map<string, string>, kbUrl?: string): string {
+export function toStorage(md: string, from: string, titleByPath: Map<string, string>, kbUrl?: string, plan?: DiagramPlan, pictures: Map<string, string> = new Map()): string {
   const text = dropEmptySections(
     md
       .replace(/^# .*\n?/m, "")
@@ -264,7 +316,7 @@ export function toStorage(md: string, from: string, titleByPath: Map<string, str
   const resolve = (url: string) => path.posix.normalize(path.posix.join(path.posix.dirname(from), decodeURIComponent(url.split("#")[0]!)));
   return mdToHtml(text, {
     xhtml: true,
-    code: codeMacro,
+    code: (lang, text) => (plan && lang.toLowerCase() === "mermaid" ? diagram(text, plan, pictures) : codeMacro(lang, text)),
     link: (label, url) => {
       if (/^(https?:|mailto:)/i.test(url)) return `<a href="${esc(url)}">${label}</a>`;
       if (/^[a-z][\w+.-]*:/i.test(url) || url.startsWith("#")) return label;
@@ -339,6 +391,16 @@ export class ConfluenceClient {
     return (await this.http.call<{ results: RemotePage[] }>("GET", `${this.api}/content?${q}`)).results[0];
   }
 
+  /** File names attached to a page. */
+  async attachments(pageId: string): Promise<Set<string>> {
+    const r = await this.http.call<{ results: { title: string }[] }>("GET", `${this.api}/content/${encodeURIComponent(pageId)}/child/attachment?limit=500`);
+    return new Set(r.results.map((a) => a.title));
+  }
+
+  async attach(pageId: string, name: string, data: Uint8Array): Promise<void> {
+    await this.http.form(`${this.api}/content/${encodeURIComponent(pageId)}/child/attachment`, { name, data, type: "image/png" }, { "X-Atlassian-Token": "no-check" });
+  }
+
   async create(p: PublishPage, parentId: string | undefined): Promise<RemotePage> {
     return this.http.call<RemotePage>("POST", `${this.api}/content`, {
       type: "page",
@@ -405,10 +467,19 @@ export async function publishConfluence(o: {
   force?: boolean;
   now?: () => string;
   log?: (m: string) => void;
+  /** Draws diagrams as PNG pictures (by their code); without it, or for one it could not draw, the page shows the code. */
+  draw?: (codes: string[]) => Promise<Map<string, Uint8Array>>;
 }): Promise<PublishResult> {
   const now = o.now ?? (() => new Date().toISOString());
   const { nodes } = await o.store.loadAll();
-  const pages = buildPages({ nodes, docs: await readComposedDocs(o.store), product: o.product, config: o.config, kbUrl: o.kbUrl });
+  const docs = await readComposedDocs(o.store);
+  const mode = diagramMode(o.config);
+  // the pictures: a dry run assumes every diagram can be drawn (it sends nothing and draws nothing)
+  let images = new Map<string, Uint8Array>();
+  const codes = mode === "picture+code" || mode === "picture" ? [...new Set([...docs.map((d) => d.markdown), ...nodes.map((n) => n.body)].flatMap(mermaidBlocks))] : [];
+  if (codes.length && !o.dryRun && o.draw) images = await o.draw(codes);
+  const drawn = new Set(o.dryRun ? codes : [...images.keys()]);
+  const pages = buildPages({ nodes, docs, product: o.product, config: o.config, kbUrl: o.kbUrl, diagrams: { mode, macro: o.config.mermaidMacro, drawn } });
   const prev = await readPublishFile(o.store);
   const file: PublishFile = prev && prev.space === o.config.space ? prev : { version: 1, space: o.config.space, pages: {} };
   const changes: PublishChange[] = [];
@@ -456,10 +527,26 @@ export async function publishConfluence(o: {
         }
         remote = same;
       }
+      // pictures first, so an updated page never shows a missing one; a new page gets them right after it is made
+      const attach = async (pageId: string) => {
+        if (!p.pictures?.size) return;
+        const have = await c.attachments(pageId);
+        for (const [name, code] of p.pictures) if (!have.has(name)) await c.attach(pageId, name, images.get(code)!);
+      };
+      if (remote) await attach(remote.id);
       const saved = remote ? await c.update(remote.id, p, parentId, remote.version.number) : await c.create(p, parentId);
       if (!remote) action = "create";
       ids.set(p.key, saved.id);
       const url = c.url(saved);
+      if (!remote) {
+        try {
+          await attach(saved.id);
+        } catch (err) {
+          // made without its pictures: the next publish sends them (its hash is not recorded)
+          file.pages[p.key] = { id: saved.id, title: p.title, version: saved.version.number, hash: "", url, publishedAt: now() };
+          throw err;
+        }
+      }
       file.pages[p.key] = { id: saved.id, title: p.title, version: saved.version.number, hash, url, publishedAt: now() };
       changes.push({ key: p.key, title: p.title, action, detail: action === "create" ? "created" : "updated", url });
       o.log?.(`${action} ${p.title}`);

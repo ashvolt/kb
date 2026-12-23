@@ -64,6 +64,37 @@ function mermaidScript(): string {
   return createRequire(import.meta.url).resolve("mermaid/dist/mermaid.min.js");
 }
 
+/**
+ * PNG pictures of Mermaid diagrams (by their code), for Confluence. Pictures drawn before are read from
+ * `cacheDir`; the browser starts only when one is new. A diagram that cannot be drawn is left out.
+ */
+export async function drawPictures(codes: string[], o: { cacheDir: string; browser?: BrowserSetting; repo: string; name: (code: string) => string; log?: (m: string) => void }): Promise<Map<string, Uint8Array>> {
+  const out = new Map<string, Uint8Array>();
+  const todo: string[] = [];
+  for (const code of codes) {
+    const f = path.join(o.cacheDir, o.name(code));
+    if (existsSync(f)) out.set(code, await readFile(f));
+    else todo.push(code);
+  }
+  if (!todo.length) return out;
+  o.log?.(`drawing ${todo.length} diagram(s)`);
+  const b = (await launch({ browser: typeof o.browser === "string" ? o.browser : undefined, headless: true }, o.log ?? (() => {}), o.repo)) as unknown as Browser;
+  try {
+    const drawn = await drawDiagrams(b, todo, true);
+    await mkdir(o.cacheDir, { recursive: true });
+    for (const [i, d] of drawn.entries()) {
+      if (!d.png) continue;
+      out.set(todo[i]!, d.png);
+      await writeFile(path.join(o.cacheDir, o.name(todo[i]!)), d.png);
+    }
+    const failed = drawn.filter((d) => d.error);
+    if (failed.length) warn(`${failed.length} of ${drawn.length} diagram(s) could not be drawn; their pages show the Mermaid code instead (${failed[0]!.error})`);
+  } finally {
+    await b.close();
+  }
+  return out;
+}
+
 /** Each diagram drawn: SVG (for the PDF) and, for Word, a PNG at twice the size. */
 export async function drawDiagrams(browser: Browser, codes: string[], png: boolean): Promise<Drawn[]> {
   if (!codes.length) return [];

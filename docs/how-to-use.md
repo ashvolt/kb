@@ -615,6 +615,7 @@ Git hosts: GitHub, GitLab, Azure DevOps, Bitbucket or plain git. The host comes 
   - The root page starts with **Start here**: what business readers and developers read first.
   - Documents, from `kb/_docs` and its folders, go in three branches in reading order: **Business documents** (book, BRD, each capability's page with its BRD under it, module BRDs, specs), **Technical documents** (TDD, HLD, service and module TDDs, LLD) and **Testing and planning**.
   - KB pages: by default only the kinds readers open (capabilities, features, workflows, rules, roles, glossary, screens, APIs, data, services…), not components, tests, config, sources, stakeholders or security controls. `"types": ["all"]` publishes every kind. Pages a publish no longer sends are reported, not deleted.
+  - Diagrams are pictures attached to their pages, with the Mermaid code folded under each one (`"diagrams": "picture+code"`, the default). `"picture"`, `"code"`, or `"macro"` with `"mermaidMacro"` (the macro of the Mermaid app installed in your Confluence) change it. Pictures are drawn once in the headless browser and kept in `.kbx/confluence-diagrams`.
   - A page edited in Confluence is reported as a conflict, never overwritten without `--force`.
   - `--dry-run` needs no token.
 - Credentials come only from environment variables (see the README).
