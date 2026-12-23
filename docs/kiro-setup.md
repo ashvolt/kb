@@ -484,6 +484,8 @@ kbx watch --list                  # what is recorded
 kbx watch --open create-project   # the full trace of one recording
 ```
 
+**The process flows update.** Each feature has two process diagrams, drawn from the code from Step 12 on, dashed: the **business process** in its BRD (who does what, the system's checks, what changes, the outcomes; no screens or clicks) and the **technical process** in its TDD (screens, clicks, checks, APIs, tables, timings). Every recording turns what was done solid, with a count, puts each role in its own lane and adds what the code didn't show. Under each diagram, "Not seen yet" lists the paths still to record: record those next. In Step 23, Kiro names the business boxes in business words. Each capability page also shows its **journey** (features in the order people use them), **the life of its business objects** and a **SIPOC** table, and each feature gets a **user guide** (`guide.md`: the steps of its best recording as instructions, without the values typed). On a feature's page in the studio, a business analyst can rename a box, hide it, add a missing step or confirm a step is right, and **Record this path** copies the command for a path not seen yet. `kbx verify` (Steps 14 and 25) says which confirmed steps changed since.
+
 To read a recording as a report, open `kbx studio`, then **Runtime**, then **Report**. It switches between **Business** and **Developer**, and between **Masked** and **Real values**. To name the business steps yourself, press **Mark step** in the panel while recording.
 
 **What is stored where:**

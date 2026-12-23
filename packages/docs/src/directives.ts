@@ -4,6 +4,9 @@ import { blockText, control, dictionary, endpoints, features, moduleOf, overview
 import { threadRows, threadTable } from "./rtm.js";
 import { capabilityMap, cutBoxes, deployment, label, MAX_BOXES, mid, moduleTitle, screenFlow, sequence, states, useCases, type Figure } from "./diagrams.js";
 import { fillSpec, fillText, isTbd } from "./fills.js";
+import { processMermaid, processModel, processNotes } from "./process.js";
+import { guideMarkdown } from "./guide.js";
+import { journey, lifecycle, sipoc } from "./domain.js";
 import { capmap, gaps, health, nextSteps, proof, understood, workflows, type BookData } from "./book.js";
 
 export interface DirectiveCtx {
@@ -17,7 +20,7 @@ export interface DirectiveCtx {
   book?: BookData;
 }
 
-const KINDS = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions", "control", "scope", "overview", "features", "endpoints", "dictionary", "testideas", "thread", "fill", "changes", "block", "docmap", "facts", "moduledeps", "health", "proof", "understood", "capmap", "gaps", "nextsteps", "workflows"];
+const KINDS = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions", "control", "scope", "overview", "features", "endpoints", "dictionary", "testideas", "thread", "fill", "changes", "block", "docmap", "facts", "moduledeps", "health", "proof", "understood", "capmap", "gaps", "nextsteps", "workflows", "process", "guide", "journey", "sipoc"];
 
 /** `within: this` (at any depth) becomes the template node's id. */
 function resolveThis(v: unknown, self: KbNode | undefined, key = ""): unknown {
@@ -103,6 +106,24 @@ export function renderDirective(raw: Spec, ctx: DirectiveCtx): string {
       return gaps({ ...ctx, data: ctx.book ?? {} }, spec.gaps, empty);
     case "workflows":
       return workflows({ ...ctx, data: ctx.book ?? {} }, empty);
+    case "process":
+      return processBlock(ctx, spec, empty);
+    case "journey": {
+      const id = spec.journey === "this" ? ctx.self?.fm.id : String(spec.journey);
+      if (!id) throw new Error("journey: this needs a per-node template (each: in the template's front matter)");
+      const figs = journey(ctx.g, id);
+      return figs.length ? figs.map((f) => `\`\`\`mermaid\n${f.body}\n\`\`\``).join("\n\n") + "\n\n_Solid: people went this way in a recording. Dashed: the code links them, nobody recorded it yet._" : empty;
+    }
+    case "sipoc": {
+      const id = spec.sipoc === "this" ? ctx.self?.fm.id : String(spec.sipoc);
+      if (!id) throw new Error("sipoc: this needs a per-node template (each: in the template's front matter)");
+      return sipoc(ctx.g, id, ctx.link) ?? empty;
+    }
+    case "guide": {
+      const id = spec.guide === "this" ? ctx.self?.fm.id : String(spec.guide);
+      if (!id) throw new Error("guide: this needs a per-node template (each: in the template's front matter)");
+      return guideMarkdown(ctx.g, id, ctx.link) ?? empty;
+    }
     case "nextsteps":
       return nextSteps({ ...ctx, data: ctx.book ?? {} }, empty);
     case "block": {
@@ -294,7 +315,7 @@ function stats({ g }: DirectiveCtx) {
 // ---------------------------------------------------------------------------
 // Diagrams (Mermaid)
 
-const DIAGRAMS = ["modules", "er", "graph", "capabilities", "usecases", "screenflow", "sequence", "states", "deployment"];
+const DIAGRAMS = ["modules", "er", "graph", "capabilities", "usecases", "screenflow", "sequence", "states", "lifecycle", "deployment"];
 
 function diagram(ctx: DirectiveCtx, kind: string, spec: Spec, empty: string) {
   const within = spec.within as string | undefined;
@@ -309,11 +330,41 @@ function diagram(ctx: DirectiveCtx, kind: string, spec: Spec, empty: string) {
     : kind === "screenflow" ? screenFlow(g, within)
     : kind === "sequence" ? sequence(g, within)
     : kind === "states" ? states(g, within)
+    : kind === "lifecycle" ? lifecycle(g, within)
     : kind === "deployment" ? deployment(g)
     : undefined;
   if (figs === undefined) throw new Error(`unknown diagram "${kind}" (${DIAGRAMS.join(" | ")})`);
   if (!figs.length) return empty;
   return figs.map((f) => `${f.caption ? `${f.caption}\n\n` : ""}\`\`\`mermaid\n${f.body}\n\`\`\``).join("\n\n");
+}
+
+/**
+ * The process flow of a feature (`process: this` on a feature's page), of each feature of a capability or
+ * module, or of every feature (`process: all`): from the code, marked by the recordings, tests, checked rules
+ * and people's edits. `view: technical` adds the APIs and tables.
+ */
+function processBlock(ctx: DirectiveCtx, spec: Spec, empty: string): string {
+  const g = ctx.g;
+  const v = spec.process;
+  const id = v === "this" ? ctx.self?.fm.id : typeof v === "string" && v !== "all" ? v : undefined;
+  if (v === "this" && !id) throw new Error("process: this needs a per-node template (each: in the template's front matter)");
+  const node = id ? g.byId.get(id) : undefined;
+  if (id && !node) throw new Error(`process: no node with id ${id}`);
+  const feats = !node ? g.select("Feature") : node.fm.type === "Feature" ? [node] : g.select("Feature").filter((x) => g.scope(node.fm.id).has(x.fm.id));
+  const opts = {
+    view: spec.view === "technical" ? ("technical" as const) : ("business" as const),
+    maxBoxes: typeof spec.maxBoxes === "number" ? spec.maxBoxes : undefined,
+    data: ctx.book?.process,
+    claims: ctx.book?.understanding?.workflows,
+  };
+  const out: string[] = [];
+  for (const x of feats) {
+    const m = processModel(g, x.fm.id, opts);
+    if (!m) continue;
+    const head = feats.length > 1 || node?.fm.type !== "Feature" ? `**${ctx.link(x)}**\n\n` : "";
+    out.push(`${head}\`\`\`mermaid\n${processMermaid(m)}\n\`\`\`\n\n${processNotes(m)}`);
+  }
+  return out.length ? out.join("\n\n") : empty;
 }
 
 /** HLD component view: modules with their contents, cross-module dependencies, integrations. */

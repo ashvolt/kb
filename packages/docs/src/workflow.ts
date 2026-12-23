@@ -566,6 +566,18 @@ const md = (s: string) => s.replace(/([\\`*_[\]|<>])/g, "\\$1").replace(/\n/g, "
 const secs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`);
 
 /** The workflow report as Markdown, for Word and PDF: the business view, and with `developer` every event with its API calls. */
+/** The business steps of one run as a flow, top to bottom: a step that did not work is red. */
+export function runFlow(r: WorkflowReport): string {
+  const q = (s: string) => s.replace(/"/g, "'").replace(/[<>]/g, "");
+  const lines = ["flowchart TD", `  start(["${q(r.start || "Start")}"])`];
+  r.parts.forEach((p, i) => lines.push(`  p${i}("${i + 1}. ${q(p.title)}")${p.failed ? ":::failed" : ""}`));
+  lines.push(`  done(["${q(r.outcome?.status === "failed" ? "Did not finish" : r.end || "Done")}"])`);
+  const ids = ["start", ...r.parts.map((_p, i) => `p${i}`), "done"];
+  for (let i = 1; i < ids.length; i++) lines.push(`  ${ids[i - 1]} --> ${ids[i]}`);
+  lines.push("  classDef failed stroke:#c0392b,fill:#fdecea,color:#7f1d1d");
+  return lines.join("\n");
+}
+
 export function reportMarkdown(r: WorkflowReport, o: { developer?: boolean } = {}): string {
   const kind = { test: "Test run", session: "Recorded session", autopilot: "Walk by the autopilot" }[r.kind];
   const out: string[] = [`# ${md(r.title)}`, ""];
@@ -575,6 +587,7 @@ export function reportMarkdown(r: WorkflowReport, o: { developer?: boolean } = {
   out.push("| | |", "|---|---|", `| Starts on | ${md(r.start) || "-"} |`, `| Ends on | ${md(r.end) || "-"} |`, `| Data sent | ${data("send")} |`, `| Data loaded | ${data("get")} |`, `| Steps | ${r.counts.steps} (${r.counts.calls} API calls${r.counts.failed ? `, ${r.counts.failed} failed` : ""}) |`, "");
   if (r.outcome?.error) out.push(`**The run failed:** ${md(r.outcome.error)}`, "");
   out.push("## The workflow", "");
+  if (r.parts.length > 1) out.push("```mermaid", runFlow(r), "```", "");
   if (r.parts.every((p) => p.by === "auto")) out.push("_Steps named by kbx from what was done: the buttons, the fields and the data sent._", "");
   r.parts.forEach((p, i) => {
     out.push(`### ${i + 1}. ${md(p.title)}`, "");

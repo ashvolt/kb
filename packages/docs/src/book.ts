@@ -5,12 +5,13 @@
  * (kb/_reports: speed, technical debt; security as counts only) and what kbx understand checked against the code.
  */
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import type { KbNode } from "@kbx/spec";
 import { escapeMd, type Graph } from "./query.js";
 import { businessLens, type Coverage, type LensFeature } from "./lens.js";
 import { buildReport, isRun } from "./workflow.js";
+import { PROCESS_DIR, type ProcessData, type ProcessEdits } from "./process.js";
 
 export const LEVELS = ["critical", "high", "medium", "low"] as const;
 export type Level = (typeof LEVELS)[number];
@@ -50,6 +51,8 @@ export interface BookData {
   /** Counts only: where the signs of risk are stays on the machine that ran kbx security. */
   security?: { generatedAt?: string; counts: Partial<Record<Level, number>> };
   understanding?: UnderstandingLike;
+  /** People's edits to the process diagrams and the names a model gave their boxes (kb/_process). */
+  process?: ProcessData;
 }
 
 async function json<T>(file: string): Promise<T | undefined> {
@@ -63,18 +66,35 @@ async function json<T>(file: string): Promise<T | undefined> {
 
 export async function loadBookData(kbRoot: string): Promise<BookData> {
   const r = path.join(kbRoot, "_reports");
-  const [sla, debt, security, understanding] = await Promise.all([
+  const [sla, debt, security, understanding, process] = await Promise.all([
     json<BookData["sla"]>(path.join(r, "sla.json")),
     json<BookData["debt"]>(path.join(r, "debt.json")),
     json<BookData["security"]>(path.join(r, "security-summary.json")),
     json<UnderstandingLike>(path.join(kbRoot, "_understand", "understanding.json")),
+    readProcessData(kbRoot),
   ]);
   return {
     sla: Array.isArray(sla?.findings) ? sla : undefined,
     debt: Array.isArray(debt?.findings) ? debt : undefined,
     security: security?.counts ? { generatedAt: security.generatedAt, counts: security.counts } : undefined,
     understanding: understanding?.workflows ? understanding : undefined,
+    process,
   };
+}
+
+/** kb/_process: one file of edits per feature (FEAT-x.json) and the model's names (names.json). */
+export async function readProcessData(kbRoot: string): Promise<ProcessData> {
+  const dir = path.join(kbRoot, PROCESS_DIR);
+  const out: ProcessData = { edits: {}, names: {} };
+  if (!existsSync(dir)) return out;
+  for (const f of await readdir(dir)) {
+    if (!f.endsWith(".json")) continue;
+    const j = await json<unknown>(path.join(dir, f));
+    if (!j || typeof j !== "object") continue;
+    if (f === "names.json") out.names = j as ProcessData["names"];
+    else out.edits[f.replace(/\.json$/, "")] = j as ProcessEdits;
+  }
+  return out;
 }
 
 const open = (f: Finding) => f.seen !== false && f.status !== "fixed" && f.status !== "ignored";

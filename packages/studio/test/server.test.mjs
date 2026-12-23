@@ -562,3 +562,36 @@ test("downloads: documents, a workflow report's business view (masked) and the s
   assert.equal(b.status, 500);
   assert.match((await b.json()).error, /no browser/);
 });
+
+test("process: a feature's business process, and people's edits kept in kb/_process", async () => {
+  const { kb, req, W } = await setup({ user: "Business analyst" });
+  const page = (id, type, title, extra) => `---\nid: ${id}\ntype: ${type}\ntitle: ${title}\nstatus: draft\nconfidence: 0.5\norigin: discovery.static\n${extra}---\n\n# ${title}\n`;
+  for (const d of ["functional/features", "ux/pages", "_parts/interactions", "api", "data/entities"]) await mkdir(path.join(kb, d), { recursive: true });
+  await writeFile(path.join(kb, "functional/features/FEAT-cancel.md"), page("FEAT-cancel", "Feature", "Cancel an order", ""));
+  await writeFile(path.join(kb, "ux/pages/PAGE-detail.md"), page("PAGE-detail", "Page", "Order details", "edges:\n  implements: [FEAT-cancel]\n"));
+  await writeFile(path.join(kb, "_parts/interactions/ACT-cancel.md"), page("ACT-cancel", "Interaction", "Cancel", "edges:\n  part_of: [PAGE-detail]\n  calls: [API-cancel]\nattrs:\n  element: { label: Cancel order }\n  event: click\n"));
+  await writeFile(path.join(kb, "api/API-cancel.md"), page("API-cancel", "Endpoint", "POST /api/orders/:id/cancel", "edges:\n  writes: [ENT-order]\nattrs:\n  method: POST\n  path: /api/orders/:id/cancel\n"));
+  await writeFile(path.join(kb, "data/entities/ENT-order.md"), page("ENT-order", "Entity", "Order", ""));
+  const p = await (await req("/api/process/FEAT-cancel")).json();
+  assert.equal(p.model.title, "Cancel an order");
+  assert.ok(p.model.boxes.some((b) => b.id === "P_ACT_cancel" && b.label === "Cancel order"));
+  assert.match(p.mermaid, /^flowchart LR/);
+  assert.equal((await req("/api/process/nope")).status, 400);
+  assert.equal((await req("/api/process/FEAT-none")).status, 404);
+
+  const post = (body) => req("/api/process/FEAT-cancel", { method: "POST", headers: W, body: JSON.stringify(body) });
+  let r = await (await post({ op: "rename", box: "P_ACT_cancel", label: "Asks to cancel the order" })).json();
+  assert.equal(r.model.boxes.find((b) => b.id === "P_ACT_cancel").label, "Asks to cancel the order");
+  r = await (await post({ op: "confirm", box: "E_ACT_cancel_API_cancel" })).json();
+  assert.deepEqual(r.edits.confirmed.E_ACT_cancel_API_cancel.by, "Business analyst");
+  assert.equal(r.model.boxes.find((b) => b.id === "E_ACT_cancel_API_cancel").state, "confirmed");
+  r = await (await post({ op: "add", box: "E_ACT_cancel_API_cancel", label: "Emails the customer" })).json();
+  assert.ok(r.model.boxes.some((b) => b.id === "U_emails_the_customer" && b.state === "edited"));
+  r = await (await post({ op: "hide", box: "O_E_ACT_cancel_API_cancel_ENT_order" })).json();
+  assert.ok(!r.model.boxes.some((b) => b.id === "O_E_ACT_cancel_API_cancel_ENT_order"));
+  const saved = JSON.parse(await readFile(path.join(kb, "_process/FEAT-cancel.json"), "utf8"));
+  assert.deepEqual(Object.keys(saved).sort(), ["add", "confirmed", "hide", "rename"]);
+  assert.equal((await post({ op: "drop", box: "x" })).status, 400);
+  assert.equal((await post({ op: "rename", box: "../../x" })).status, 400);
+  assert.equal((await req("/api/process/FEAT-cancel", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status, 403, "the x-kbx header is required");
+});

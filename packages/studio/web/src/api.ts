@@ -390,7 +390,28 @@ export interface WorkflowReport {
   background: { method: string; path: string; status?: number; count: number; p95Ms?: number }[];
 }
 
+/** A feature's business process (src/server.ts, @kbx/docs process.ts). */
+export interface ProcessBox {
+  id: string;
+  kind: string;
+  label: string;
+  state: "code" | "seen" | "test" | "confirmed" | "edited" | "stale";
+  seen: number;
+  tested: number;
+  ref?: string;
+  lane?: string;
+  confirmed?: { by?: string; at?: string };
+  fresh?: boolean;
+}
+export interface ProcessView {
+  model: { feature: string; title: string; boxes: ProcessBox[]; unseen: { box: string; path: string }[]; coverage: { steps: number; seen: number; runs: number } };
+  mermaid: string;
+  edits: { rename?: Record<string, string>; hide?: string[]; add?: { id: string; label: string; after: string }[]; confirmed?: Record<string, { by?: string; at?: string }> };
+}
+
 export const api = {
+  process: (id: string) => call<ProcessView>("GET", `/api/process/${encodeURIComponent(id)}`),
+  editProcess: (id: string, op: string, box: string, label?: string) => call<ProcessView>("POST", `/api/process/${encodeURIComponent(id)}`, { op, box, label }),
   report: (id: string, values: "real" | "masked") => call<WorkflowReport>("GET", `/api/report/${encodeURIComponent(id)}?values=${values}`),
   business: () => call<BusinessLens>("GET", "/api/lens/business"),
   technical: () => call<TechnicalLens>("GET", "/api/lens/technical"),

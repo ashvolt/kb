@@ -26,6 +26,13 @@ block: usecase
 empty: "_No use case yet. `kbx discover --enrich` writes one when the feature has linked screens or APIs._"
 ```
 
+**Process** (from the code, marked by what recordings and tests showed)
+
+```kbx
+process: this
+empty: "_No process yet: the feature has no screen in the KB._"
+```
+
 ## 2. Who uses it
 
 ```kbx

@@ -156,7 +156,7 @@ function docPlace(name: string): { group: DocGroup; rank: number } {
     if (top && base === "lld") return at("technical", 5);
     return at("technical", 6);
   }
-  if (/^(brd|index|capability|functional-spec|ui-spec)(-|$)/.test(base)) {
+  if (/^(brd|index|capability|functional-spec|ui-spec|guide)(-|$)/.test(base)) {
     if (top && base === "brd") return at("business", 1);
     if (name.startsWith("application/")) return at("business", 2);
     if (name.startsWith("capabilities/")) return at("business", 3);

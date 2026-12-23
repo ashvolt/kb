@@ -6,5 +6,9 @@ export { generateLayout, listLayouts, layoutDir, layoutFiles, layoutNeeds, rende
 export { threadRows, threadTable, threadCsv, type ThreadRow } from "./rtm.js";
 export { parseTemplate, templateFills, fillSpec, fillBlock, fillText, fillGaps, isTbd, eachOutPath, singleOutPath, applyConditions, type FillSpec, type FillFrom, type FillGap, type TemplateMeta } from "./fills.js";
 export { businessLens, technicalLens, type BusinessLens, type TechnicalLens, type LensFeature, type LensModule, type LensItem, type LensFlow, type Coverage } from "./lens.js";
-export { capabilityScope, loadBookData, type BookData, type CapabilityScope } from "./book.js";
-export { buildReport, localRecording, shotFile, isRun, runKind, aboutOf, effectOf, businessSteps, callPhrase, reportMarkdown, type WorkflowReport, type ReportPart, type ReportStep, type ReportCall, type LocalRecording, type ReportOptions } from "./workflow.js";
+export { capabilityScope, loadBookData, readProcessData, type BookData, type CapabilityScope } from "./book.js";
+export { guideMarkdown, guideRun, instruction } from "./guide.js";
+export { journey, lifecycle, sipoc, featureParts } from "./domain.js";
+export { checkProcesses, type ProcessCheck } from "./process.js";
+export { processModel, processMermaid, processNotes, featureRuns, PROCESS_DIR, BOX_STATES, type ProcessModel, type ProcessBox, type ProcessLink, type ProcessEdits, type ProcessNames, type ProcessData, type ProcessOptions, type BoxState, type BoxKind } from "./process.js";
+export { buildReport, localRecording, shotFile, isRun, runKind, aboutOf, effectOf, businessSteps, callPhrase, reportMarkdown, runFlow, type WorkflowReport, type ReportPart, type ReportStep, type ReportCall, type LocalRecording, type ReportOptions } from "./workflow.js";

@@ -123,15 +123,43 @@ export function zoomable(host: HTMLElement, svgText: string, code?: string) {
     { passive: false },
   );
   let drag: { id: number; x: number; y: number } | undefined;
+  /** How far the last drag went: a click after a drag is not a click on a box. */
+  let moved = 0;
+  // a box that stands for a KB page (process diagrams say which, in a "%% kbx-links" line) opens it
+  const refs = code?.match(/^\s*%% kbx-links (\{.*\})\s*$/m)?.[1];
+  if (refs) {
+    let map: Record<string, string> = {};
+    try {
+      map = JSON.parse(refs) as Record<string, string>;
+    } catch {
+      // a broken line: no links
+    }
+    const idOf = (el: Element) => el.id.match(/^(?:[\w-]*-)?flowchart-(.+)-\d+$/)?.[1];
+    for (const g of view.querySelectorAll<SVGGElement>("g.node")) {
+      const ref = map[idOf(g) ?? ""];
+      if (!ref) continue;
+      g.style.cursor = "pointer";
+      g.setAttribute("role", "link");
+      g.insertAdjacentHTML("afterbegin", `<title>Open ${ref.replace(/[<&]/g, "")}</title>`);
+    }
+    view.addEventListener("click", (e) => {
+      if (moved > 6) return;
+      const g = (document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element)).closest("g.node");
+      const ref = g && map[idOf(g) ?? ""];
+      if (ref) location.hash = `#/node/${encodeURIComponent(ref)}`;
+    });
+  }
   view.addEventListener("pointerdown", (e) => {
     // a finger scrolls the page, except in full screen
     if (e.button !== 0 || (e.pointerType === "touch" && !isFull())) return;
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    moved = 0;
     view.setPointerCapture(e.pointerId);
   });
   view.addEventListener("pointermove", (e) => {
     if (drag?.id !== e.pointerId) return;
     const s = scale();
+    moved += Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y);
     box.x -= (e.clientX - drag.x) / s;
     box.y -= (e.clientY - drag.y) / s;
     drag.x = e.clientX;

@@ -40,6 +40,35 @@ workflows: this
 empty: "_No workflow recorded or tested yet: kbx watch \"<workflow>\"._"
 ```
 
+**The journey** (its features in the order people go through them)
+
+```kbx
+journey: this
+empty: ""
+```
+
+**At a glance**
+
+```kbx
+sipoc: this
+empty: ""
+```
+
+**The life of its business objects** (their states, and who moves them)
+
+```kbx
+diagram: lifecycle
+within: this
+empty: ""
+```
+
+**Business process of each feature**
+
+```kbx
+process: this
+empty: "_No process yet: no feature of this capability has a screen in the KB._"
+```
+
 ```kbx
 diagram: screenflow
 within: this

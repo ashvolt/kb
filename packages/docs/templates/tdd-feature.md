@@ -24,6 +24,14 @@ columns: [title, type, attrs.route, service]
 empty: "_No screens or components._"
 ```
 
+**Process** (screens, actions, checks, APIs and tables, with the server's answer times from the recordings)
+
+```kbx
+process: this
+view: technical
+empty: "_No process: the feature has no screen in the KB._"
+```
+
 **How it runs** (the user, its screens, the APIs they call, the data and outside services)
 
 ```kbx

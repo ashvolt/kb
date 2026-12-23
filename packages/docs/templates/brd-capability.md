@@ -186,6 +186,27 @@ format: list
 cues: [today, currently, instead, manual, by hand, phone, email, spreadsheet]
 ```
 
+**The journey** (its features in the order people go through them)
+
+```kbx
+journey: this
+empty: ""
+```
+
+**At a glance** (who provides what, the steps, what comes out, who uses it)
+
+```kbx
+sipoc: this
+empty: ""
+```
+
+**Business process of each feature** (from the code, marked by what recordings and tests showed)
+
+```kbx
+process: this
+empty: "_No process yet: no feature of this capability has a screen in the KB._"
+```
+
 **Acceptance criteria**
 
 ```kbx
@@ -212,6 +233,14 @@ The UI specification lists every screen with its actions and form checks.
 table: { type: BusinessRule, within: this }
 columns: [title, summary, attrs.enforcedAt, status]
 empty: "_No business rules linked to this capability yet._"
+```
+
+**The life of its business objects** (their states, and who moves them)
+
+```kbx
+diagram: lifecycle
+within: this
+empty: ""
 ```
 
 **Data the business needs**

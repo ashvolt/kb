@@ -341,3 +341,7 @@ table.grid td.check { width: 24px; }
 .row.toolbar { gap: 10px; margin-bottom: 8px; }
 .note { background: var(--warn-bg); color: var(--fg); padding: 6px 10px; border-radius: 6px; }
 
+.process-panel { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 12px; }
+.process-panel .unseen li { margin: 4px 0; }
+.process-panel td.actions { white-space: nowrap; }
+.process-panel button.small { font-size: 12px; padding: 1px 6px; margin-left: 2px; }

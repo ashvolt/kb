@@ -26,7 +26,7 @@ import {
   type NodeType,
 } from "@kbx/spec";
 import { EXPORT_KINDS, EXPORT_MIME, exportFileName, type ExportFormat, type ExportKind, type ExportRequest, type StudioExporter } from "./export.js";
-import { Graph, editableTemplate, loadBookData, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, reportMarkdown, summaryOf, firstSentence } from "@kbx/docs";
+import { Graph, editableTemplate, loadBookData, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, reportMarkdown, summaryOf, firstSentence, processModel, processMermaid, PROCESS_DIR, type ProcessEdits } from "@kbx/docs";
 import type { StudioFlow } from "./flow.js";
 import { businessLens, technicalLens } from "./lens.js";
 import { buildReport, isRun, localRecording, runKind, shotFile } from "./report.js";
@@ -659,6 +659,73 @@ export function createApp(opts: StudioOptions & { token?: string }) {
     const file = local && shotFile(local, Number(c.req.param("n")));
     if (!file) return c.text("not found", 404);
     return c.body(new Uint8Array(await readFile(file)), 200, { "content-type": "image/jpeg", "cache-control": "no-store", "cross-origin-resource-policy": "same-origin" });
+  });
+
+  // ---- process diagrams: a feature's business process, and people's edits to it (kb/_process/<feature>.json)
+  const processFile = (id: string) => path.join(opts.kbRoot, PROCESS_DIR, `${id}.json`);
+  const readEdits = async (id: string): Promise<ProcessEdits> => {
+    try {
+      return JSON.parse(await readFile(processFile(id), "utf8")) as ProcessEdits;
+    } catch {
+      return {};
+    }
+  };
+  const processOf = async (id: string) => {
+    const { nodes } = await cache.get();
+    const book = await loadBookData(opts.kbRoot);
+    const m = processModel(new Graph(nodes), id, { data: book.process, claims: book.understanding?.workflows });
+    return m && { model: m, mermaid: processMermaid(m), edits: await readEdits(id) };
+  };
+  app.get("/api/process/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!/^FEAT-[a-z0-9][a-z0-9-]*$/.test(id)) return c.json({ error: "a feature id (FEAT-…)" }, 400);
+    const p = await processOf(id);
+    return p ? c.json(p) : c.json({ error: "no process: the feature has no screen in the KB" }, 404);
+  });
+  app.post("/api/process/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!/^FEAT-[a-z0-9][a-z0-9-]*$/.test(id)) return c.json({ error: "a feature id (FEAT-…)" }, 400);
+    const body = (await c.req.json().catch(() => ({}))) as { op?: string; box?: string; label?: string };
+    const box = typeof body.box === "string" && /^[\w-]{1,200}$/.test(body.box) ? body.box : undefined;
+    const text = typeof body.label === "string" ? body.label.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+    if (!box) return c.json({ error: "box: the id of a box" }, 400);
+    const e = await readEdits(id);
+    const at = new Date().toISOString().slice(0, 10);
+    switch (body.op) {
+      case "rename":
+        e.rename = { ...e.rename };
+        if (text) e.rename[box] = text;
+        else delete e.rename[box];
+        break;
+      case "hide":
+        e.hide = [...new Set([...(e.hide ?? []), box])];
+        break;
+      case "show":
+        e.hide = (e.hide ?? []).filter((x) => x !== box);
+        break;
+      case "confirm":
+        e.confirmed = { ...e.confirmed, [box]: { ...(opts.user ? { by: opts.user } : {}), at } };
+        break;
+      case "unconfirm":
+        e.confirmed = { ...e.confirmed };
+        delete e.confirmed[box];
+        break;
+      case "add": {
+        if (!text) return c.json({ error: "label: what the step is" }, 400);
+        const nid = `U_${text.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || "step"}`;
+        e.add = [...(e.add ?? []).filter((x) => x.id !== nid), { id: nid, label: text, after: box }];
+        break;
+      }
+      case "remove":
+        e.add = (e.add ?? []).filter((x) => x.id !== box);
+        break;
+      default:
+        return c.json({ error: "op: rename, hide, show, confirm, unconfirm, add or remove" }, 400);
+    }
+    await mkdir(path.dirname(processFile(id)), { recursive: true });
+    await writeFile(processFile(id), `${JSON.stringify(e, null, 2)}\n`, "utf8");
+    const p = await processOf(id);
+    return p ? c.json(p) : c.json({ error: "no process" }, 404);
   });
 
   // ---- Word and PDF downloads -------------------------------------------------

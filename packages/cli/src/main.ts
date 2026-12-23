@@ -6,7 +6,7 @@ import { Command, Option } from "commander";
 import pc from "picocolors";
 import { KbIndex, KbStore, SPEC_VERSION, checkKb, checkSpecCompat, readManifest, writeManifest, type KbNode, type Manifest, type ReconcileReport } from "@kbx/spec";
 import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, writeUseCases, writeOverview, writeComponentSpecs, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery, debugLog, writtenSections, docsLimits, type DocsOptions } from "@kbx/discovery";
-import { docsOf, fillGaps, generateDocs, layoutDir, listLayouts, listTemplates } from "@kbx/docs";
+import { Graph, PROCESS_DIR, checkProcesses, docsOf, fillGaps, generateDocs, layoutDir, listLayouts, listTemplates, loadBookData, type ProcessEdits } from "@kbx/docs";
 import { LLM_TASKS, ollamaModels, pickLocalModel } from "@kbx/llm";
 import { llmRouter } from "./llm.js";
 import { verifyKb } from "@kbx/verify";
@@ -239,6 +239,7 @@ program
       for (const c of bad) console.log(`      ${c.outcome === "fail" ? pc.red("✗") : pc.yellow("⚠")} ${c.check}: ${c.message}`);
     }
     if (r.flagged.length) console.log(pc.dim(`${r.flagged.length} page(s) moved to the review queue.`));
+    await verifyProcesses(store, !!o.dryRun);
     if (o.dryRun) console.log(pc.dim("dry run: nothing written"));
     else {
       console.log(pc.dim(`${r.written} page(s) updated · report: ${rel(path.join(cfg.workAbs, "verify", "report.json"))}`));
@@ -777,3 +778,33 @@ program.parseAsync().catch((e: Error) => {
   debugLog(`error: ${e.stack ?? e.message}`, true);
   fail(e.message);
 });
+
+/**
+ * kbx verify, the process diagrams: edits whose box is gone, boxes whose page is gone or retired, what is new
+ * since the last verify, what is still to record. Keeps the snapshot in kb/_process/<feature>.json (with the
+ * person's edits), so the next drawing marks what is new.
+ */
+async function verifyProcesses(store: KbStore, dryRun: boolean): Promise<void> {
+  const { nodes } = await store.loadAll();
+  const book = await loadBookData(store.root);
+  const checks = checkProcesses(new Graph(nodes), { data: book.process, claims: book.understanding?.workflows });
+  if (!checks.length) return;
+  const toRecord = checks.reduce((n, c) => n + c.unseen, 0);
+  const problems = checks.filter((c) => c.outdated.length || c.stale.length);
+  ok(`process diagrams: ${checks.length} feature(s)${toRecord ? `, ${toRecord} path(s) still to record` : ""}${problems.length ? `, ${pc.yellow(`${problems.length} to look at`)}` : ""}`);
+  for (const c of problems) {
+    console.log(`  ${pc.yellow("⚠")} ${c.feature} (${c.title})`);
+    if (c.outdated.length) console.log(`      an edit in kb/${PROCESS_DIR}/${c.feature}.json is for a box no longer drawn: ${c.outdated.join(", ")} (the code or the recordings changed; edit it again in the studio)`);
+    if (c.stale.length) console.log(`      what these stood for is gone or retired: ${c.stale.join("; ")}`);
+  }
+  for (const c of checks.filter((x) => x.fresh.length)) console.log(pc.dim(`  new in ${c.title}: ${c.fresh.slice(0, 5).join("; ")}${c.fresh.length > 5 ? ` and ${c.fresh.length - 5} more` : ""}`));
+  if (dryRun) return;
+  const dir = path.join(store.root, PROCESS_DIR);
+  await mkdir(dir, { recursive: true });
+  for (const c of checks) {
+    const file = path.join(dir, `${c.feature}.json`);
+    const had = existsSync(file) ? (JSON.parse(await readFile(file, "utf8").catch(() => "{}")) as ProcessEdits) : {};
+    if (JSON.stringify(had.snapshot ?? []) === JSON.stringify(c.snapshot)) continue;
+    await writeFile(file, `${JSON.stringify({ ...had, snapshot: c.snapshot }, null, 2)}\n`, "utf8");
+  }
+}
