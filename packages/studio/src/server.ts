@@ -26,7 +26,7 @@ import {
   type NodeType,
 } from "@kbx/spec";
 import { EXPORT_KINDS, EXPORT_MIME, exportFileName, type ExportFormat, type ExportKind, type ExportRequest, type StudioExporter } from "./export.js";
-import { Graph, editableTemplate, loadBookData, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, reportMarkdown, summaryOf, firstSentence, processModel, processMermaid, PROCESS_DIR, screenModel, SCREEN_DIR, findings, questions, decisionQueue, impactOf, impactMarkdown, prBlock, recordDecision, type ProcessEdits, type ScreenEdits } from "@kbx/docs";
+import { Graph, editableTemplate, loadBookData, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, reportMarkdown, summaryOf, firstSentence, processModel, processMermaid, PROCESS_DIR, screenModel, SCREEN_DIR, findings, questions, decisionQueue, impactOf, impactMarkdown, prBlock, recordDecision, recordSignoff, signoffRows, signable, type ProcessEdits, type ScreenEdits } from "@kbx/docs";
 import type { StudioFlow } from "./flow.js";
 import { businessLens, technicalLens } from "./lens.js";
 import { buildReport, isRun, localRecording, runKind, shotFile } from "./report.js";
@@ -688,8 +688,21 @@ export function createApp(opts: StudioOptions & { token?: string }) {
     const q = (c.req.query("q") ?? "").slice(0, 300);
     if (!q.trim()) return c.json({ error: "q: a file, function, API, route, table or page id" }, 400);
     const { g, book, fs } = await register();
-    const r = impactOf(g, q, { data: book.screens, findings: fs });
+    const r = impactOf(g, q, { data: book.screens, findings: fs, signed: book.signoffs });
     return c.json({ impact: r, business: impactMarkdown(r, "business"), developer: impactMarkdown(r, "developer"), pr: prBlock(r) });
+  });
+
+  // sign-off per layer (P6): kept in kb/_signoffs/signoffs.json, asked again only when its own layer changes
+  app.get("/api/signoffs", async (c) => {
+    const { g, book } = await register();
+    return c.json({ signoffs: signoffRows(g, book.signoffs ?? {}, book.screens), signable: signable(g, book.screens) });
+  });
+  app.post("/api/signoff", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { id?: string; layer?: string; note?: string; remove?: boolean };
+    if (typeof body.id !== "string" || !/^[A-Z]+-[A-Za-z0-9._-]+(#[a-z0-9-]+)?$/.test(body.id)) return c.json({ error: "id: a screen, part (PAGE-x#part), feature, capability, rule or object id" }, 400);
+    const { g, book } = await register();
+    const r = await recordSignoff(opts.kbRoot, g, body.id, String(body.layer ?? "business"), { by: opts.user, note: typeof body.note === "string" ? body.note : undefined, remove: body.remove === true, data: book.screens });
+    return "error" in r ? c.json(r, 400) : c.json(r);
   });
 
   // people's names, owners and confirmations for a screen's parts are kept in kb/_screens/<screen>.json (P3)

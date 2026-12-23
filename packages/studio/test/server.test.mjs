@@ -661,3 +661,29 @@ test("decisions: the findings register, a decision kept, the impact of a change"
   assert.match(im.pr, /FND-cancel-order-removes-order/);
   assert.equal((await req("/api/impact?q=")).status, 400);
 });
+
+test("sign-offs: one layer signed, kept with its facts, shown again in the impact of a change", async () => {
+  const { kb, req } = await setup();
+  const page = (id, type, title, extra) => `---\nid: ${id}\ntype: ${type}\ntitle: ${title}\nstatus: draft\nconfidence: 0.5\norigin: discovery.static\n${extra}---\n\n# ${title}\n`;
+  for (const d of ["ux/pages", "ux/components", "_parts/interactions", "api"]) await mkdir(path.join(kb, d), { recursive: true });
+  await writeFile(path.join(kb, "ux/pages/PAGE-order.md"), page("PAGE-order", "Page", "Order", "attrs:\n  route: /orders/:id\nedges:\n  renders: [CMP-order]\n"));
+  await writeFile(path.join(kb, "ux/components/CMP-order.md"), page("CMP-order", "Component", "OrderPage", ""));
+  await writeFile(path.join(kb, "api/API-cancel.md"), page("API-cancel", "Endpoint", "DELETE /api/orders/{id}", "attrs:\n  method: DELETE\n  rawPath: /api/orders/:id\n"));
+  await writeFile(path.join(kb, "_parts/interactions/ACT-cancel.md"), page("ACT-cancel", "Interaction", "Cancel order (click)", "attrs:\n  element: { tag: button, label: Cancel order }\n  event: click\nedges:\n  part_of: [CMP-order]\n  calls: [API-cancel]\n"));
+  const W = { "content-type": "application/json", "x-kbx": "1" };
+  const list = await (await req("/api/signoffs")).json();
+  assert.deepEqual(list.signoffs, []);
+  assert.ok(list.signable.some((x) => x.id === "PAGE-order"));
+  const r = await req("/api/signoff", { method: "POST", headers: W, body: JSON.stringify({ id: "PAGE-order", layer: "business", note: "checked" }) });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).row.state, "signed");
+  const saved = JSON.parse(await readFile(path.join(kb, "_signoffs/signoffs.json"), "utf8"));
+  assert.ok(saved["PAGE-order"].business.facts.some((f) => f.startsWith("action Cancel order")));
+  assert.equal((await req("/api/signoff", { method: "POST", headers: W, body: JSON.stringify({ id: "PAGE-order", layer: "ux" }) })).status, 400);
+  assert.equal((await req("/api/signoff", { method: "POST", headers: W, body: JSON.stringify({ id: "../x", layer: "code" }) })).status, 400);
+  const im = await (await req(`/api/impact?q=${encodeURIComponent("DELETE /api/orders/:id")}`)).json();
+  assert.match(im.pr, /To check again: PAGE-order \(business\)/);
+  const back = await req("/api/signoff", { method: "POST", headers: W, body: JSON.stringify({ id: "PAGE-order", layer: "business", remove: true }) });
+  assert.equal((await back.json()).removed, true);
+  assert.deepEqual((await (await req("/api/signoffs")).json()).signoffs, []);
+});

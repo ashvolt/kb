@@ -14,6 +14,7 @@ import { buildReport, isRun } from "./workflow.js";
 import { PROCESS_DIR, type ProcessData, type ProcessEdits } from "./process.js";
 import { SCREEN_DIR, type ScreenData, type ScreenEdits } from "./screen.js";
 import { FINDINGS_DECISIONS, FINDINGS_DIR, type Decisions as FindingDecisions } from "./findings.js";
+import { SIGNOFF_DIR, SIGNOFF_FILE, type Signoffs } from "./signoff.js";
 
 export const LEVELS = ["critical", "high", "medium", "low"] as const;
 export type Level = (typeof LEVELS)[number];
@@ -58,6 +59,8 @@ export interface BookData {
   screens?: ScreenData;
   /** People's decisions on findings and answers to questions (kb/_findings/decisions.json). */
   findings?: FindingDecisions;
+  /** People's sign-offs per layer (kb/_signoffs/signoffs.json). */
+  signoffs?: Signoffs;
 }
 
 async function json<T>(file: string): Promise<T | undefined> {
@@ -71,7 +74,7 @@ async function json<T>(file: string): Promise<T | undefined> {
 
 export async function loadBookData(kbRoot: string): Promise<BookData> {
   const r = path.join(kbRoot, "_reports");
-  const [sla, debt, security, understanding, process, screens, findings] = await Promise.all([
+  const [sla, debt, security, understanding, process, screens, findings, signoffs] = await Promise.all([
     json<BookData["sla"]>(path.join(r, "sla.json")),
     json<BookData["debt"]>(path.join(r, "debt.json")),
     json<BookData["security"]>(path.join(r, "security-summary.json")),
@@ -79,6 +82,7 @@ export async function loadBookData(kbRoot: string): Promise<BookData> {
     readProcessData(kbRoot),
     readScreenData(kbRoot),
     json<FindingDecisions>(path.join(kbRoot, FINDINGS_DIR, FINDINGS_DECISIONS)),
+    json<Signoffs>(path.join(kbRoot, SIGNOFF_DIR, SIGNOFF_FILE)),
   ]);
   return {
     sla: Array.isArray(sla?.findings) ? sla : undefined,
@@ -88,6 +92,7 @@ export async function loadBookData(kbRoot: string): Promise<BookData> {
     process,
     screens,
     findings: findings && typeof findings === "object" ? findings : {},
+    signoffs: signoffs && typeof signoffs === "object" ? signoffs : {},
   };
 }
 

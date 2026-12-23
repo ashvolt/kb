@@ -95,7 +95,7 @@ kbx status                           # where each step stands, and what to run n
 | `kbx agent run STORY-… --submit` | Or let an agent build it, supervised by your tests and `kbx verify` |
 | `kbx sync` · `kbx cr accept` | Merged work becomes done; verified pages become verified |
 
-**Utilities:** `kbx ls -t Endpoint` · `kbx show PAGE-orders` · `kbx search export csv` · `kbx impact ENT-order` (what a change affects) · `kbx findings` (what needs a decision) · `kbx doctor` · `kbx version` · `kbx kiro models --set`.
+**Utilities:** `kbx ls -t Endpoint` · `kbx show PAGE-orders` · `kbx search export csv` · `kbx impact ENT-order` (what a change affects) · `kbx findings` (what needs a decision) · `kbx signoff` (sign a layer) · `kbx doctor` · `kbx version` · `kbx kiro models --set`.
 
 Older command names still work and print the step they now belong to: `kbx discover` (map, group), `kbx record` (watch), `kbx intake` and `kbx interview` (ask), `kbx docs` (book).
 

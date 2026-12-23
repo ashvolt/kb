@@ -22,7 +22,7 @@ import { suggestNext } from "./next.js";
 import { recordRuns, versionLine, versionReport } from "./runinfo.js";
 import { oldCommandHint, registerStepCommands } from "./steps-cmds.js";
 import { registerReportCommands } from "./report-cmds.js";
-import { registerFindingsCommands } from "./findings-cmds.js";
+import { registerFindingsCommands, verifySignoffs } from "./findings-cmds.js";
 import { registerUnderstandCommand } from "./understand-cmds.js";
 import { studioExporter } from "./doc-export.js";
 
@@ -241,6 +241,7 @@ program
     }
     if (r.flagged.length) console.log(pc.dim(`${r.flagged.length} page(s) moved to the review queue.`));
     await verifyProcesses(store, !!o.dryRun);
+    await verifySignoffs();
     if (o.dryRun) console.log(pc.dim("dry run: nothing written"));
     else {
       console.log(pc.dim(`${r.written} page(s) updated · report: ${rel(path.join(cfg.workAbs, "verify", "report.json"))}`));

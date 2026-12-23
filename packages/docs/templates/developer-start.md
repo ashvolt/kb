@@ -32,6 +32,16 @@ view: developer
 empty: "_Nothing waits for a developer._"
 ```
 
+## Sign-offs
+
+Each layer is signed by its owner: the business layer by a business analyst or product owner, the code layer by a developer (`kbx signoff <id> --layer code`). `kbx verify` asks again only for the layer whose facts changed.
+
+```kbx
+ground: signoffs
+view: developer
+empty: "_Nothing signed yet._"
+```
+
 ## Per feature and module
 
 ```kbx

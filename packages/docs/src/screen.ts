@@ -298,6 +298,9 @@ const seenWords = (a: { seen: number; tested: number }) =>
 
 const DOWNLOAD = /\b(export|download|csv|pdf|xlsx?|print)\b/i;
 
+/** An action's label for a business reader: a link the code names by its route ("link to /orders/:id") is named by where it leads. */
+export const businessLabel = (a: ScreenAction) => (/^link to \//.test(a.label) ? (a.leadsTo.screenTitle ? `Open ${a.leadsTo.screenTitle}` : "A link") : a.label);
+
 export function actionOf(a: KbNode, g: Graph): ScreenAction {
   const at = a.fm.attrs as {
     element?: { tag?: string; label?: string; control?: string };
@@ -608,8 +611,7 @@ export function screenMarkdown(m: ScreenModel, opts: { view?: "business" | "deve
       out.push("", `| ${cols.join(" | ")} |`, `|${cols.map(() => "---").join("|")}|`);
       for (const a of r.actions) {
         const leads = [a.leadsTo.screenTitle ? `screen ${a.leadsTo.screenTitle}` : "", a.leadsTo.dialog ? `dialog ${a.leadsTo.dialog}` : "", dev && a.leadsTo.api ? a.leadsTo.api.map((x) => `\`${x}\``).join(", ") : !dev && a.leadsTo.api && !a.leadsTo.screenTitle ? "the system" : ""].filter(Boolean).join("; ");
-        // a link the code names by its route ("link to /orders/:id") is named by where it leads for a business reader
-        const name = !dev && /^link to \//.test(a.label) ? (a.leadsTo.screenTitle ? `Open ${a.leadsTo.screenTitle}` : "A link") : a.label;
+        const name = dev ? a.label : businessLabel(a);
         const cells = [esc(name), a.kind, esc(leads || "—"), a.condition ? (dev ? `\`${esc(a.condition)}\`` : "on a condition") : "always", seenWords(a)];
         if (shared) cells.push(esc(a.capability?.title ?? a.feature?.title ?? "not known"));
         if (dev) cells.push(a.code ? `\`${a.code}\`` : "");

@@ -5,6 +5,7 @@ import { actionOf, ownersOf, pageHostsOf, screenMarkdown, screenModel, screens, 
 import { featureRuns } from "./process.js";
 import { featureParts } from "./domain.js";
 import type { BookData } from "./book.js";
+import { signoffRows, signoffsMarkdown } from "./signoff.js";
 
 /**
  * The shared rows of the book, written out once per ground (section 3 of the book structure): the business
@@ -14,7 +15,7 @@ import type { BookData } from "./book.js";
  */
 
 export type Ground = "business" | "developer";
-export const GROUND_SECTIONS = ["completeness", "access", "objects", "screens", "findings", "queue", "top", "parts", "system", "unplaced", "run", "tests", "placement", "where"] as const;
+export const GROUND_SECTIONS = ["completeness", "access", "objects", "screens", "findings", "queue", "top", "parts", "system", "unplaced", "run", "tests", "placement", "where", "signoffs"] as const;
 export type GroundSection = (typeof GROUND_SECTIONS)[number];
 
 export interface GroundCtx {
@@ -72,6 +73,10 @@ export function groundMarkdown(section: GroundSection, view: Ground, ctx: Ground
       return placement(view);
     case "where":
       return where(ctx, view, empty);
+    case "signoffs": {
+      const rows = signoffRows(ctx.g, ctx.book?.signoffs ?? {}, ctx.book?.screens);
+      return rows.some((r) => view === "developer" || r.layer === "business") ? signoffsMarkdown(rows, view) : empty;
+    }
   }
 }
 
@@ -118,6 +123,7 @@ function completeness(ctx: GroundCtx, view: Ground): string {
   const qs = questions(g, { data: ctx.book?.screens, decisions: ctx.book?.findings });
   const openF = fs.filter((f) => f.status === "open");
   const businessF = openF.filter((f) => f.layer === "business").length;
+  const signs = signoffRows(g, ctx.book?.signoffs ?? {}, ctx.book?.screens).filter((r) => view === "developer" || r.layer === "business");
   const rows: [string, string][] = [
     ["Capabilities", caps.length ? `${caps.length}: ${named} confirmed by a person, ${caps.length - named} proposed` : "none yet: the code is not grouped into capabilities"],
     ["Features seen in use", feats.length ? `${seen} of ${feats.length} (in a recording or a test)` : "no feature yet"],
@@ -125,6 +131,7 @@ function completeness(ctx: GroundCtx, view: Ground): string {
     ["Parts of screens confirmed by a person", regions.length ? `${confirmed} of ${regions.length}` : "no part found"],
     ["Rules tied to the code that checks them", rules.length ? `${checked} of ${rules.length}` : "no rule yet"],
     ["Findings open", view === "business" ? `${businessF} for the business${openF.length > businessF ? `, ${openF.length - businessF} more only a developer can act on` : ""}` : `${openF.length} (${businessF} in the business view)`],
+    ["Signed by a person", signs.length ? `${signs.filter((r) => r.state === "signed").length} still true${signs.some((r) => r.state !== "signed") ? `, ${signs.filter((r) => r.state !== "signed").length} to check again` : ""}` : "nothing signed yet"],
     ["Questions open", `${qs.filter((q) => q.open && (view === "developer" ? q.decide === "developer" || q.kind === "recorded-only" : q.decide !== "developer")).length} ${view === "business" ? "for the business" : "for developers"}`],
   ];
   return ["| What | How complete |", "|---|---|", ...rows.map(([a, b]) => `| ${a} | ${esc(b)} |`)].join("\n");

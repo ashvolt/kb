@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
 import type { KbNode } from "@kbx/spec";
 import type { Graph } from "./query.js";
 import { actionOf, ownersOf, pageHostsOf, screenModel, screens, type Region, type ScreenData } from "./screen.js";
+import { signoffsTouching, type Layer, type Signoffs } from "./signoff.js";
 
 export const FINDINGS_DIR = "_findings";
 export const FINDINGS_DECISIONS = "decisions.json";
@@ -457,7 +458,7 @@ export interface Impact {
   findings: Ref[];
   tests: Ref[];
   /** What people signed or confirmed that this change asks them to check again. */
-  signoffs: { what: string; id: string }[];
+  signoffs: { what: string; id: string; layer?: Layer }[];
 }
 
 const TEST_SOURCES = new Set(["playwright", "cypress"]);
@@ -492,7 +493,7 @@ export function resolveTarget(g: Graph, target: string): KbNode[] {
 }
 
 /** The impact of changing a target: the chain read from the bottom up. */
-export function impactOf(g: Graph, target: string, opts: { data?: ScreenData; findings?: Finding[] } = {}): Impact {
+export function impactOf(g: Graph, target: string, opts: { data?: ScreenData; findings?: Finding[]; signed?: Signoffs } = {}): Impact {
   const seeds = resolveTarget(g, target);
   const apis = new Set<string>();
   const comps = new Set<string>();
@@ -581,6 +582,12 @@ export function impactOf(g: Graph, target: string, opts: { data?: ScreenData; fi
     ...[...features, ...capabilities].map((x) => g.byId.get(x.id)).filter((n): n is KbNode => !!n && (n.fm.status === "approved" || n.fm.status === "verified")).map((n) => ({ what: `${n.fm.type === "Feature" ? "the feature" : "the capability"} ${n.fm.title}`, id: n.fm.id })),
     ...fs.filter((f) => f.status !== "open").map((f) => ({ what: `the decision on “${f.title}”`, id: f.id })),
   ];
+  // people's sign-offs (kbx signoff) over anything the change reaches, per layer
+  if (opts.signed && seeds.length) {
+    const reached = new Set([...all, ...pages, ...regions.map((r) => r.id), ...capabilities.map((c) => c.id), ...[...ents]]);
+    for (const s of signoffsTouching(g, opts.signed, reached, opts.data))
+      if (!signoffs.some((x) => x.id === s.id && x.layer === s.layer)) signoffs.push({ what: `the ${s.layer === "business" ? "business" : "developer's"} sign-off of ${s.title}`, id: s.id, layer: s.layer });
+  }
   const actRefs = [...acts].map((id) => g.byId.get(id)).filter((n): n is KbNode => !!n).map((n) => ({ ...ref(n), label: actionOf(n, g).label }));
   return {
     target,
@@ -625,7 +632,7 @@ export function impactMarkdown(r: Impact, view: "business" | "developer" = "busi
   list("Findings:", r.findings.map((f) => (dev ? `${f.title} (${f.id})` : f.title)));
   list("Tests:", r.tests.map((t) => (dev ? `${t.title} (${t.id})` : t.title)));
   if (r.signoffs.length) out.push(`**Check again:** ${r.signoffs.map((s) => s.what).join("; ")}.`);
-  if (!r.tests.length) out.push("**No test** goes through it: check it by hand, or record it (`kbx watch`).");
+  if (!r.tests.length) out.push(dev ? "**No test** goes through it: check it by hand, or record it (`kbx watch`)." : "**No test** goes through it: check it by hand, or record it being used.");
   return out.join("\n\n");
 }
 
@@ -642,10 +649,30 @@ export function prBlock(r: Impact): string {
     `- Workflow steps: ${flows.join("; ") || "none recorded"}`,
     `- Findings: ${r.findings.map((f) => f.id).join(", ") || "none"}`,
     `- Tests: ${r.tests.map((t) => t.id).join(", ") || "none: check by hand"}`,
-    ...(r.signoffs.length ? [`- To check again: ${r.signoffs.map((s) => s.id).join(", ")}`] : []),
+    ...(r.signoffs.length ? [`- To check again: ${r.signoffs.map((s) => (s.layer ? `${s.id} (${s.layer})` : s.id)).join(", ")}`] : []),
     "<!-- /kbx:impact -->",
   ];
   return lines.join("\n");
+}
+
+/** One impact for several targets (the files a pull request changes): every list joined, each item once. */
+export function mergeImpacts(rs: Impact[], target: string): Impact {
+  const by = <T,>(xs: T[], key: (x: T) => string) => [...new Map(xs.map((x) => [key(x), x])).values()];
+  const flat = <K extends keyof Impact>(k: K) => rs.flatMap((r) => r[k] as unknown as never[]);
+  return {
+    target,
+    matched: by(flat("matched") as Ref[], (x) => x.id),
+    actions: by(flat("actions") as Impact["actions"], (x) => x.id),
+    regions: by(flat("regions") as Impact["regions"], (x) => x.id),
+    screens: by(flat("screens") as Ref[], (x) => x.id),
+    steps: by(flat("steps") as Impact["steps"], (x) => `${x.flow}#${x.n}`),
+    features: by(flat("features") as Ref[], (x) => x.id),
+    capabilities: by(flat("capabilities") as Ref[], (x) => x.id),
+    rules: by(flat("rules") as Impact["rules"], (x) => x.text),
+    findings: by(flat("findings") as Ref[], (x) => x.id),
+    tests: by(flat("tests") as Ref[], (x) => x.id),
+    signoffs: by(flat("signoffs") as Impact["signoffs"], (x) => `${x.id} ${x.layer ?? ""}`),
+  };
 }
 
 // ---------------------------------------------------------------------------- decisions

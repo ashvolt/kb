@@ -497,7 +497,24 @@ export interface ImpactView {
   pr: string;
 }
 
+export interface SignoffRowView {
+  id: string;
+  title: string;
+  layer: "business" | "code";
+  by?: string;
+  at: string;
+  note?: string;
+  state: "signed" | "check again" | "gone";
+  changed: { added: string[]; removed: string[] };
+}
+export interface SignoffsView {
+  signoffs: SignoffRowView[];
+  signable: { id: string; title: string; type: string }[];
+}
+
 export const api = {
+  signoffs: () => call<SignoffsView>("GET", "/api/signoffs"),
+  signoff: (body: { id: string; layer: "business" | "code"; note?: string; remove?: boolean }) => call<unknown>("POST", "/api/signoff", body),
   register: (view: "business" | "developer") => call<FindingsView>("GET", `/api/findings?view=${view}`),
   decideFinding: (id: string, body: { status?: string; answer?: string; note?: string }) => call<unknown>("POST", `/api/findings/${encodeURIComponent(id)}`, body),
   impact: (q: string) => call<ImpactView>("GET", `/api/impact?q=${encodeURIComponent(q)}`),

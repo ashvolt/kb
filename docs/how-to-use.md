@@ -585,9 +585,15 @@ kbx impact ENT-user           # what changing it touches: screens, parts, action
 kbx impact "DELETE /api/orders/:id" --developer   # also a file, a function, a route or a table; --pr prints the block for a pull request
 kbx findings                  # what the code says against what it does, and what needs a decision (--developer: all, with evidence)
 kbx findings set FND-cancel-order-removes-order --status accepted --note "why"   # asked again when the code under it changes
+kbx impact --diff master --pr # every file this branch changes, as one block for the pull-request description
+kbx signoff --list            # what can be signed: screens, parts of screens, features, capabilities, rules, objects
+kbx signoff PAGE-orders --layer business --note "checked with sales"   # or --layer code (a developer); --remove takes it back
+kbx signoff                   # every sign-off, and what to check again (--developer: both layers)
 ```
 
-The studio's **Decisions** page shows the same queue, with buttons to decide or answer, and the impact of a change.
+The studio's **Decisions** page shows the same queue, with buttons to decide or answer, the sign-offs, and the impact of a change.
+
+**Sign-off per layer.** A thing is signed at one of two layers. The **business layer** (a business analyst or product owner) is what it says to the business: the words of its actions, who may use them, what they do to the data, what they need, the statuses, whose each part is. The **code layer** (a developer) is how it is built: the handlers, the checks as written, the data calls, the files. Each sign-off keeps its own layer's facts (`kb/_signoffs/signoffs.json`) and is asked again only when they change: a handler moved to another file asks the developer, not the business; a reworded button asks the business, not the developer; a handler that only moves down its file asks nobody. `kbx verify` lists the sign-offs to check again with what changed, and `kbx impact` (with `--pr` or `--diff`) names the ones a change reaches, with their layer.
 
 ### 5.17 Change requests (spec first)
 

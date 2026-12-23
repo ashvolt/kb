@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type FindingsView, type ImpactView } from "../api";
+import { api, type FindingsView, type ImpactView, type SignoffsView } from "../api";
 import { Markdown } from "../Markdown";
 import { useKb } from "../store";
 
@@ -124,8 +124,119 @@ export function Decisions({ view }: { view: "business" | "developer" }) {
         </>
       )}
 
+      <Signoffs dev={dev} />
+
       <Impact dev={dev} />
     </div>
+  );
+}
+
+/**
+ * Sign-off per layer: the business layer (its words, who may do it, what it does to the data) is signed by a business
+ * analyst or product owner, the code layer by a developer. Each is asked again only when its own layer changes.
+ */
+function Signoffs({ dev }: { dev: boolean }) {
+  const { version } = useKb();
+  const [s, setS] = useState<SignoffsView | null>(null);
+  const [pick, setPick] = useState("");
+  const [err, setErr] = useState("");
+  const load = () => api.signoffs().then(setS, (e: Error) => setErr(e.message));
+  useEffect(() => {
+    load();
+  }, [version]);
+  const layer: "business" | "code" = dev ? "code" : "business";
+  const sign = (id: string, remove = false) => {
+    const note = remove ? undefined : prompt("What did you check? (kept with the sign-off; may be empty)");
+    if (note === null) return;
+    setErr("");
+    api.signoff({ id, layer, ...(note ? { note } : {}), ...(remove ? { remove } : {}) }).then(load, (e: Error) => setErr(e.message));
+  };
+  if (!s) return null;
+  const mine = s.signoffs.filter((r) => dev || r.layer === "business");
+  const fact = (x: string) => (dev ? <code>{x}</code> : x);
+  return (
+    <section>
+      <h2>Sign-offs</h2>
+      <p className="muted small">
+        {dev
+          ? "You sign the code layer: handlers, checks as written, data calls, files. It is asked again only when one of them changes; a handler moved down its file is not a change."
+          : "You sign the business layer: the words of the actions, who may use them, what they do to the data, the statuses. It is asked again only when one of these changes, not when the code is only moved or rewritten."}
+      </p>
+      {err && <p className="error">{err}</p>}
+      {mine.length > 0 && (
+        <table className="grid">
+          <thead>
+            <tr>
+              <th>What</th>
+              {dev && <th>Layer</th>}
+              <th>Signed by</th>
+              <th>State</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {mine.map((r) => (
+              <tr key={r.id + r.layer}>
+                <td>
+                  {r.title}
+                  <div className="muted small">{r.id}</div>
+                </td>
+                {dev && <td className="small">{r.layer}</td>}
+                <td className="small">
+                  {r.by ?? ""} {r.at.slice(0, 10)}
+                  {r.note ? <div className="muted">{r.note}</div> : null}
+                </td>
+                <td className="small">
+                  {r.state === "signed" ? (
+                    "signed"
+                  ) : r.state === "gone" ? (
+                    "no longer found"
+                  ) : (
+                    <>
+                      <b>Check again.</b>
+                      <ul>
+                        {r.changed.added.map((x) => (
+                          <li key={"a" + x}>now {fact(x)}</li>
+                        ))}
+                        {r.changed.removed.map((x) => (
+                          <li key={"r" + x}>was {fact(x)}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </td>
+                <td className="small">
+                  {r.layer === layer && r.state !== "signed" && <button onClick={() => sign(r.id)}>Sign again</button>}{" "}
+                  {r.layer === layer && (
+                    <button className="small" onClick={() => sign(r.id, true)}>
+                      Take back
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (pick) sign(pick);
+        }}
+      >
+        <select value={pick} onChange={(e) => setPick(e.target.value)}>
+          <option value="">Choose what to sign…</option>
+          {s.signable.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.type === "Region" ? "part" : x.type === "Page" ? "screen" : x.type === "BusinessRule" ? "rule" : x.type === "Entity" ? "object" : x.type.toLowerCase()}: {x.title}
+            </option>
+          ))}
+        </select>{" "}
+        <button className="primary" disabled={!pick}>
+          Sign the {layer === "code" ? "code" : "business"} layer
+        </button>
+      </form>
+    </section>
   );
 }
 
