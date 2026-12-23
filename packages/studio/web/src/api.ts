@@ -415,11 +415,14 @@ export interface ScreenRegion {
   name: string;
   component: string;
   patterns: { key: string; family: string; label: string }[];
-  actions: { id: string; label: string; kind: string; leadsTo: { screen?: string; screenTitle?: string; dialog?: string; api?: string[] }; condition?: string; code?: string }[];
+  actions: { id: string; label: string; kind: string; leadsTo: { screen?: string; screenTitle?: string; dialog?: string; api?: string[] }; condition?: string; code?: string; seen: number; tested: number }[];
   regions: ScreenRegion[];
   alsoOn: string[];
   reads: string[];
   code?: string;
+  seen: number;
+  tested: number;
+  seenAs: string[];
 }
 export interface ScreenView {
   screen: string;
@@ -431,6 +434,7 @@ export interface ScreenView {
   roles: string[];
   conditions: string[];
   leadsTo?: { id: string; title: string }[];
+  runs: { recordings: number; tests: number; recordedOnly: { label: string; kind: string; where: string; times: number }[]; tabs: string[]; steps: string[]; paths: { actions: string[]; runs: number }[] };
 }
 
 export const api = {

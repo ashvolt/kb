@@ -234,7 +234,7 @@ export function parseSession(json: string, file: string, absFile: string, values
       steps.push({ kind: "see", ...(x.site ? { site: x.site } : { path: scrubPath(x.path ?? "/") }), ...(x.opened ? { opened: true } : {}), ...(x.switched ? { switched: true } : {}), ...(x.closed ? { closed: x.closed } : {}), ...timed, ...(screen ? { screen } : {}) });
     else {
       const tg = x.target ?? {};
-      const target = { label: tg.label, role: tg.role, testId: tg.testId, selector: tg.control ?? tg.selector, tag: tg.tag };
+      const target = { label: tg.label, role: tg.role, testId: tg.testId, selector: tg.control ?? tg.selector, tag: tg.tag, within: tg.within?.length ? tg.within : undefined };
       for (const k of Object.keys(target) as (keyof typeof target)[]) if (!target[k]) delete target[k];
       steps.push({ kind: x.kind, target, ...timed });
     }

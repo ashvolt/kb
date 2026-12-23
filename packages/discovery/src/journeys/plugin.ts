@@ -87,6 +87,8 @@ export interface FlowStep {
   tab?: number;
   /** Merged walks: which one it is from (attrs.parts), and its number there. */
   from?: { part: number; n: number };
+  /** Recorded actions: where on the screen it happened (dialog, tab, step, form, named part), outermost first. */
+  within?: { kind: string; name?: string }[];
   /** call: query parameter names, and the fields sent and returned with their types. */
   query?: string[];
   sends?: string[];
@@ -402,7 +404,15 @@ function linkSteps(j: RawJourney, kb: Kb): FlowStep[] {
       default: {
         const act = findAct(kb, s.target, s.kind === "submit" || s.kind === "dblclick" ? "click" : s.kind, page);
         const verb = s.kind === "press" ? `press ${s.key ?? "a key"} in` : s.kind === "dblclick" ? "double-click" : s.kind;
-        out.push({ kind: s.kind, text: `${verb} ${describeTarget(s.target)}`, ...(act ? { interaction: act.id } : s.kind === "click" || s.kind === "dblclick" || s.kind === "submit" ? { unmatched: true } : {}), ...timing(s) });
+        out.push({
+          kind: s.kind,
+          text: `${verb} ${describeTarget(s.target)}`,
+          // the screen it happened on: an action's place is its screen › part (the screen model)
+          ...(page ? { page } : {}),
+          ...(act ? { interaction: act.id } : s.kind === "click" || s.kind === "dblclick" || s.kind === "submit" ? { unmatched: true } : {}),
+          ...(s.target.within?.length ? { within: s.target.within } : {}),
+          ...timing(s),
+        });
         lastAction = out.length;
         if (act?.navigates.length === 1) page = act.navigates[0];
       }
@@ -533,7 +543,7 @@ function renderSteps(id: string, j: RawJourney, steps: FlowStep[], kb: Kb): stri
   lines.push(`${SOURCE_NAME[j.source]} \`${j.line ? `${j.file}:${j.line}` : j.file}\`${j.role ? `, as **${escapeMd(j.role)}**` : ""}.`, "");
   for (const s of steps) {
     const parts = [escapeMd(s.text)];
-    if (s.page) parts.push(`→ ${link(s.page)}`);
+    if (s.page && (s.kind === "open" || s.kind === "see")) parts.push(`→ ${link(s.page)}`);
     if (s.interaction) {
       parts.push(`→ ${link(s.interaction)}`);
       const calls = kb.acts.find((a) => a.id === s.interaction)?.calls ?? [];

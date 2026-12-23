@@ -28,6 +28,11 @@ export interface SessionTarget {
   tag?: string;
   /** A password or payment field: its identity is kept, nothing else. */
   sensitive?: true;
+  /**
+   * Where on the screen it happened, outermost first: a dialog, the open tab, the stepper's current step, a form,
+   * the menu, a named part (landmark or card). Names are the app's words, masked when they look like data.
+   */
+  within?: { kind: string; name?: string }[];
 }
 
 export interface CallInfo {
@@ -280,6 +285,13 @@ export function cleanTarget(t: RawEvent["target"]): SessionTarget | undefined {
     if (v) out[k] = v;
   }
   if (t.sensitive || (isSensitiveName(out.control) && /^(input|textarea)$/.test(out.tag ?? "input"))) out.sensitive = true;
+  const within = Array.isArray(t.within)
+    ? (t.within as { kind?: unknown; name?: unknown }[])
+        .filter((w) => typeof w?.kind === "string" && /^(dialog|tab|form|nav|header|side|part|step)$/.test(w.kind))
+        .slice(0, 6)
+        .map((w) => ({ kind: w.kind as string, ...(typeof w.name === "string" && clip(w.name, 80) ? { name: clip(w.name, 80)! } : {}) }))
+    : [];
+  if (within.length) out.within = within;
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -616,6 +628,7 @@ export function buildRecording(o: BuildOptions): { session: RecordedSession; det
     // a field's label is the app's; what a click landed on may be data
     if (s.target?.label && !/^(fill|select|check|press)$/.test(s.kind)) s.target.label = text(s.target.label, s.row);
     if (s.title) s.title = text(s.title);
+    if (s.target?.within) s.target.within = s.target.within.map((w) => (w.name ? { ...w, name: text(w.name)! } : w));
     if (s.heading) s.heading = text(s.heading);
     if (s.shows) s.shows = [...new Set(s.shows.map((x) => text(x)!))];
     if (s.value !== undefined) s.value = shown(s.value, s.valueType);

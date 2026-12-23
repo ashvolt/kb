@@ -30,7 +30,7 @@ function sample() {
       { kind: "fill", t: T0 + 2000, target: { label: "Project name", control: "name", tag: "input", value: "SECRET-VALUE" } },
       { kind: "fill", t: T0 + 2500, target: { label: "Project name", control: "name", tag: "input" } },
       { kind: "fill", t: T0 + 3000, target: { label: "Password", tag: "input", sensitive: true } },
-      { kind: "click", t: T0 + 5000, target: { label: "Next", role: "button", tag: "button" } },
+      { kind: "click", t: T0 + 5000, target: { label: "Next", role: "button", tag: "button", within: [{ kind: "part", name: "Project" }, { kind: "step", name: "Name" }, { kind: "bogus", name: "x" }] } },
       { kind: "route", t: T0 + 5300, path: "/projects/new/details", title: "Details" },
       { kind: "click", t: T0 + 30_000, target: { label: "Create project", role: "button", tag: "button" } },
       { kind: "submit", t: T0 + 30_050, target: { label: "Create project", role: "button", tag: "button" } },
@@ -133,6 +133,10 @@ test("import: a session becomes a UserFlow with a step table, sequence and scree
     assert.deepEqual(flow.fm.edges.performs.sort(), ["ACT-create", "ACT-next"]);
     assert.deepEqual(flow.fm.edges.calls.sort(), ["API-get-check-name", "API-post-projects"]);
     assert.equal(flow.fm.attrs.mode, "manual");
+    // each action keeps its screen and where on it it happened (unknown kinds dropped)
+    const next = flow.fm.attrs.steps.find((s) => s.interaction === "ACT-next");
+    assert.deepEqual(next.within, [{ kind: "part", name: "Project" }, { kind: "step", name: "Name" }]);
+    assert.equal(next.page, "PAGE-new-project");
     assert.equal(flow.fm.attrs.durationMs, 40000);
     assert.equal(flow.fm.confidence, 0.7);
     assert.match(flow.fm.evidence.runtime[0], /recorded in \.kbx\/recordings\/2027-01-15-create-project\/create-project\.kbx-session\.json/);
@@ -637,6 +641,9 @@ $("f").onsubmit = (e) => { e.preventDefault(); fetch("/api/invites", { method: "
     assert.ok(!email.ui.some((u) => u.what === "filled"), "what the person types is not the app's doing");
     assert.equal(s.steps[4].value, "Admin");
     assert.equal(s.steps[5].value, "ticked");
+    // where on the screen each step happened: the dialog (named by the app), then its form
+    assert.deepEqual(email.target.within, [{ kind: "dialog", name: "Invite person" }, { kind: "form" }], seenJson);
+    assert.equal(open.target.within, undefined, "a button on the screen itself has no surroundings");
     const sub = s.steps[6];
     assert.equal(sub.key, "Enter");
     assert.deepEqual(sub.calls[0].sends, ["email: string", "role: string", "password: string"]);

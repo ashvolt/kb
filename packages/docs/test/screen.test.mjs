@@ -78,10 +78,49 @@ test("the business view leaves out routes, code, components and APIs; the develo
   assert.match(biz, /### Dashboard/);
   assert.match(biz, /#### Documents waiting/);
   assert.match(biz, /Built as: tabs, card, table\./);
-  assert.match(biz, /\| Upgrade \| button \| — \| on a condition \|/);
+  assert.match(biz, /\| Upgrade \| button \| — \| on a condition \| not yet \|/);
+  assert.match(biz, /_Not recorded yet: the parts and actions above come from the code only\._/);
   assert.doesNotMatch(biz, /\/api\/|web\/|CMP-|Route|`/);
   const dev = screenMarkdown(m, { view: "developer" });
   assert.match(dev, /\*\*Route:\*\* `\/`/);
   assert.match(dev, /Component: CMP-dashboard-page \(`web\/DashboardPage\.tsx#L3`\)/);
-  assert.match(dev, /\| Sign \| row button \| `POST \/api\/documents\/:id\/sign` \| `doc\.mine` \|/);
+  assert.match(dev, /\| Sign \| row button \| `POST \/api\/documents\/:id\/sign` \| `doc\.mine` \| not yet \|/);
+});
+
+test("recordings and tests: counts per action and part, how the app showed each part, actions the code missed, tabs, steps and paths", () => {
+  const flow = (id, source, steps) => n(id, "UserFlow", id, { source, steps });
+  const runs = [
+    flow("FLOW-a", "recording", [
+      { n: 1, kind: "open", text: "open /documents", page: "PAGE-docs" },
+      { n: 2, kind: "select", text: "select “Choice: All, Signed”", page: "PAGE-docs", interaction: "ACT-filter" },
+      { n: 3, kind: "click", text: "click “Next”", page: "PAGE-docs", unmatched: true, within: [{ kind: "dialog", name: "Send document" }, { kind: "step", name: "Add signers" }] },
+      { n: 4, kind: "submit", text: "submit “Send”", page: "PAGE-docs", interaction: "ACT-send", within: [{ kind: "dialog", name: "Send document" }, { kind: "step", name: "Review" }] },
+    ]),
+    flow("FLOW-b", "recording", [
+      { n: 1, kind: "submit", text: "submit “Send”", page: "PAGE-docs", interaction: "ACT-send", within: [{ kind: "dialog", name: "Send document" }, { kind: "tab", name: "Signers" }] },
+    ]),
+    flow("FLOW-t", "playwright", [{ n: 1, kind: "submit", text: "submit “Send”", page: "PAGE-docs", interaction: "ACT-send" }]),
+    flow("FLOW-other", "recording", [{ n: 1, kind: "click", text: "click “Upgrade”", page: "PAGE-dashboard", interaction: "ACT-upgrade" }]),
+  ];
+  const g2 = new Graph([...NODES, ...runs]);
+  const m = screenModel(g2, "PAGE-docs");
+  assert.equal(m.runs.recordings, 2);
+  assert.equal(m.runs.tests, 1);
+  const root = m.regions[0];
+  const dialog = root.regions.find((r) => r.component === "CMP-send-dialog");
+  assert.deepEqual([dialog.actions[0].seen, dialog.actions[0].tested], [2, 1]);
+  assert.deepEqual([dialog.seen, dialog.tested], [2, 1]);
+  assert.deepEqual(dialog.seenAs, ["dialog Send document › step Review", "dialog Send document › tab Signers"], "the app's own name for the part confirms it");
+  assert.equal(root.actions[0].seen, 1, "the filter");
+  assert.deepEqual(m.runs.recordedOnly, [{ label: "Next", kind: "click", where: "dialog Send document › step Add signers", times: 1 }]);
+  assert.deepEqual(m.runs.steps, ["Add signers", "Review"]);
+  assert.deepEqual(m.runs.tabs, ["Signers"]);
+  assert.deepEqual(m.runs.paths, [{ actions: ["Choice: All, Signed", "Next", "Send"], runs: 1 }, { actions: ["Send"], runs: 1 }]);
+  const biz = screenMarkdown(m, { view: "business" });
+  assert.match(biz, /In the running app: dialog Send document › step Review; dialog Send document › tab Signers\./);
+  assert.match(biz, /\| Send \| submit \| — \| always \| 2 times, tested 1 \|/);
+  assert.match(biz, /\| Next \| dialog Send document › step Add signers \| 1 \|/);
+  assert.match(biz, /\*\*Steps, in the order people went through them:\*\* 1\. Add signers; 2\. Review\./);
+  assert.match(biz, /- Choice: All, Signed › Next › Send \(1 recording\)/);
+  assert.equal(screenModel(g2, "PAGE-dashboard").regions[0].regions[1].actions.find((a) => a.label === "Upgrade").seen, 1);
 });

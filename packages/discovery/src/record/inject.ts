@@ -109,7 +109,52 @@ function describe(el) {
   if (isField(el) && secret(el)) t.sensitive = true;
   // a table's row or cell, or a link in one: its text is data unless the code knows it
   if (el.matches("tr,td,[role=row],[role=gridcell],[role=cell]") || (el.matches("a,[role=link]") && el.closest("tr,[role=row]"))) t.row = true;
+  const within = withinOf(el);
+  if (within.length) t.within = within;
   return t;
+}
+// Where on the screen it happened, outermost first: the dialog, the open tab, the stepper's current step, the
+// form and the named part (a landmark or a card with a heading). Names are the app's words; Node masks data.
+const txt = (n) => (n ? (n.textContent || "").replace(/\s+/g, " ").trim().slice(0, 80) : "");
+function partName(n) {
+  const by = n.getAttribute("aria-labelledby");
+  if (by) { const t = by.split(/\s+/).map((id) => txt(document.getElementById(id))).filter(Boolean).join(" "); if (t) return t; }
+  const a = n.getAttribute("aria-label");
+  if (a) return a.trim().slice(0, 80);
+  const h = n.querySelector("h1,h2,h3,h4,h5,h6,[role=heading],legend,.card-title,.card-header,[class*=CardHeader],[class*=title]");
+  return h && h.closest("[role=dialog],dialog,section,form,aside,nav,[role=region],[role=tabpanel]") === n.closest("[role=dialog],dialog,section,form,aside,nav,[role=region],[role=tabpanel]") ? txt(h) : "";
+}
+function withinOf(el) {
+  const out = [];
+  const seen = new Set();
+  for (let n = el.parentElement; n && n !== document.body && out.length < 6; n = n.parentElement) {
+    let kind;
+    if (n.matches("dialog,[role=dialog],[role=alertdialog]")) kind = "dialog";
+    else if (n.matches("[role=tabpanel]")) kind = "tab";
+    else if (n.matches("form,[role=form]")) kind = "form";
+    else if (n.matches("nav,[role=navigation]")) kind = "nav";
+    else if (n.matches("header,[role=banner]") && !n.closest("article,section,[role=region]")) kind = "header";
+    else if (n.matches("aside,[role=complementary]")) kind = "side";
+    else if (n.matches("section,[role=region],article,[class*=card],[class*=Card],[class*=panel],[class*=Panel],[class*=widget]")) kind = "part";
+    if (!kind) continue;
+    let name = "";
+    if (kind === "tab") {
+      const id = n.getAttribute("aria-labelledby");
+      name = (id && txt(document.getElementById(id))) || txt(document.querySelector("[role=tab][aria-selected=true]"));
+    } else name = partName(n);
+    if (kind === "part" && !name) continue;
+    const key = kind + "|" + name;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.unshift(name ? { kind, name } : { kind });
+  }
+  // a stepper's current step, wherever the stepper is drawn
+  const step = document.querySelector("[aria-current=step],[role=tab][aria-selected=true][class*=step],[class*=Step][class*=active],[class*=step][class*=active],[class*=step][class*=current]");
+  if (step && !el.closest("[aria-current=step]")) {
+    const name = txt(step.querySelector("[class*=label],[class*=Label]") || step);
+    if (name) out.push({ kind: "step", name });
+  }
+  return out;
 }
 // once a password, always a password ("show password" turns the field into a text field)
 const secrets = new WeakSet();

@@ -16,6 +16,8 @@ export interface Target {
   selector?: string;
   /** The element's tag, when a recording saw it (td, button). */
   tag?: string;
+  /** Recorded sessions: where on the screen it happened (dialog, tab, step, form, named part), outermost first. */
+  within?: { kind: string; name?: string }[];
 }
 
 /** Timing a recorded session or trace adds to a step (all optional: tests and HAR files have less). */

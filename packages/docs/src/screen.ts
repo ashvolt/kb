@@ -87,6 +87,9 @@ export interface ScreenAction {
   condition?: string;
   /** Code line. */
   code?: string;
+  /** Times recordings (and walks) did it, and times tests did. */
+  seen: number;
+  tested: number;
 }
 
 export interface Region {
@@ -103,6 +106,11 @@ export interface Region {
   /** APIs it reads when it shows (its own calls). */
   reads: string[];
   code?: string;
+  /** Times its actions were done in recordings, and in tests. */
+  seen: number;
+  tested: number;
+  /** How the running app showed it when people used it: "dialog Send document", "tab Signers" (the app's words, masked). */
+  seenAs: string[];
 }
 
 export interface WayIn {
@@ -126,6 +134,102 @@ export interface ScreenModel {
   conditions: string[];
   /** The menu and header: the screens it leads to. */
   leadsTo?: { id: string; title: string }[];
+  /** What recordings and tests showed on this screen. */
+  runs: ScreenRuns;
+}
+
+export interface ScreenRuns {
+  /** Recordings and walks that used this screen, and tests. */
+  recordings: number;
+  tests: number;
+  /** Actions people did here that the code scan did not find, by where on the screen. */
+  recordedOnly: { label: string; kind: string; where: string; times: number }[];
+  /** Tabs and stepper steps in the order people went through them. */
+  tabs: string[];
+  steps: string[];
+  /** The ways people went through this screen: the actions in order, the most common first (the start of variants). */
+  paths: { actions: string[]; runs: number }[];
+}
+
+interface RunStep {
+  kind: string;
+  text: string;
+  page?: string;
+  interaction?: string;
+  unmatched?: true;
+  within?: { kind: string; name?: string }[];
+}
+
+const RUN_SOURCES = new Set(["recording", "trace", "har"]);
+const TEST_SOURCES = new Set(["playwright", "cypress"]);
+const ACTION_STEP = /^(click|dblclick|submit|fill|select|check|press)$/;
+const whereOf = (w: { kind: string; name?: string }[] | undefined) =>
+  (w ?? []).filter((x) => x.kind !== "header" || x.name).map((x) => (x.name ? `${WITHIN_WORD[x.kind] ?? x.kind} ${x.name}` : (WITHIN_WORD[x.kind] ?? x.kind))).join(" › ");
+const WITHIN_WORD: Record<string, string> = { dialog: "dialog", tab: "tab", step: "step", form: "form", nav: "menu", header: "header", side: "side panel", part: "part" };
+const quotedOf = (t: string) => t.match(/“([^”]*)”/)?.[1];
+
+/** What the recordings and tests of the KB showed on one screen. */
+function runsOn(g: Graph, pageId: string, actionIds: Set<string>) {
+  const seen = new Map<string, number>();
+  const tested = new Map<string, number>();
+  const seenAs = new Map<string, Set<string>>();
+  const recordedOnly = new Map<string, { label: string; kind: string; where: string; times: number }>();
+  const tabs: string[] = [];
+  const steps: string[] = [];
+  const paths = new Map<string, { actions: string[]; runs: number }>();
+  let recordings = 0;
+  let tests = 0;
+  for (const fl of g.select("UserFlow")) {
+    const src = String(fl.fm.attrs.source ?? "");
+    const isRun = RUN_SOURCES.has(src);
+    const isTest = TEST_SOURCES.has(src);
+    if (!isRun && !isTest) continue;
+    const all = (Array.isArray(fl.fm.attrs.steps) ? fl.fm.attrs.steps : []) as RunStep[];
+    const here = all.filter((s) => ACTION_STEP.test(s.kind) && (s.page === pageId || (s.interaction && actionIds.has(s.interaction))));
+    if (!here.length) continue;
+    if (isRun) recordings++;
+    else tests++;
+    const count = isRun ? seen : tested;
+    const path: string[] = [];
+    for (const s of here) {
+      const label = quotedOf(s.text) ?? s.text;
+      if (s.interaction && actionIds.has(s.interaction)) {
+        count.set(s.interaction, (count.get(s.interaction) ?? 0) + 1);
+        const w = whereOf(s.within);
+        if (w) seenAs.set(s.interaction, (seenAs.get(s.interaction) ?? new Set()).add(w));
+      } else if (isRun && (s.unmatched || !s.interaction)) {
+        const where = whereOf(s.within) || "the screen";
+        const key = `${where}|${label}`;
+        const had = recordedOnly.get(key);
+        if (had) had.times++;
+        else recordedOnly.set(key, { label, kind: s.kind, where, times: 1 });
+      }
+      for (const w of s.within ?? []) {
+        if (w.kind === "tab" && w.name && !tabs.includes(w.name)) tabs.push(w.name);
+        if (w.kind === "step" && w.name && !steps.includes(w.name)) steps.push(w.name);
+      }
+      if (path[path.length - 1] !== label) path.push(label);
+    }
+    if (isRun && path.length) {
+      const key = path.join(" > ");
+      const had = paths.get(key);
+      if (had) had.runs++;
+      else paths.set(key, { actions: path, runs: 1 });
+    }
+  }
+  return {
+    seen,
+    tested,
+    seenAs,
+    runs: {
+      recordings,
+      tests,
+      recordedOnly: [...recordedOnly.values()].sort((a, b) => b.times - a.times),
+      tabs,
+      steps,
+      paths: [...paths.values()].sort((a, b) => b.runs - a.runs).slice(0, 5),
+    } satisfies ScreenRuns,
+  };
 }
 
 const slug = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -134,6 +238,9 @@ export const humanName = (name: string) => {
   const s = name.replace(/(Component|Container|View|Section)$/, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
   return s ? s[0]!.toUpperCase() + s.slice(1).toLowerCase() : name;
 };
+
+const seenWords = (a: { seen: number; tested: number }) =>
+  [a.seen ? `${a.seen} ${a.seen === 1 ? "time" : "times"}` : "", a.tested ? `tested ${a.tested}` : ""].filter(Boolean).join(", ") || "not yet";
 
 const DOWNLOAD = /\b(export|download|csv|pdf|xlsx?|print)\b/i;
 
@@ -171,6 +278,8 @@ function actionOf(a: KbNode, g: Graph): ScreenAction {
     },
     ...(at.condition ? { condition: at.condition } : {}),
     ...(a.fm.evidence.code[0] ? { code: a.fm.evidence.code[0] } : {}),
+    seen: 0,
+    tested: 0,
   };
 }
 
@@ -227,6 +336,9 @@ export function screenModel(g: Graph, pageId: string, opts: { maxDepth?: number 
       alsoOn: [...pagesOf(c)].filter((p) => p !== page.fm.id).sort(),
       reads: g.out(c.fm.id, "calls").filter((e) => e.fm.type === "Endpoint").map((e) => e.fm.title),
       ...(c.fm.evidence.code[0] ? { code: c.fm.evidence.code[0] } : {}),
+      seen: 0,
+      tested: 0,
+      seenAs: [],
     };
   };
   const regions = rootsOf(page, g).map((c) => regionOf(c, 0, new Set([c.fm.id]), true));
@@ -248,6 +360,19 @@ export function screenModel(g: Graph, pageId: string, opts: { maxDepth?: number 
   const viaAction = new Set(waysIn.filter((w) => w.kind === "action").flatMap((w) => [...pageHostsOf(g.byId.get(w.fromId!)!, g)]));
   for (let i = waysIn.length - 1; i >= 0; i--) if (waysIn[i]!.kind === "link" && viaAction.has(waysIn[i]!.fromId!)) waysIn.splice(i, 1);
   const all = (rs: Region[]): Region[] => rs.flatMap((r) => [r, ...all(r.regions)]);
+  // what recordings and tests did here: counts on each action and part, and how the app showed each part
+  const r = runsOn(g, page.fm.id, new Set(all(regions).flatMap((x) => x.actions.map((a) => a.id))));
+  for (const reg of all(regions)) {
+    const as = new Set<string>();
+    for (const a of reg.actions) {
+      a.seen = r.seen.get(a.id) ?? 0;
+      a.tested = r.tested.get(a.id) ?? 0;
+      reg.seen += a.seen;
+      reg.tested += a.tested;
+      for (const w of r.seenAs.get(a.id) ?? []) as.add(w);
+    }
+    reg.seenAs = [...as];
+  }
   const conditions = [...new Set(all(regions).flatMap((r) => r.actions.map((a) => a.condition).filter((c): c is string => !!c)))];
   return {
     screen: page.fm.id,
@@ -259,6 +384,7 @@ export function screenModel(g: Graph, pageId: string, opts: { maxDepth?: number 
     roles: g.out(page.fm.id, "guarded_by").map((r) => r.fm.title),
     conditions,
     ...(page.fm.attrs.shell ? { leadsTo: g.out(page.fm.id, "navigates_to").map((p) => ({ id: p.fm.id, title: p.fm.title })) } : {}),
+    runs: r.runs,
   };
 }
 
@@ -311,13 +437,14 @@ export function screenMarkdown(m: ScreenModel, opts: { view?: "business" | "deve
     const head = `${"#".repeat(Math.min(3 + depth, 6))} ${r.name}`;
     out.push("", head, "");
     const bits = [r.patterns.length ? `Built as: ${r.patterns.map((p) => p.label).join(", ")}.` : "", r.alsoOn.length ? `Also on: ${r.alsoOn.map(link).join(", ")}.` : ""].filter(Boolean);
+    if (r.seenAs.length) bits.push(`In the running app: ${r.seenAs.join("; ")}.`);
     if (dev) bits.push(`Component: ${link(r.component)}${r.code ? ` (\`${r.code}\`)` : ""}.`, r.reads.length ? `Reads: ${r.reads.map((x) => `\`${x}\``).join(", ")}.` : "");
     if (bits.filter(Boolean).length) out.push(bits.filter(Boolean).join(" "));
     if (r.actions.length) {
-      out.push("", dev ? "| Action | Kind | Leads to | Shown when | Code |" : "| Action | Kind | Leads to | Shown when |", dev ? "|---|---|---|---|---|" : "|---|---|---|---|");
+      out.push("", dev ? "| Action | Kind | Leads to | Shown when | Seen | Code |" : "| Action | Kind | Leads to | Shown when | Seen |", dev ? "|---|---|---|---|---|---|" : "|---|---|---|---|---|");
       for (const a of r.actions) {
         const leads = [a.leadsTo.screenTitle ? `screen ${a.leadsTo.screenTitle}` : "", a.leadsTo.dialog ? `dialog ${a.leadsTo.dialog}` : "", dev && a.leadsTo.api ? a.leadsTo.api.map((x) => `\`${x}\``).join(", ") : !dev && a.leadsTo.api && !a.leadsTo.screenTitle ? "the system" : ""].filter(Boolean).join("; ");
-        const cells = [esc(a.label), a.kind, esc(leads || "—"), a.condition ? (dev ? `\`${esc(a.condition)}\`` : "on a condition") : "always"];
+        const cells = [esc(a.label), a.kind, esc(leads || "—"), a.condition ? (dev ? `\`${esc(a.condition)}\`` : "on a condition") : "always", seenWords(a)];
         if (dev) cells.push(a.code ? `\`${a.code}\`` : "");
         out.push(`| ${cells.join(" | ")} |`);
       }
@@ -326,5 +453,17 @@ export function screenMarkdown(m: ScreenModel, opts: { view?: "business" | "deve
   };
   for (const r of m.regions) region(r, 0);
   if (!m.regions.length) out.push("", "_No component of this screen was found in the code (it was seen only in the running app)._");
+  const runs = m.runs;
+  if (runs.recordedOnly.length) {
+    out.push("", "**Done here in recordings, not found in the code:**", "", "| Action | Where | Times |", "|---|---|---|");
+    for (const x of runs.recordedOnly) out.push(`| ${esc(x.label)} | ${esc(x.where)} | ${x.times} |`);
+  }
+  if (runs.tabs.length) out.push("", `**Tabs, in the order people used them:** ${runs.tabs.join(", ")}.`);
+  if (runs.steps.length) out.push("", `**Steps, in the order people went through them:** ${runs.steps.map((s, i) => `${i + 1}. ${s}`).join("; ")}.`);
+  if (runs.paths.length > 1 || (runs.paths[0] && runs.paths[0].actions.length > 1)) {
+    out.push("", "**How people went through it** (each different way is a possible variant):", "");
+    for (const p of runs.paths) out.push(`- ${p.actions.map(esc).join(" › ")} (${p.runs === 1 ? "1 recording" : `${p.runs} recordings`})`);
+  }
+  if (!runs.recordings && !runs.tests && m.regions.length) out.push("", "_Not recorded yet: the parts and actions above come from the code only._");
   return out.join("\n");
 }

@@ -225,7 +225,8 @@ test("linking: steps land on pages, the current page's actions and APIs; TestCas
   const flow = drafts.find((d) => d.type === "UserFlow");
   assert.equal(flow.id, "FLOW-orders-create-an-order");
   assert.deepEqual(
-    flow.attrs.steps.map((s) => [s.kind, s.page ?? s.interaction ?? s.endpoint ?? (s.unmatched ? "?" : "")]),
+    // an action keeps the screen it was on too (the screen model): here, what it acted on
+    flow.attrs.steps.map((s) => [s.kind, (/^(open|see)$/.test(s.kind) ? s.page : undefined) ?? s.interaction ?? s.endpoint ?? (s.unmatched ? "?" : "")]),
     [
       ["open", "PAGE-orders"],
       ["click", "INT-orders-click-new"],

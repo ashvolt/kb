@@ -39,19 +39,19 @@ export const STEP_VERSIONS = {
   /** verify --critique: second model checking machine-written text */
   critique: "1.2.1",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "3.7.0",
+  docs: "3.8.0",
   /** process: the process flow of each feature, from the code, marked by recordings, tests, rules and people */
   process: "1.0.0",
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
   sections: "2.0.0",
   /** studio: the browser editor */
-  studio: "1.13.0",
+  studio: "1.14.0",
   /** discover -p runtime: crawling the running app (pages, calls, links, menu and header, local screenshots) */
   crawl: "2.0.0",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */
-  record: "2.5.3",
+  record: "2.6.0",
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */
-  journeys: "3.1.0",
+  journeys: "3.2.0",
   /** kbx journeys generate: Playwright journey tests from the KB, every name checked against it */
   "journeys-generate": "1.5.1",
   /** kbx connect, map, watch, group, ask, book and status: the steps of building a KB, and where each stands */
