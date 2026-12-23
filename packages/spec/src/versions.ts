@@ -27,21 +27,21 @@ export const STEP_VERSIONS = {
   /** services: the codebases a repo holds (any language or layout), their roles, deployment and connections */
   services: "1.3.0",
   /** discover --enrich / enrich: page summaries */
-  enrich: "1.3.0",
+  enrich: "1.4.0",
   /** enrich: use cases, overview, component "How it works" */
-  narratives: "1.2.0",
+  narratives: "1.3.0",
   /** discover -p glossary: the product's words, defined for new readers */
-  glossary: "1.0.0",
+  glossary: "1.1.0",
   /** intake: BRDs, PRDs, notes, PDFs -> business pages */
   intake: "1.4.0",
   /** verify: evidence checks, thread, probe */
   verify: "2.0.0",
   /** verify --critique: second model checking machine-written text */
-  critique: "1.2.0",
+  critique: "1.2.1",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "3.3.0",
+  docs: "3.4.0",
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
-  sections: "1.2.0",
+  sections: "2.0.0",
   /** studio: the browser editor */
   studio: "1.10.1",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */
@@ -53,7 +53,7 @@ export const STEP_VERSIONS = {
   /** kbx connect, map, watch, group, ask, book and status: the steps of building a KB, and where each stands */
   steps: "1.1.0",
   /** kbx understand: a model reads the code of each workflow; claims with file and lines, each checked against the code */
-  understand: "1.0.0",
+  understand: "1.1.0",
   /** kbx sla: the speed report from the recordings (levels, causes, fixes, decisions) */
   sla: "1.0.0",
   /** kbx debt: the technical debt report from the code (packages, files, circles, copies, notes, tests) */

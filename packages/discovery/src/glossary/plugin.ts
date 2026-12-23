@@ -4,7 +4,7 @@ import path from "node:path";
 import { getAutoBlock, makeId, type KbNode, type NodeDraft } from "@kbx/spec";
 import { cacheId, concurrencyOf, mapPool, type LlmProvider } from "@kbx/llm";
 import { definePlugin, type DiscoveryContext, type DiscoveryResult } from "../plugin.js";
-import { VOICE, voiceProblem } from "../voice.js";
+import { VOICE, readStyle, styleNote, voiceProblem } from "../voice.js";
 
 /**
  * The product's glossary: the words of the domain, each defined in one or two plain sentences for people new
@@ -165,6 +165,8 @@ export const glossaryPlugin = definePlugin({
     if (!llm) warnings.push("llm.routes.generate is not set: no new glossary words are defined; those defined before are kept");
 
     const dir = path.join(ctx.workDir, "glossary");
+    const style = styleNote(await readStyle(ctx.kb.root));
+    const system = style ? `${SYSTEM}\n\n${style}` : SYSTEM;
     let done = 0;
     let missing = 0;
     const drafts: NodeDraft[] = [];
@@ -181,11 +183,11 @@ export const glossaryPlugin = definePlugin({
       if (!llm) return kept();
       const prompt = `Word: ${c.title}\n\n<facts>\n${c.facts}\n</facts>\n\nWrite the glossary entry now, as JSON.`;
       try {
-        let r = await cached(llm, prompt, dir, c.title);
+        let r = await cached(llm, system, prompt, dir, c.title);
         if ("problem" in r || r.voice) {
           const why = "problem" in r ? r.problem : r.voice!;
           const again = `${prompt}\n\nYour previous answer was refused (${why}). Write the corrected answer now, as JSON.`;
-          const second = await cached(llm, again, dir, c.title);
+          const second = await cached(llm, system, again, dir, c.title);
           // code names left after the second try: the definition is still used
           if (!("problem" in second) || "problem" in r) r = second;
         }
@@ -221,12 +223,12 @@ function draftOf(c: TermCandidate, id: string, definition: string, synonyms: str
   };
 }
 
-async function cached(llm: LlmProvider, prompt: string, dir: string, title: string): Promise<ReturnType<typeof checkTerm>> {
-  const key = createHash("sha1").update(`${GLOSSARY_PROMPT_VERSION}\n${cacheId(llm)}\n${SYSTEM}\n${prompt}`).digest("hex").slice(0, 20);
+async function cached(llm: LlmProvider, system: string, prompt: string, dir: string, title: string): Promise<ReturnType<typeof checkTerm>> {
+  const key = createHash("sha1").update(`${GLOSSARY_PROMPT_VERSION}\n${cacheId(llm)}\n${system}\n${prompt}`).digest("hex").slice(0, 20);
   const file = path.join(dir, `${key}.txt`);
   let raw = await readFile(file, "utf8").catch(() => undefined);
   if (raw === undefined) {
-    raw = await llm.complete({ system: SYSTEM, prompt, maxTokens: 400 });
+    raw = await llm.complete({ system, prompt, maxTokens: 400 });
     await mkdir(dir, { recursive: true });
     await writeFile(file, raw);
   }

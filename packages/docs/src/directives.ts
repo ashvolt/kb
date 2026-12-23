@@ -437,10 +437,28 @@ function fill(ctx: DirectiveCtx, spec: Spec): string {
   const text = fillText(target, f.key, f.heading);
   const where = `${ctx.link(target)}, section "${f.heading}"`;
   if (!text) return `_TBD: not written yet. Run \`kbx book\` (needs a model), or write it on ${where}._`;
-  if (!isTbd(text)) return text;
+  if (!isTbd(text)) return rebaseLinks(text, target, ctx);
   const owners = ctx.g.out(target.fm.id, "owned_by");
   const owner = owners.length ? owners.map(ctx.link).join(", ") : target.fm.owner;
   return `${text}${owner ? ` Owner: ${owner}.` : ""}`;
+}
+
+/**
+ * A section's links to KB pages (its citations) are relative to the page it is written on: in a document
+ * they point where the document's own links to those pages do. Links to pages not in the KB stay as written.
+ */
+function rebaseLinks(text: string, from: KbNode, ctx: DirectiveCtx): string {
+  const dir = from.path.includes("/") ? from.path.slice(0, from.path.lastIndexOf("/")) : "";
+  return text.replace(/\]\(((?![a-z]+:|#|\/)[^)\s]+\.md)\)/gi, (m, rel: string) => {
+    const parts: string[] = dir ? dir.split("/") : [];
+    for (const p of rel.split("/")) {
+      if (p === "..") parts.pop();
+      else if (p !== ".") parts.push(p);
+    }
+    const n = ctx.g.nodes.find((x) => x.path === parts.join("/"));
+    const to = n ? ctx.link(n).match(/\]\(([^)]*)\)$/)?.[1] : undefined;
+    return to ? `](${to})` : m;
+  });
 }
 
 const HOST_KEYS = new Set(["github", "gitlab", "azure", "bitbucket", "git", "confluence"]);

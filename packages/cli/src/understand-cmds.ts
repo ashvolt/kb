@@ -30,10 +30,10 @@ export function registerUnderstandCommand(program: Command) {
     .command("understand [ids...]")
     .description("step 5: a model reads the code of each workflow of the approved capabilities; every claim names its file and lines, and is checked")
     .option("--proposed", "proposed capabilities too, not only approved ones")
-    .option("--max-lines <n>", "lines of code shown per workflow", "700")
+    .option("--max-lines <n>", "lines of code shown per workflow (default 700; Kiro 1500; or discovery.options.understand.maxLines)")
     .option("--no-critic", "skip the second model that drops claims their lines do not support")
     .option("--json", "print the result as JSON")
-    .action(async (ids: string[], o: { proposed?: boolean; maxLines: string; critic: boolean; json?: boolean }) => {
+    .action(async (ids: string[], o: { proposed?: boolean; maxLines?: string; critic: boolean; json?: boolean }) => {
       const cfg = await loadConfig();
       const router = llmRouter(cfg);
       const llm = router.for("code") ?? router.for("summarize");
@@ -48,7 +48,9 @@ export function registerUnderstandCommand(program: Command) {
       const workRel = path.relative(cfg.repoAbs, cfg.workAbs).replace(/\\/g, "/");
       const exclude = [...(st.exclude ?? []), ...[kbRel, workRel].filter((r) => r && !r.startsWith("..")).map((r) => `${r}/**`)];
       const previous = await readUnderstanding(cfg);
-      const maxLines = Math.max(50, Math.min(5000, Number(o.maxLines) || 700));
+      // Kiro's models read much more at once: more of each workflow's code by default
+      const own = (cfg.discovery.options.understand ?? {}) as { maxLines?: unknown };
+      const maxLines = Math.max(50, Math.min(5000, Number(o.maxLines) || Number(own.maxLines) || (llm.service === "kiro" ? 1500 : 700)));
       const store = new KbStore(cfg.kbAbs);
       const r = await understand({
         store,

@@ -1,4 +1,4 @@
-import { getAutoBlock, type KbNode, type NodeType } from "@kbx/spec";
+import { getAutoBlock, readManifest, type KbNode, type NodeType } from "@kbx/spec";
 
 /**
  * Who a piece of writing is for. Business pages (what people can do, the screens they use, the words of the
@@ -112,4 +112,76 @@ export function glossaryNote(text: string, glossary: GlossaryTerm[]): string {
 }
 
 /** The system prompt for a writer: its own rules, then the readers' voice. */
-export const withVoice = (system: string, audience: Audience) => `${system}\n\n${VOICE[audience]}`;
+/** The system prompt with what its readers need, and the team's house style when there is one. */
+export const withVoice = (system: string, audience: Audience, style?: DocStyle) => [system, VOICE[audience], styleNote(style)].filter(Boolean).join("\n\n");
+
+// ---------------------------------------------------------------------------- house style (kb.yaml style:)
+
+/** How the team writes, from `style:` in kb.yaml; every writer follows it. */
+export interface DocStyle {
+  /** british (or uk, en-gb) / american (or us, en-us); any other value is passed on as written. */
+  spelling?: string;
+  /** formal / plain, or a few words of your own. */
+  tone?: string;
+  /** Words to use instead of others: { customer: client } writes "client", never "customer". */
+  prefer?: Record<string, string>;
+  /** Words never to use. */
+  avoid?: string[];
+  /** Anything else, in a sentence or two. */
+  notes?: string;
+}
+
+const SPELLING: Record<string, string> = { british: "British English spelling (organise, colour, licence)", uk: "British English spelling (organise, colour, licence)", "en-gb": "British English spelling (organise, colour, licence)", american: "American English spelling (organize, color, license)", us: "American English spelling (organize, color, license)", "en-us": "American English spelling (organize, color, license)" };
+const TONE: Record<string, string> = { formal: "a formal tone: complete sentences, no contractions, no casual words", plain: "a plain, friendly tone: short everyday words, as you would explain it to a colleague" };
+
+/** The style as read from kb.yaml, only its well-formed parts. */
+export function styleOf(raw: unknown): DocStyle | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const s: DocStyle = {};
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+  if (str(r.spelling)) s.spelling = str(r.spelling);
+  if (str(r.tone)) s.tone = str(r.tone);
+  if (str(r.notes)) s.notes = str(r.notes)!.slice(0, 600);
+  if (r.prefer && typeof r.prefer === "object") {
+    const p = Object.entries(r.prefer as Record<string, unknown>).filter(([k, v]) => k.trim() && str(v)).slice(0, 40);
+    if (p.length) s.prefer = Object.fromEntries(p.map(([k, v]) => [k.trim(), str(v)!]));
+  }
+  if (Array.isArray(r.avoid)) {
+    const a = r.avoid.map(str).filter((x): x is string => !!x).slice(0, 40);
+    if (a.length) s.avoid = a;
+  }
+  return Object.keys(s).length ? s : undefined;
+}
+
+/** The style as instructions for a writer; empty when there is none. */
+export function styleNote(s?: DocStyle): string {
+  if (!s) return "";
+  const lines: string[] = [];
+  if (s.spelling) lines.push(`- Spelling: ${SPELLING[s.spelling.toLowerCase()] ?? s.spelling}.`);
+  if (s.tone) lines.push(`- Write in ${TONE[s.tone.toLowerCase()] ?? `this tone: ${s.tone}`}.`);
+  for (const [from, to] of Object.entries(s.prefer ?? {})) lines.push(`- Say "${to}", never "${from}".`);
+  if (s.avoid?.length) lines.push(`- Never use these words: ${s.avoid.map((w) => `"${w}"`).join(", ")}.`);
+  if (s.notes) lines.push(`- ${s.notes}`);
+  return lines.length ? `House style of this team (follow it; the facts' own names stay as written):\n${lines.join("\n")}` : "";
+}
+
+const wordRe = (w: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(s|es)?(?=$|[^\\p{L}\\p{N}])`, "iu");
+
+/** Words the style rules out, found in a text (names of KB pages excepted): undefined when it follows the style. */
+export function styleProblem(text: string, s?: DocStyle, allowed: Iterable<string> = []): string | undefined {
+  if (!s) return undefined;
+  const names = [...allowed].map((a) => a.toLowerCase());
+  // a page's own name may hold a ruled-out word ("Customer portal"): take the names out first
+  let t = text;
+  for (const n of names) if (n) t = t.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), " ");
+  const found: string[] = [];
+  for (const [from, to] of Object.entries(s.prefer ?? {})) if (wordRe(from).test(t)) found.push(`"${from}" (say "${to}")`);
+  for (const w of s.avoid ?? []) if (wordRe(w).test(t)) found.push(`"${w}"`);
+  return found.length ? `words the house style rules out: ${found.slice(0, 6).join(", ")}` : undefined;
+}
+
+/** The house style in the KB's kb.yaml (`style:`), if any. */
+export async function readStyle(kbRoot: string): Promise<DocStyle | undefined> {
+  return styleOf(await readManifest(kbRoot).then((m) => m?.style, () => undefined));
+}

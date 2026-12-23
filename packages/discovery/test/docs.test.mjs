@@ -5,8 +5,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { KbStore, getAutoBlock, reconcile, writeManifest } from "@kbx/spec";
-import { checkAnswer, docsPlugin, readRepoFacts, runDiscovery, stackTable, writtenSections } from "../dist/index.js";
+import { KbStore, getAutoBlock, readManifest, reconcile, writeManifest } from "@kbx/spec";
+import { generateDocs } from "@kbx/docs";
+import { checkAnswer, docsLimits, docsPlugin, readRepoFacts, runDiscovery, stackTable, styleNote, styleOf, styleProblem, withVoice, withoutCitations, writtenSections } from "../dist/index.js";
 
 const BRD = `# Orders BRD
 
@@ -70,9 +71,11 @@ const ANSWERS = {
   "Business value": { text: "Saves 250000 EUR a year.", quotes: ["The goal is to cut order handling time to 3 minutes by June 2027."] },
   "Out of scope": { items: ["Returns and exchanges"], quotes: ["Returns and exchanges are out of scope for this phase."] },
   "Decision needed": { missing: "Who must approve the project." },
-  "Proposed solution": { text: "Customers cancel an order on the Orders page, which sends the cancel request." },
-  "Key design choices": { items: ["Angular frontend with an Express API", "PostgreSQL through node-postgres"] },
+  // each statement cites the facts it comes from, by their labels
+  "Proposed solution": (p) => ({ text: `Customers cancel an order on the Orders page ${label(p, 'Feature "Cancel an order"')}. It sends the cancel request.${label(p, 'Feature "Cancel an order"')}` }),
+  "Key design choices": (p) => ({ items: [`Angular frontend with an Express API ${label(p, "Frontend: Angular")}`, `PostgreSQL through node-postgres ${label(p, "node-postgres")}`] }),
 };
+const label = (prompt, fact) => prompt.match(new RegExp(`(\\[[KC]\\d+\\])[^\\n]*${fact.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))?.[1] ?? "";
 
 function fakeLlm() {
   const calls = [];
@@ -83,7 +86,8 @@ function fakeLlm() {
     complete: async ({ prompt }) => {
       const section = prompt.match(/^Section: (.+)$/m)?.[1];
       calls.push(section);
-      return "```json\n" + JSON.stringify(ANSWERS[section] ?? { missing: "not stated" }) + "\n```";
+      const a = ANSWERS[section];
+      return "```json\n" + JSON.stringify((typeof a === "function" ? a(prompt) : a) ?? { missing: "not stated" }) + "\n```";
     },
   };
   return { calls, router: { for: (t) => (t === "generate" ? provider : undefined) } };
@@ -127,7 +131,12 @@ test("docs plugin: grounded sections, refused inventions, TBD + questions, stack
     assert.match(block(cap, "doc-value"), /^_TBD: the model's last answer was refused \(states 250000/);
     assert.match(block(cap, "doc-scope-out"), /^- Returns and exchanges/);
     assert.match(block(cap, "doc-decision"), /^_TBD: the sources do not say who must approve the project\._$/);
-    assert.match(block(cap, "doc-solution"), /^Customers cancel an order on the Orders page/);
+    assert.match(block(cap, "doc-solution"), /^Customers cancel an order on the Orders page \(\[Cancel an order\]\(\.\.\/\.\.\/functional\/features\/FEAT-cancel-an-order\.md\)\)\. It sends the cancel request \(\[Cancel an order\]/);
+    assert.match(block(cap, "doc-solution"), /each statement links to what it comes from/);
+    // in the document the links point where the document's own links to those pages do
+    await generateDocs({ store, manifest: await readManifest(store.root) });
+    const brief = await readFile(store.abs("_docs/capabilities/CAP-order-management/brief.md"), "utf8");
+    assert.match(brief, /on the Orders page \(\[Cancel an order\]\(\.\.\/\.\.\/\.\.\/functional\/features\/FEAT-cancel-an-order\.md\)\)\./);
     assert.deepEqual(cap.fm.attrs.docQuestions, ["Business value (Order management): The value with numbers.", "Decision needed (Order management): What decision is needed."]);
     assert.equal(cap.fm.status, "draft", "the page's status is not the sections' to change");
     assert.ok(cap.body.indexOf("## Problem") < cap.body.indexOf("## Notes"), "sections go above the human Notes");
@@ -136,7 +145,7 @@ test("docs plugin: grounded sections, refused inventions, TBD + questions, stack
     const stack = getAutoBlock(prd.body, "stack");
     assert.match(stack, /\| Frontend \| Angular \| 19\.1\.0 \| `package\.json` \|/);
     assert.match(stack, /\| Database access \| node-postgres \(pg\) \| 8\.13\.0 \|/);
-    assert.match(block(prd, "doc-tdd-design"), /^- Angular frontend with an Express API/);
+    assert.match(block(prd, "doc-tdd-design"), /^- Angular frontend with an Express API$/m, "business readers get no file names as citations");
 
     // the second run asks again only where the last answer was refused; hand edits are kept
     const edited = cap.body.replace("The sales desk re-keys every web order", "Sales staff re-key each web order");
@@ -220,4 +229,47 @@ test("repo facts: stack and config key names, never values or .env", async () =>
   } finally {
     await done();
   }
+});
+
+test("citations: every statement cites a fact; unknown labels refused; links to the pages", () => {
+  const fill = { key: "solution", heading: "Solution", ask: "x", from: "kb", of: "this", format: "prose", cues: [] };
+  const page = { fm: { id: "FEAT-cancel", title: "Cancel an order" }, path: "business/features/FEAT-cancel.md" };
+  const facts = '- [K1] Feature "Cancel an order": Customers cancel an order on the Orders page.\n- [C1] Frontend: Angular (package.json)';
+  const cite = { refs: new Map([["K1", { node: page }], ["C1", { file: "package.json" }]]), from: "business/capabilities/CAP-x.md", audience: "business" };
+  // a label after the full stop belongs to its sentence; several labels in one bracket
+  const ok = checkAnswer('{"text":"Customers cancel an order on the Orders page. [K1]"}', fill, facts, 0.8, cite);
+  assert.match(ok.text, /^Customers cancel an order on the Orders page \(\[Cancel an order\]\(\.\.\/features\/FEAT-cancel\.md\)\)\./);
+  assert.match(checkAnswer('{"text":"Customers cancel an order [K1, K9]."}', fill, facts, 0.8, cite).problem, /cites \[K9\], which is not one of the facts/);
+  // strict first: a sentence without a source is refused; the second answer drops it
+  assert.match(checkAnswer('{"text":"Customers cancel an order [K1]. Refunds are instant."}', fill, facts, 0.8, cite).problem, /1 of its 2 sentences cite no fact/);
+  const lenient = checkAnswer('{"text":"Customers cancel an order [K1]. Refunds are instant."}', fill, facts, 0.8, { ...cite, lenient: true });
+  assert.doesNotMatch(lenient.text, /Refunds/);
+  assert.match(checkAnswer('{"text":"Customers cancel an order."}', fill, facts, 0.8, { ...cite, lenient: true }).problem, /cites no fact/);
+  // a label's digits are not a number the facts must hold
+  assert.ok(checkAnswer('{"items":["Cancel an order [K1]"]}', { ...fill, format: "list" }, facts, 0.8, cite).text);
+  // file citations: shown to developers only
+  const tech = checkAnswer('{"items":["Angular frontend [C1]"]}', { ...fill, from: "code", format: "list" }, facts, 0.8, { ...cite, audience: "technical" });
+  assert.match(tech.text, /^- Angular frontend \(`package\.json`\)$/m);
+  assert.match(checkAnswer('{"items":["Angular frontend [C1]"]}', { ...fill, from: "code", format: "list" }, facts, 0.8, cite).text, /^- Angular frontend$/m);
+  assert.equal(withoutCitations("Customers cancel an order (`a.ts`, [Cancel an order](../features/FEAT-cancel.md))."), "Customers cancel an order.");
+});
+
+test("house style and limits", () => {
+  const style = styleOf({ spelling: "uk", tone: "formal", prefer: { customer: "client", "": "x" }, avoid: ["simply", 3], notes: "Short sentences." });
+  assert.deepEqual(style, { spelling: "uk", tone: "formal", notes: "Short sentences.", prefer: { customer: "client" }, avoid: ["simply"] });
+  assert.equal(styleOf({}), undefined);
+  const note = styleNote(style);
+  assert.match(note, /British English spelling/);
+  assert.match(note, /formal tone/);
+  assert.match(note, /Say "client", never "customer"/);
+  assert.match(note, /Never use these words: "simply"/);
+  assert.match(withVoice("SYSTEM", "business", style), /^SYSTEM\n\n[\s\S]*House style of this team/);
+  assert.doesNotMatch(withVoice("SYSTEM", "business"), /House style/);
+  assert.match(styleProblem("Customers simply cancel.", style), /"customer" \(say "client"\), "simply"/);
+  assert.equal(styleProblem("Clients cancel on the Customer portal.", style, ["Customer portal"]), undefined, "a page's own name may hold the word");
+  assert.equal(styleProblem("Customers cancel.", undefined), undefined);
+
+  assert.deepEqual(docsLimits(), { facts: 10000, perKind: 60, answerTokens: 1200 });
+  assert.deepEqual(docsLimits({}, { service: "kiro" }), { facts: 30000, perKind: 150, answerTokens: 2000 });
+  assert.deepEqual(docsLimits({ maxFacts: 50000, perKind: 1, answerTokens: "x" }, { service: "kiro" }), { facts: 50000, perKind: 5, answerTokens: 2000 });
 });

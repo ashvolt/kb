@@ -5,7 +5,7 @@ import { createInterface } from "node:readline/promises";
 import { Command, Option } from "commander";
 import pc from "picocolors";
 import { KbIndex, KbStore, SPEC_VERSION, checkKb, checkSpecCompat, readManifest, writeManifest, type KbNode, type Manifest, type ReconcileReport } from "@kbx/spec";
-import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, writeUseCases, writeOverview, writeComponentSpecs, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery, debugLog, writtenSections } from "@kbx/discovery";
+import { BUILTIN_PLUGINS, INTAKE_PLUGIN_ID, INTERVIEW_FILE, SOURCES_DIR, applyInterview, enrichSummaries, writeUseCases, writeOverview, writeComponentSpecs, openQuestions, readAnswers, recordAnswer, resolveChoices, runtimeBrowser, extractText, kindOf, loadPlugin, runDiscovery, debugLog, writtenSections, docsLimits, type DocsOptions } from "@kbx/discovery";
 import { docsOf, fillGaps, generateDocs, layoutDir, listLayouts, listTemplates } from "@kbx/docs";
 import { LLM_TASKS, ollamaModels, pickLocalModel } from "@kbx/llm";
 import { llmRouter } from "./llm.js";
@@ -210,7 +210,9 @@ program
     const baseUrl = typeof o.probe === "string" ? o.probe : o.probe ? runtimeOpts.baseUrl : undefined;
     if (o.probe && !baseUrl) fail("--probe needs a URL, or discovery.options.runtime.baseUrl in kbx.config.json");
     const critique = !!(o.critique || o.strictCritique);
-    const written = critique ? await writtenSections({ kb: store, repo: cfg.repoAbs, workDir: cfg.workAbs }) : undefined;
+    // the critic checks each section against the facts its writer saw: the same limits
+    const writer = critique ? (() => { try { return llmRouter(cfg).for("generate"); } catch { return undefined; } })() : undefined;
+    const written = critique ? await writtenSections({ kb: store, repo: cfg.repoAbs, workDir: cfg.workAbs, limits: docsLimits((cfg.discovery.options.docs ?? {}) as DocsOptions, writer) }) : undefined;
     for (const w of written?.warnings ?? []) console.error(`warning: ${w}`);
     const r = await verifyKb({
       kb: store,

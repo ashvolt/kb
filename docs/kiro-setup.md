@@ -707,7 +707,30 @@ Each answer is checked before it is written. An answer that names a screen, butt
 
 Each page is written for its readers. Business pages (capabilities, features, workflows, screens, the BRD and the book) are for people who never saw the code, so an answer with class, file, table or column names, API paths or HTTP methods is asked for once more. Pages about the code (components, APIs, data, modules, the TDD) name things exactly, for developers.
 
-A KB written before `kbx version` listed glossary 1.0.0: the prompts changed, so `kbx book` writes the BRD and TDD sections again. To write the summaries again in the new voice too: `kbx book --force-enrich` (a few hundred Kiro calls).
+**Every statement names its source.** Each sentence of a BRD or TDD section written from the KB ends with links to the KB pages it comes from, for example "Signers get an email when a document is sent ([Send document](...))." TDD sections also name the config files. kbx checks the links before it writes. A link to something the writer was not shown refuses the answer. A sentence with no source is refused the first time, and dropped if the second answer still has one. In the documents and on Confluence, the links open those pages.
+
+**Your house style (optional).** Add it to `kb\kb.yaml` and every writer follows it: summaries, sections, overview, use cases and the glossary:
+
+```yaml
+style:
+  spelling: british          # or american
+  tone: formal               # or plain, or a few words of your own
+  prefer: { customer: client }   # always "client", never "customer"
+  avoid: [simply, obviously]
+  notes: "Short sentences. Name the role, not 'the user'."
+```
+
+An answer that uses a word you ruled out is asked for once more. Names of pages that hold the word, such as a "Customer portal" screen, stay as they are. After you change the style, run `kbx book` (sections) and `kbx book --force-enrich` (summaries).
+
+**More for Kiro.** With Kiro, each section's writer gets up to 30000 characters of facts and 150 pages of a kind (other models: 10000 and 60), and `kbx understand` shows 1500 lines of each workflow (other models: 700). If the sections on a big application still miss screens or rules, raise the limits in `kbx.config.json`:
+
+```json
+"discovery": { "options": { "docs": { "maxFacts": 60000, "perKind": 300 }, "understand": { "maxLines": 3000 } } }
+```
+
+Larger limits make each call slower and use more of your Kiro allowance.
+
+A KB written before `kbx version` listed sections 2.0.0: the prompts changed, so `kbx book` writes the BRD and TDD sections again. To write the summaries again in the new voice too: `kbx book --force-enrich` (a few hundred Kiro calls).
 
 If the step stops partway (a timeout, a usage limit), run the same command again. Answers already received are cached and not asked for again.
 

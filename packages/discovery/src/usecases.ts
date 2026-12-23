@@ -4,7 +4,7 @@ import { concurrencyOf, mapPool, type LlmProvider } from "@kbx/llm";
 import { normalizeRoutePath } from "./static/facts.js";
 import type { Draft } from "./static/derive.js";
 import { componentSpecLines } from "./static/render.js";
-import { glossaryNote, glossaryOf, withVoice } from "./voice.js";
+import { glossaryNote, glossaryOf, readStyle, styleNote, withVoice } from "./voice.js";
 
 /**
  * Generator steps for documents: a use case per feature (actor, preconditions, main flow,
@@ -144,11 +144,14 @@ async function step(
   n: KbNode,
   block: string,
   heading: string,
-  system: string,
+  baseSystem: string,
   facts: string,
   maxTokens: number,
   accept: (raw: string) => string,
 ) {
+  // the team's house style (kb.yaml style:), for every narrative
+  const style = styleNote(await readStyle(o.store.root));
+  const system = style ? `${baseSystem}\n\n${style}` : baseSystem;
   // the product's words its facts use, as the glossary defines them: the same word for the same thing on every page
   const words = o.nodes ? glossaryNote(facts, glossaryOf(o.nodes)) : "";
   const prompt = words ? `${facts}\n\n${words}` : facts;

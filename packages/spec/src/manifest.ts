@@ -19,6 +19,8 @@ export const ManifestSchema = z
     docs: z.array(z.string()).default([...BUILTIN_DOCS]),
     /** Documentation trees generated as views over the KB, e.g. ["sdlc"] → kb/_sdlc/. */
     layouts: z.array(z.string()).default([]),
+    /** How the team writes (spelling, tone, prefer, avoid, notes): every writer follows it. */
+    style: z.record(z.string(), z.unknown()).optional(),
   })
   .loose()
   .refine((m) => m.view === "as-is" || !!m.baseline, { message: "a to-be view needs `baseline` (path to the as-is KB)" });

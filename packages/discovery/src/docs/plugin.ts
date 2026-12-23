@@ -10,7 +10,7 @@ import { chunkText, extractText } from "../intake/text.js";
 import { quoteSupport } from "../intake/extract.js";
 import { INTERVIEW_FILE } from "../interview/interview.js";
 import { readRepoFacts, stackTable, type RepoFacts } from "./repo.js";
-import { glossaryNote, glossaryOf, voiceProblem, withVoice, type Audience, type GlossaryTerm } from "../voice.js";
+import { glossaryNote, glossaryOf, readStyle, styleProblem, voiceProblem, withVoice, type Audience, type DocStyle, type GlossaryTerm } from "../voice.js";
 
 /**
  * Document sections (spec §6.3). The templates in the manifest declare, with `fill` blocks, the sections
@@ -28,7 +28,7 @@ import { glossaryNote, glossaryOf, voiceProblem, withVoice, type Audience, type 
 
 export const DOCS_PLUGIN_ID = "discovery.docs";
 /** Part of every block's input hash: bump when a prompt or check changes, so blocks are rewritten. */
-export const DOCS_PROMPT_VERSION = "docs-2";
+export const DOCS_PROMPT_VERSION = "docs-3";
 
 export interface DocsOptions {
   /** Templates to read fills from (default: the manifest's docs). */
@@ -37,11 +37,56 @@ export interface DocsOptions {
   force?: boolean;
   /** Quote support needed for a source quote, 0..1 (default 0.8, as intake). */
   minSupport?: number;
+  /** Characters of facts a section's writer is given (default 10000; Kiro 30000). */
+  maxFacts?: number;
+  /** Pages of one kind listed in a section's facts (default 60; Kiro 150). */
+  perKind?: number;
+  /** Most tokens of one answer (default 1200; Kiro 2000). */
+  answerTokens?: number;
+}
+
+/** How much a section's writer is given and may answer. */
+export interface DocsLimits {
+  facts: number;
+  perKind: number;
+  answerTokens: number;
+}
+
+/** The limits from the options, else the defaults: larger for Kiro, whose models read much more at once. */
+export function docsLimits(o: Pick<DocsOptions, "maxFacts" | "perKind" | "answerTokens"> = {}, llm?: Pick<LlmProvider, "service">): DocsLimits {
+  const big = llm?.service === "kiro";
+  const num = (v: unknown, d: number, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : d);
+  return { facts: num(o.maxFacts, big ? 30_000 : 10_000, 2_000, 200_000), perKind: num(o.perKind, big ? 150 : 60, 5, 1_000), answerTokens: num(o.answerTokens, big ? 2_000 : 1_200, 300, 8_000) };
+}
+
+/** What a fact's label stands for: a KB page, or a config file of the repository. */
+export type FactRef = { node: KbNode } | { file: string };
+
+/** Labelled facts: the text the writer sees, and what each label ([K3], [C1]) stands for. */
+interface Facts {
+  text: string;
+  refs: Map<string, FactRef>;
+}
+
+class Labels {
+  readonly refs = new Map<string, FactRef>();
+  private keys = new Map<string, string>();
+  private n = { K: 0, C: 0 };
+  label(r: FactRef): string {
+    const key = "node" in r ? `n:${r.node.fm.id}` : `f:${r.file}`;
+    let l = this.keys.get(key);
+    if (!l) {
+      const p = "node" in r ? "K" : "C";
+      l = `${p}${++this.n[p]}`;
+      this.keys.set(key, l);
+      this.refs.set(l, r);
+    }
+    return `[${l}]`;
+  }
 }
 
 const GUESS = /\b(likely|probably|presumably|possibly|perhaps|typically|it seems|appears to be|might be|could be)\b/i;
 const REFUSAL = /\b(as an ai|i cannot|i can't|i'm sorry|i am unable|language model)\b/i;
-const MAX_FACTS = 10_000;
 
 const SYSTEM_SOURCES = `You write one section of a business document about a software product, from excerpts of its source documents (BRDs, notes, meeting transcripts, interview answers).
 Use ONLY what the excerpts state. Never invent numbers, dates, names, teams, systems or reasons.
@@ -62,6 +107,7 @@ Answer with JSON only, one of:
 {"items": ["...", "..."]}     for a list section
 {"missing": "..."}            when the facts do not show what the section needs
 Rules:
+- Each fact starts with a label such as [K3]. End every sentence (in a list: every item) with the labels of the facts it comes from, before its full stop: "Signers get an email when a document is sent [K3][K7]." Use only the labels shown. A sentence no fact supports does not belong in the section.
 - Name a screen, API, tool, file or field only as the facts write it. Mention a number only if the facts contain it.
 - When the facts show a decision only in part, state that part; do not fill gaps with common practice.
 - Plain language, short sentences. No headings, code or markdown tables. No guessing words (likely, probably, typically).`;
@@ -106,6 +152,7 @@ export const docsPlugin = definePlugin({
     const corpus = await readCorpus(ctx, nodes, warnings);
     const claims = await readClaims(ctx.kb.root);
     const glossary = glossaryOf(nodes);
+    const style = await readStyle(ctx.kb.root);
 
     let llm: LlmProvider | undefined;
     try {
@@ -115,10 +162,11 @@ export const docsPlugin = definePlugin({
     }
     if (!llm && jobs.length) warnings.push("llm.routes.generate is not set: only the tech stack and TBD notes for sections no source covers are written; the rest need a model");
 
+    const limits = docsLimits(o, llm);
     let done = 0;
     const outcomes = await mapPool(jobs, llm ? concurrencyOf(llm) : 1, async (job): Promise<Outcome> => {
       ctx.progress?.(`docs: section ${++done}/${jobs.length} ${job.fill.heading} (${job.node.fm.title})`);
-      return writeSection(job, { g, repo, corpus, claims, llm, glossary, force: !!o.force, minSupport: o.minSupport ?? 0.8 });
+      return writeSection(job, { g, repo, corpus, claims, llm, glossary, style, limits, force: !!o.force, minSupport: o.minSupport ?? 0.8 });
     });
 
     // ---- drafts: every page with sections, so its open questions are kept current
@@ -187,9 +235,13 @@ async function collectJobs(kb: KbStore, g: Graph, only: string[] | undefined, wa
 }
 
 /** What the writer of a section may use: the same facts for writing it and for checking it. */
-function factsFor(job: Job, env: { g: Graph; repo: RepoFacts; corpus: Corpus[]; claims?: Claims }): string {
+function factsFor(job: Job, env: { g: Graph; repo: RepoFacts; corpus: Corpus[]; claims?: Claims; limits: DocsLimits }): Facts {
   const { node, fill } = job;
-  return fill.from === "sources" ? sourceFacts(job, env.g, env.corpus) : fill.from === "kb" ? kbFacts(node, env.g, env.claims) : `${codeFacts(env.repo)}\n\n${kbFacts(node, env.g, env.claims)}`.trim();
+  const labels = new Labels();
+  if (fill.from === "sources") return { text: sourceFacts(job, env.g, env.corpus, env.limits), refs: labels.refs };
+  const kb = kbFacts(node, env.g, env.claims, env.limits, labels);
+  const text = fill.from === "kb" ? kb : `${codeFacts(env.repo, env.limits, labels)}\n\n${kb}`.trim();
+  return { text, refs: labels.refs };
 }
 
 /** Capability id -> what kbx understand checked in its code (plain sentences). */
@@ -215,7 +267,7 @@ export interface WrittenSection {
  * The model-written document sections in the KB (not TBD, not edited by a person), each with the facts
  * its writer was given: what `kbx verify --critique` checks them against.
  */
-export async function writtenSections(o: { kb: KbStore; repo: string; workDir: string; templates?: string[] }): Promise<{ sections: WrittenSection[]; warnings: string[] }> {
+export async function writtenSections(o: { kb: KbStore; repo: string; workDir: string; templates?: string[]; limits?: DocsLimits }): Promise<{ sections: WrittenSection[]; warnings: string[] }> {
   const warnings: string[] = [];
   const { nodes } = await o.kb.loadAll();
   const g = new Graph(nodes);
@@ -230,8 +282,8 @@ export async function writtenSections(o: { kb: KbStore; repo: string; workDir: s
   const sections = live.map(({ job, prev }) => ({
     node: job.node,
     fill: job.fill,
-    text: prev.text.replace(/\n+_(From the sources|Written by a model)[\s\S]*$/, "").trim(),
-    facts: factsFor(job, { g, repo, corpus, claims }),
+    text: withoutCitations(prev.text.replace(/\n+_(From the sources|Written by a model)[\s\S]*$/, "").trim()),
+    facts: factsFor(job, { g, repo, corpus, claims, limits: o.limits ?? docsLimits() }).text,
   }));
   return { sections, warnings };
 }
@@ -240,7 +292,7 @@ export async function writtenSections(o: { kb: KbStore; repo: string; workDir: s
 
 async function writeSection(
   job: Job,
-  env: { g: Graph; repo: RepoFacts; corpus: Corpus[]; claims?: Claims; llm?: LlmProvider; glossary?: GlossaryTerm[]; force: boolean; minSupport: number },
+  env: { g: Graph; repo: RepoFacts; corpus: Corpus[]; claims?: Claims; llm?: LlmProvider; glossary?: GlossaryTerm[]; style?: DocStyle; limits: DocsLimits; force: boolean; minSupport: number },
 ): Promise<Outcome> {
   const { node, fill } = job;
   const block = fillBlock(fill.key);
@@ -251,8 +303,8 @@ async function writeSection(
   const asIs = getAutoBlock(node.body, block);
   if (prev && prev.out !== hash(prev.text)) return { job, status: "kept", why: "edited by hand", content: asIs };
 
-  const facts = factsFor(job, env);
-  const system = withVoice(fill.from === "sources" ? SYSTEM_SOURCES : SYSTEM_KB, job.audience);
+  const { text: facts, refs } = factsFor(job, env);
+  const system = withVoice(fill.from === "sources" ? SYSTEM_SOURCES : SYSTEM_KB, job.audience, env.style);
   const prompt = sectionPrompt(job, facts, env.glossary);
   const inputs = hash(`${DOCS_PROMPT_VERSION}\n${system}\n${prompt}`);
   // a TBD note says nothing new while its inputs are unchanged; its question still stands
@@ -267,20 +319,23 @@ async function writeSection(
   // no model: nothing to write; the document says the section is not written yet
   if (!env.llm) return { job, status: "skipped", content: asIs, question: stillTbd };
 
-  const check = (raw: string) => checkAnswer(raw, fill, facts, env.minSupport);
+  // the first answer must cite a fact in every sentence; the second may leave some out: those are dropped
+  const check = (raw: string, lenient = false) => checkAnswer(raw, fill, facts, env.minSupport, { refs, from: node.path, audience: job.audience, lenient });
+  const maxTokens = env.limits.answerTokens;
   try {
-    const first = await env.llm.complete({ system, prompt, maxTokens: 1200 });
+    const first = await env.llm.complete({ system, prompt, maxTokens });
     let r = check(first);
     if ("problem" in r) {
       // one repair round: the model sees why its answer was refused
       const retry = `${prompt}\n\nYour previous answer was refused (${r.problem}):\n${first.slice(0, 3000)}\n\nWrite the corrected answer now, as JSON. Remove anything the facts above do not contain.`;
-      r = check(await env.llm.complete({ system, prompt: retry, maxTokens: 1200 }));
+      r = check(await env.llm.complete({ system, prompt: retry, maxTokens }), true);
     }
-    // a business section with code names: asked once more; kept if the second answer is no better
-    const voice = "text" in r ? voiceProblem(r.text, job.audience, [node.fm.title]) : undefined;
+    // a business section with code names, or words the house style rules out: asked once more; kept if the second answer is no better
+    const plain = "text" in r ? withoutCitations(r.text) : "";
+    const voice = "text" in r ? (voiceProblem(plain, job.audience, [node.fm.title]) ?? styleProblem(plain, env.style, [node.fm.title])) : undefined;
     if (voice && "text" in r) {
       const retry = `${prompt}\n\nYour previous answer was refused (${voice}):\n${first.slice(0, 3000)}\n\nWrite the corrected answer now, as JSON.`;
-      const second = check(await env.llm.complete({ system, prompt: retry, maxTokens: 1200 }));
+      const second = check(await env.llm.complete({ system, prompt: retry, maxTokens }), true);
       if ("text" in second) r = second;
     }
     if ("problem" in r) {
@@ -339,7 +394,7 @@ const STOP = new Set(["about", "after", "also", "before", "from", "have", "into"
 const words = (s: string) => new Set(s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").split(" ").filter((w) => w.length >= 4 && !STOP.has(w)).map((w) => w.replace(/(ies|es|s)$/, "")));
 
 /** Source excerpts most about this page and section: linked sources first, then the rest, by shared words. */
-function sourceFacts(job: Job, g: Graph, corpus: Corpus[]): string {
+function sourceFacts(job: Job, g: Graph, corpus: Corpus[], lim: DocsLimits): string {
   if (!corpus.length) return "";
   const { node, fill } = job;
   const scope = node.fm.type === "Product" ? [node] : [...g.scope(node.fm.id)].map((id) => g.byId.get(id)!).filter(Boolean);
@@ -358,7 +413,7 @@ function sourceFacts(job: Job, g: Graph, corpus: Corpus[]): string {
   const picked: typeof scored = [];
   let size = 0;
   for (const s of scored) {
-    if (size + s.text.length > MAX_FACTS) continue;
+    if (size + s.text.length > lim.facts) continue;
     picked.push(s);
     size += s.text.length;
   }
@@ -366,47 +421,104 @@ function sourceFacts(job: Job, g: Graph, corpus: Corpus[]): string {
   return picked.map((p) => `[${p.src.title}]\n${p.text}`).join("\n\n");
 }
 
-/** What the KB holds for the page's scope, one fact per line. */
-function kbFacts(node: KbNode, g: Graph, claims?: Claims): string {
+/** What the KB holds for the page's scope, one fact per line, each labelled with the page it comes from. */
+function kbFacts(node: KbNode, g: Graph, claims: Claims | undefined, lim: DocsLimits, labels: Labels): string {
   const scope = [...g.scope(node.fm.id)].map((id) => g.byId.get(id)!).filter((n) => n && n.fm.status !== "deprecated" && n.fm.id !== node.fm.id);
   const lines: string[] = [];
   const own = summaryOf(node).replace(/\s+/g, " ").trim();
-  if (own && !/^_.*_$/.test(own)) lines.push(`${node.fm.type} "${node.fm.title}": ${own}`);
+  if (own && !/^_.*_$/.test(own)) lines.push(`${labels.label({ node })} ${node.fm.type} "${node.fm.title}": ${own}`);
   const order = ["Capability", "Module", "Feature", "Objective", "Kpi", "Requirement", "BusinessRule", "AcceptanceCriteria", "UserFlow", "Role", "Persona", "Page", "Endpoint", "Entity", "Integration", "Service", "NFR", "SecurityControl", "Risk", "Environment"];
   for (const t of order) {
-    for (const n of scope.filter((x) => x.fm.type === t).slice(0, 60)) {
+    for (const n of scope.filter((x) => x.fm.type === t).slice(0, lim.perKind)) {
       const a = n.fm.attrs as Record<string, unknown>;
       const where = t === "Endpoint" ? ` (${a.method} ${a.rawPath ?? a.path}${Array.isArray(a.responses) && a.responses.length ? `; status ${a.responses.join(", ")}` : ""}${Array.isArray(a.auth) && a.auth.length ? `; access check ${a.auth.join(", ")}` : ""})` : t === "Page" && a.route ? ` (route ${a.rawRoute ?? a.route})` : t === "Entity" && a.table ? ` (table ${a.table}${a.store ? ` in ${a.store}` : ""})` : t === "Integration" && a.kind ? ` (${a.kind})` : "";
       const s = summaryOf(n).replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ").trim();
       const first = s && !/^_.*_$/.test(s) ? (s.match(/^.+?[.!?](\s|$)/)?.[0] ?? s).trim().slice(0, 240) : "";
-      lines.push(`- ${t} "${n.fm.title}"${where}${first ? `: ${first}` : ""}`);
+      lines.push(`- ${labels.label({ node: n })} ${t} "${n.fm.title}"${where}${first ? `: ${first}` : ""}`);
       // what was checked in its code: the surest facts there are about a capability
       if (t === "Capability") for (const c of (claims?.get(n.fm.id) ?? []).slice(0, 8)) lines.push(`  - checked in the code: ${c}`);
     }
   }
-  if (node.fm.type === "Capability") for (const c of (claims?.get(node.fm.id) ?? []).slice(0, 15)) lines.push(`- checked in the code: ${c}`);
-  return lines.join("\n").slice(0, MAX_FACTS);
+  if (node.fm.type === "Capability") for (const c of (claims?.get(node.fm.id) ?? []).slice(0, 15)) lines.push(`- ${labels.label({ node })} checked in the code: ${c}`);
+  return cutLines(lines, lim.facts);
 }
 
-function codeFacts(repo: RepoFacts): string {
-  const stack = repo.stack.map((x) => `- ${x.layer}: ${x.tech}${x.version ? ` ${x.version}` : ""} (${x.file})`);
-  const parts = [stack.length ? `Detected stack:\n${stack.join("\n")}` : "", repo.lines.length ? `Repository files:\n${repo.lines.map((l) => `- ${l}`).join("\n")}` : ""];
-  return parts.filter(Boolean).join("\n\n").slice(0, MAX_FACTS / 2);
+function codeFacts(repo: RepoFacts, lim: DocsLimits, labels: Labels): string {
+  const stack = repo.stack.map((x) => `- ${labels.label({ file: x.file })} ${x.layer}: ${x.tech}${x.version ? ` ${x.version}` : ""} (${x.file})`);
+  const files = repo.lines.map((l) => `- ${labels.label({ file: l.split(": ")[0]! })} ${l}`);
+  const parts = [stack.length ? `Detected stack:\n${stack.join("\n")}` : "", files.length ? `Repository files:\n${files.join("\n")}` : ""];
+  return cutLines(parts.filter(Boolean).join("\n\n").split("\n"), lim.facts / 2);
+}
+
+/** Whole lines up to a size: a label is never cut from its fact. */
+function cutLines(lines: string[], max: number): string {
+  const out: string[] = [];
+  let size = 0;
+  for (const l of lines) {
+    if (size + l.length + 1 > max) break;
+    out.push(l);
+    size += l.length + 1;
+  }
+  return out.join("\n");
 }
 
 // ---------------------------------------------------------------------------- checks
 
 type Checked = { text: string } | { missing: string } | { problem: string };
 
+/** How a section's answer cites its facts: what the labels stand for, and the page the section is written on. */
+export interface Citing {
+  refs: Map<string, FactRef>;
+  /** KB path of the page the section is written on: links are relative to it. */
+  from: string;
+  audience: Audience;
+  /** Drop sentences that cite nothing (the second answer) instead of refusing the answer. */
+  lenient?: boolean;
+}
+
+const MARK = /\s*\[((?:[KC]\d+)(?:\s*,\s*[KC]\d+)*)\]/g;
+
+/** Sentences (list: items) with the labels each cites, the labels taken out. */
+function citedUnits(units: string[], prose: boolean): { body: string; labels: string[] }[] {
+  const out: { body: string; labels: string[] }[] = [];
+  for (const u of units) {
+    // a label after the full stop belongs to the sentence before it
+    const t = u.replace(/([.!?])((?:\s*\[(?:[KC]\d+)(?:\s*,\s*[KC]\d+)*\])+)/g, "$2$1");
+    for (const part of prose ? t.split(/(?<=[.!?])\s+(?=\S)/) : [t]) {
+      const labels = [...part.matchAll(MARK)].flatMap((m) => m[1]!.split(/\s*,\s*/));
+      const body = part.replace(MARK, "").replace(/\s+([.!?,;:])/g, "$1").trim();
+      if (body) out.push({ body, labels });
+    }
+  }
+  return out;
+}
+
+/** The section's text without its citation links: what its voice and style are checked on. */
+export const withoutCitations = (text: string) => text.replace(/ \((?:\[[^\]]*\]\([^)]*\)|`[^`]*`)(?:, (?:\[[^\]]*\]\([^)]*\)|`[^`]*`))*\)/g, "");
+
 /** Deterministic checks of an answer; the text it returns is what goes on the page. */
-export function checkAnswer(raw: string, fill: FillSpec, facts: string, minSupport = 0.8): Checked {
+export function checkAnswer(raw: string, fill: FillSpec, facts: string, minSupport = 0.8, cite?: Citing): Checked {
   const j = parseJson(raw);
   if (!j) return { problem: "not the requested JSON" };
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const missing = str(j.missing);
   const items = Array.isArray(j.items) ? j.items.map(str).map((s) => s.replace(/^[-*•]\s+|^\d+[.)]\s+/, "")).filter(Boolean) : [];
-  const text = fill.format === "list" ? (items.length ? items : str(j.text).split(/\n+/).map((s) => s.replace(/^[-*•]\s+|^\d+[.)]\s+/, "").trim()).filter(Boolean)) : [str(j.text) || items.join(" ")].filter(Boolean);
+  let text = fill.format === "list" ? (items.length ? items : str(j.text).split(/\n+/).map((s) => s.replace(/^[-*•]\s+|^\d+[.)]\s+/, "").trim()).filter(Boolean)) : [str(j.text) || items.join(" ")].filter(Boolean);
   if (!text.length) return missing ? { missing: shortMissing(missing) } : { problem: "an empty answer" };
+  // citations: every sentence names the facts it comes from; they become links to those KB pages
+  let cited: string[][] | undefined;
+  if (cite && fill.from !== "sources" && cite.refs.size) {
+    const units = citedUnits(text, fill.format !== "list");
+    const unknown = units.flatMap((u) => u.labels).find((l) => !cite.refs.has(l));
+    if (unknown) return { problem: `cites [${unknown}], which is not one of the facts` };
+    const bare = units.filter((u) => !u.labels.length).length;
+    const what = fill.format === "list" ? "items" : "sentences";
+    if (bare && !cite.lenient) return { problem: `${bare} of its ${units.length} ${what} cite no fact: end each with the labels of the facts it comes from, e.g. [K1]` };
+    const kept = units.filter((u) => u.labels.length);
+    if (!kept.length) return { problem: "it cites no fact" };
+    text = kept.map((u) => u.body);
+    cited = kept.map((u) => u.labels);
+  }
   const all = text.join("\n");
   if (REFUSAL.test(all)) return { problem: "a refusal or a note about the model" };
   const guess = all.match(GUESS);
@@ -456,12 +568,26 @@ export function checkAnswer(raw: string, fill: FillSpec, facts: string, minSuppo
   const found = said.filter((w) => base.has(w)).length;
   if (said.length >= 6 && found / said.length < 0.5) return { problem: "most of its words are not in the facts (invented content?)" };
 
-  const body = fill.format === "list" ? text.map((t) => `- ${t}`).join("\n") : text[0]!;
+  const linked = cited && cite ? text.map((t, i) => withLinks(t, cited![i]!, cite)) : text;
+  const body = fill.format === "list" ? linked.map((t) => `- ${t}`).join("\n") : linked.join(" ");
   const note =
     fill.from === "sources"
       ? `_From the sources: ${quotes.map((q) => `"${q.replace(/\s+/g, " ").slice(0, 200)}"`).join(" · ")}_`
-      : `_Written by a model from ${fill.from === "code" ? "the repository's config files and the KB" : "the KB"}. Check it before approving._`;
+      : `_Written by a model from ${fill.from === "code" ? "the repository's config files and the KB" : "the KB"}${cited ? "; each statement links to what it comes from" : ""}. Check it before approving._`;
   return { text: `${body}\n\n${note}` };
+}
+
+/** A sentence with links to the pages (technical readers: also the files) it comes from, before its full stop. */
+function withLinks(s: string, labels: string[], cite: Citing): string {
+  const dir = path.posix.dirname(cite.from);
+  const links = [...new Set(labels)]
+    .map((l) => cite.refs.get(l)!)
+    .map((r) => ("node" in r ? `[${r.node.fm.title.replace(/[[\]|]/g, "")}](${path.posix.relative(dir, r.node.path)})` : cite.audience === "technical" ? `\`${r.file}\`` : undefined))
+    .filter((x, i, a): x is string => !!x && a.indexOf(x) === i)
+    .slice(0, 3);
+  if (!links.length) return s;
+  const m = s.match(/^([\s\S]*?)([.!?:;]*)$/)!;
+  return `${m[1]} (${links.join(", ")})${m[2]}`;
 }
 
 function parseJson(raw: string): Record<string, unknown> | undefined {
