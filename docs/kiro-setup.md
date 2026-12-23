@@ -877,6 +877,38 @@ git remote add origin <url>
 git push -u origin main
 ```
 
+### Step 26b. Optional: publish to Confluence
+
+Add the space to `kbx.config.json`, under `"export"`:
+
+```json
+"export": { "confluence": { "baseUrl": "https://<your-site>.atlassian.net/wiki", "space": "<SPACE KEY>", "parentId": "<page id to publish under>" } }
+```
+
+Set the credentials in this PowerShell window only; they are never written to a file:
+
+```powershell
+$env:CONFLUENCE_EMAIL = "<you@company>"
+$env:CONFLUENCE_API_TOKEN = "<API token from id.atlassian.com>"
+kbx export confluence --dry-run     # lists the pages; sends nothing
+kbx export confluence
+```
+
+The space gets this tree:
+
+- **<product> knowledge base.** Its **Start here** part says what to read first. Business readers and new joiners: the book, the BRD, a capability's page with its BRD, then the workflows. Developers: the book, the TDD and HLD, the TDD of their module, then the API and data pages.
+- **Documents:**
+  - **Business documents:** the book, the BRD, one page per capability with its BRD under it, the module BRDs, the functional and UI specs.
+  - **Technical documents:** the TDD, the HLD, the service and module TDDs, the LLD.
+  - **Testing and planning:** the test strategy, traceability, WBS and change requests.
+- **One page per KB page**, by folder (Business, Functional, API, Data…), for the kinds of page readers open: capabilities, features, workflows, rules, roles, glossary words, screens, APIs, data, services. Components, tests, config, source files, stakeholders (people's names) and security controls are left out. `"types": ["all"]` publishes every kind, or list the kinds you want.
+
+The links in the documents, including each statement's source links, open the Confluence pages. Values are the masked ones from the KB, and the security report is never published. Check who can open the space before the first publish.
+
+Run `kbx export confluence` again after each `kbx book`: only the pages that changed are sent. Edit the KB, not Confluence. A page someone edited in Confluence is reported, and only `--force` replaces it. Commit `kb\_meta\publish\confluence.json` so the team shares the page mapping.
+
+Diagrams appear as Mermaid code blocks, because Confluence does not draw Mermaid by itself.
+
 ### Step 27. Optional: generate and run journey tests
 
 For workflows that change data, kbx can write Playwright tests from the KB and your recordings, then run them.

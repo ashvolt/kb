@@ -62,6 +62,8 @@ export const STEP_VERSIONS = {
   security: "1.0.0",
   /** kbx export book, doc and report: Word and PDF files, diagrams drawn in a headless browser */
   "word-pdf": "1.0.0",
+  /** kbx export confluence: the page tree published to a Confluence space */
+  confluence: "1.1.0",
   /** llm: providers, routing, concurrency, retries */
   llm: "1.2.0",
 } as const;

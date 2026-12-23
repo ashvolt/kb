@@ -612,6 +612,9 @@ Git hosts: GitHub, GitLab, Azure DevOps, Bitbucket or plain git. The host comes 
   - `--dry-run` reads and writes nothing.
   - `kbx export status` works offline.
 - `kbx export confluence` publishes pages and documents to a space, one way, only what changed.
+  - The root page starts with **Start here**: what business readers and developers read first.
+  - Documents, from `kb/_docs` and its folders, go in three branches in reading order: **Business documents** (book, BRD, each capability's page with its BRD under it, module BRDs, specs), **Technical documents** (TDD, HLD, service and module TDDs, LLD) and **Testing and planning**.
+  - KB pages: by default only the kinds readers open (capabilities, features, workflows, rules, roles, glossary, screens, APIs, data, services…), not components, tests, config, sources, stakeholders or security controls. `"types": ["all"]` publishes every kind. Pages a publish no longer sends are reported, not deleted.
   - A page edited in Confluence is reported as a conflict, never overwritten without `--force`.
   - `--dry-run` needs no token.
 - Credentials come only from environment variables (see the README).

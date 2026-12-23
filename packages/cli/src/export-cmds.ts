@@ -160,6 +160,7 @@ export function registerExportCommands(program: Command) {
       const product = (await readManifest(store.root))?.product ?? path.basename(cfg.root);
       const client = o.dryRun ? undefined : createConfluence({ config: c });
       if (!o.dryRun && !(await readPublishFile(store))) warn(`first publish to Confluence space ${c.space}: KB pages and documents will be stored there`);
+      if (!c.types) note('KB pages: the kinds readers open (no components, tests, config, sources, stakeholders or security controls); "types": ["all"] in export.confluence publishes every kind');
       const r = await publishConfluence({
         store,
         client,

@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore } from "@kbx/spec";
-import { buildPages, createConfluence, createTracker, mdToHtml, mdToJira, publishConfluence, readPublishFile, readSyncFile, selectItems, syncTracker } from "../dist/index.js";
+import { DEFAULT_TYPES, buildPages, readComposedDocs, createConfluence, createTracker, mdToHtml, mdToJira, publishConfluence, readPublishFile, readSyncFile, selectItems, syncTracker } from "../dist/index.js";
 
 test("markdown → Jira wiki and HTML", () => {
   const md = [
@@ -378,7 +378,7 @@ test("Confluence: page tree, page links, conflicts on Confluence edits, orphans"
 
     // pages: tree order, work items left to trackers, page links by title
     const pages = buildPages({ nodes: (await store.loadAll()).nodes, docs: [{ name: "hld", path: "_docs/hld.md", markdown: await readFile(store.abs("_docs/hld.md"), "utf8") }], product: "shop", config });
-    assert.deepEqual(pages.map((p) => [p.key, p.parent ?? "-"]), [["root", "-"], ["dir:_docs", "root"], ["doc:hld", "dir:_docs"], ["dir:data", "root"], ["ENT-order", "dir:data"], ["dir:requirements", "root"], ["REQ-export", "dir:requirements"]]);
+    assert.deepEqual(pages.map((p) => [p.key, p.parent ?? "-"]), [["root", "-"], ["dir:_docs", "root"], ["dir:_docs/technical", "dir:_docs"], ["doc:hld", "dir:_docs/technical"], ["dir:data", "root"], ["ENT-order", "dir:data"], ["dir:requirements", "root"], ["REQ-export", "dir:requirements"]]);
     const req = pages.find((p) => p.key === "REQ-export").storage;
     assert.match(req, /<ac:link><ri:page ri:content-title="Order" \/><ac:link-body>Order<\/ac:link-body><\/ac:link>/);
     assert.match(req, /<ac:structured-macro ac:name="code"><ac:parameter ac:name="title">Diagram \(Mermaid\)<\/ac:parameter><ac:plain-text-body><!\[CDATA\[flowchart LR\n  a --> b\]\]>/);
@@ -390,14 +390,14 @@ test("Confluence: page tree, page links, conflicts on Confluence edits, orphans"
 
     // dry run: no client, no network, nothing written
     const dry = await publishConfluence({ store, config, product: "shop", dryRun: true });
-    assert.equal(dry.changes.filter((c) => c.action === "create").length, 7);
+    assert.equal(dry.changes.filter((c) => c.action === "create").length, 8);
     assert.equal(await readPublishFile(store), undefined);
 
     // publish
     const cf = fakeConfluence();
     const client = createConfluence({ config, env: { CONFLUENCE_API_TOKEN: "t", CONFLUENCE_EMAIL: "me@acme.test" }, fetch: cf.f });
     const r1 = await publishConfluence({ store, client, config, product: "shop", now: () => "2026-12-06" });
-    assert.deepEqual(r1.changes.map((c) => c.action), Array(7).fill("create"));
+    assert.deepEqual(r1.changes.map((c) => c.action), Array(8).fill("create"));
     assert.equal(cf.byTitle("shop knowledge base").parent, "1");
     assert.equal(cf.byTitle("Order").parent, cf.byTitle("shop · Data").id);
     assert.deepEqual(cf.byTitle("Order").labels, ["kbx"]);
@@ -407,7 +407,7 @@ test("Confluence: page tree, page links, conflicts on Confluence edits, orphans"
     // nothing changed: no requests at all
     cf.calls.length = 0;
     const r2 = await publishConfluence({ store, client, config, product: "shop" });
-    assert.deepEqual([r2.changes.length, r2.unchanged, cf.calls.length], [0, 7, 0]);
+    assert.deepEqual([r2.changes.length, r2.unchanged, cf.calls.length], [0, 8, 0]);
 
     // KB edit → update; someone edited the Order page in Confluence → conflict until --force
     const ent = (await store.loadAll()).nodes.find((n) => n.fm.id === "ENT-order");
@@ -449,6 +449,53 @@ test("Confluence: page tree, page links, conflicts on Confluence edits, orphans"
     const dc = createConfluence({ config: { ...config, baseUrl: "https://wiki.acme.test" }, env: { CONFLUENCE_API_TOKEN: "pat" }, fetch: async (_u, i) => ((auth = i.headers.Authorization), new Response("{}", { status: 404 })) });
     assert.equal(await dc.get("1"), undefined);
     assert.equal(auth, "Bearer pat");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Confluence: documents in reading order, capability BRDs under their page, start here, the kinds readers use", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "kbx-confluence-tree-"));
+  try {
+    const store = new KbStore(root);
+    const fm = (id, type, title) => ({ id, type, title, status: "verified", confidence: 1, origin: "human", tags: [], attrs: {}, edges: {}, evidence: { code: [], runtime: [], sources: [] } });
+    await store.write({ fm: fm("CAP-billing", "Capability", "Billing"), body: "# Billing\n\n## Summary\nPay for plans.\n" });
+    await store.write({ fm: fm("ENT-plan", "Entity", "Plan"), body: "# Plan\n\n## Summary\nA plan.\n" });
+    await store.write({ fm: fm("COMP-button", "Component", "Button"), body: "# Button\n" });
+    await store.write({ fm: fm("STK-ann", "Stakeholder", "Ann"), body: "# Ann\n" });
+    const docs = { "book.md": "# The book", "brd.md": "# BRD: Shop", "tdd.md": "# TDD: Shop", "hld.md": "# HLD: Shop", "lld.md": "# LLD: Shop", "test-strategy.md": "# Test strategy", "openapi.json": "{}",
+      "capabilities/CAP-billing/index.md": "# Billing\n\nIts documents: [Business Requirements](brd.md)", "capabilities/CAP-billing/brd.md": "# Business requirements: Billing",
+      "modules/payments/brd.md": "# BRD: Payments", "modules/payments/tdd.md": "# TDD: Payments", "services/api/tdd.md": "# TDD: API" };
+    for (const [f, t] of Object.entries(docs)) {
+      await mkdir(path.dirname(store.abs(`_docs/${f}`)), { recursive: true });
+      await writeFile(store.abs(`_docs/${f}`), t + "\n");
+    }
+    const composed = await readComposedDocs(store);
+    assert.deepEqual(composed.map((d) => d.name).sort(), ["book", "brd", "capabilities/CAP-billing/brd", "capabilities/CAP-billing/index", "hld", "lld", "modules/payments/brd", "modules/payments/tdd", "services/api/tdd", "tdd", "test-strategy"]);
+    const pages = buildPages({ nodes: (await store.loadAll()).nodes, docs: composed, product: "Shop", config: { baseUrl: "https://x.test/wiki", space: "KB" } });
+    const under = (k) => pages.filter((p) => p.parent === k).map((p) => p.key);
+    assert.deepEqual(under("dir:_docs"), ["dir:_docs/business", "dir:_docs/technical", "dir:_docs/planning"]);
+    assert.deepEqual(under("dir:_docs/business"), ["doc:book", "doc:brd", "doc:capabilities/CAP-billing/index", "doc:modules/payments/brd"]);
+    assert.deepEqual(under("doc:capabilities/CAP-billing/index"), ["doc:capabilities/CAP-billing/brd"]);
+    assert.deepEqual(under("dir:_docs/technical"), ["doc:tdd", "doc:hld", "doc:services/api/tdd", "doc:modules/payments/tdd", "doc:lld"]);
+    assert.deepEqual(under("dir:_docs/planning"), ["doc:test-strategy"]);
+    const keys = pages.map((p) => p.key);
+    assert.ok(keys.indexOf("doc:capabilities/CAP-billing/index") < keys.indexOf("doc:capabilities/CAP-billing/brd"), "parents before children");
+    // the document keeps its title; the KB page of the same name gets its id
+    assert.equal(pages.find((p) => p.key === "doc:capabilities/CAP-billing/index").title, "Billing");
+    assert.equal(pages.find((p) => p.key === "CAP-billing").title, "Billing (CAP-billing)");
+    assert.match(pages.find((p) => p.key === "doc:capabilities/CAP-billing/index").storage, /ri:content-title="Business requirements: Billing"/);
+    // components and people's names are not published unless asked for
+    assert.ok(!keys.includes("COMP-button") && !keys.includes("STK-ann"));
+    assert.ok(!DEFAULT_TYPES.includes("Stakeholder") && !DEFAULT_TYPES.includes("SecurityControl"));
+    const all = buildPages({ nodes: (await store.loadAll()).nodes, docs: composed, product: "Shop", config: { baseUrl: "https://x.test/wiki", space: "KB", types: ["all"] } });
+    assert.ok(all.some((p) => p.key === "COMP-button") && all.some((p) => p.key === "STK-ann"));
+    // start here: what to read first
+    const start = pages.find((p) => p.key === "root").storage;
+    assert.match(start, /<h2>Start here<\/h2>/);
+    assert.match(start, /Business readers and new joiners[\s\S]*ri:content-title="The book"[\s\S]*ri:content-title="BRD: Shop"[\s\S]*Shop · Business documents/);
+    assert.match(start, /Developers[\s\S]*ri:content-title="TDD: Shop"[\s\S]*ri:content-title="HLD: Shop"[\s\S]*Shop · Technical documents/);
+    assert.match(start, /ri:content-title="Shop · Data"/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

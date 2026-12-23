@@ -8,10 +8,13 @@ import type { TrackerFetch } from "./types.js";
 /**
  * Publish the KB to Confluence (Cloud or Data Center) as a page tree, one way: KB → Confluence.
  *
- *   <product> knowledge base
- *   ├─ <product> · Documents      composed documents (BRD, HLD, LLD, test strategy…)
+ *   <product> knowledge base       start here: what to read first, for business readers and developers
+ *   ├─ <product> · Documents
+ *   │   ├─ · Business documents     the book, BRD, each capability's page with its BRD, module BRDs, specs
+ *   │   ├─ · Technical documents    TDD, HLD, service and module TDDs, LLD
+ *   │   └─ · Testing and planning   test strategy, traceability, WBS, change requests
  *   ├─ <product> · Business       one parent per KB folder
- *   │   └─ <node pages>
+ *   │   └─ <node pages>           the kinds of page readers use (types), not components, tests or config
  *   └─ …
  *
  * Links between KB pages become Confluence page links. A page edited in Confluence since the last
@@ -31,11 +34,18 @@ export interface ConfluenceConfig {
   docs?: boolean;
   /** Also publish work items (CRs, epics, stories, tasks, bugs); trackers usually hold those. Default false. */
   work?: boolean;
-  /** Only these node types. Default: every type. */
+  /** Only these node types; ["all"] for every type. Default: the kinds readers use (DEFAULT_TYPES). */
   types?: string[];
 }
 
 export const PUBLISH_DIR = "_meta/publish";
+
+/**
+ * The KB pages published when `types` is not set: what a reader opens from a document or looks up.
+ * Left out: components, forms and clicks (parts of screens), tests, config, environments, pipelines,
+ * source files, stakeholders (people's names) and security controls (published only when asked for).
+ */
+export const DEFAULT_TYPES = ["Product", "Capability", "Area", "Module", "Term", "Objective", "Kpi", "Risk", "Requirement", "Feature", "UserFlow", "BusinessRule", "Role", "Persona", "AcceptanceCriteria", "Page", "Endpoint", "Entity", "Event", "Integration", "Service", "ADR", "Diagram", "NFR"];
 const LABEL = "kbx";
 
 export interface PublishPage {
@@ -88,11 +98,40 @@ export interface ComposedDoc {
   markdown: string;
 }
 
-/** Composed documents in kb/_docs, in name order. */
+/** Composed documents in kb/_docs and its folders (a capability's BRD, a module's TDD…), in path order; name is the path without .md. */
 export async function readComposedDocs(store: KbStore): Promise<ComposedDoc[]> {
   const dir = store.abs("_docs");
-  const files = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith(".md")).sort();
+  const files = ((await readdir(dir, { recursive: true }).catch(() => [] as string[])) as string[]).map((f) => f.replace(/\\/g, "/")).filter((f) => f.endsWith(".md")).sort();
   return Promise.all(files.map(async (f) => ({ name: f.slice(0, -3), path: `_docs/${f}`, markdown: (await readFile(path.join(dir, f), "utf8")).replace(/\r\n?/g, "\n") })));
+}
+
+type DocGroup = "business" | "technical" | "planning";
+const GROUP_TITLE: Record<DocGroup, string> = { business: "Business documents", technical: "Technical documents", planning: "Testing and planning" };
+
+/** Which branch a document goes in, and its place there: reading order, not the alphabet. */
+function docPlace(name: string): { group: DocGroup; rank: number } {
+  const base = name.split("/").pop()!;
+  const top = !name.includes("/");
+  const at = (group: DocGroup, rank: number) => ({ group, rank });
+  if (base === "book") return at("business", 0);
+  if (/^(tdd|hld|lld)(-|$)/.test(base)) {
+    if (top && base === "tdd") return at("technical", 0);
+    if (name.startsWith("application/")) return at("technical", 1);
+    if (top && base === "hld") return at("technical", 2);
+    if (name.startsWith("services/")) return at("technical", 3);
+    if (name.startsWith("modules/") && !name.includes("/features/")) return at("technical", 4);
+    if (top && base === "lld") return at("technical", 5);
+    return at("technical", 6);
+  }
+  if (/^(brd|index|capability|functional-spec|ui-spec)(-|$)/.test(base)) {
+    if (top && base === "brd") return at("business", 1);
+    if (name.startsWith("application/")) return at("business", 2);
+    if (name.startsWith("capabilities/")) return at("business", 3);
+    if (top) return at("business", 5);
+    if (name.startsWith("modules/") && !name.includes("/features/")) return at("business", 4);
+    return at("business", 6);
+  }
+  return at("planning", top ? 0 : 1);
 }
 
 const FOLDER_TITLES: Record<string, string> = { api: "API", ux: "UX" };
@@ -102,19 +141,33 @@ const h1 = (md: string) => md.match(/^# (.+)$/m)?.[1]?.trim();
 /** The page tree to publish, parents before children. Pure: no network. */
 export function buildPages(o: { nodes: KbNode[]; docs: ComposedDoc[]; product: string; config: ConfluenceConfig; kbUrl?: string }): PublishPage[] {
   const c = o.config;
+  const types = c.types?.includes("all") ? undefined : (c.types ?? DEFAULT_TYPES);
   const nodes = o.nodes
-    .filter((n) => (c.work || !WORK_ITEM_TYPES.has(n.fm.type)) && (!c.types || c.types.includes(n.fm.type)))
+    .filter((n) => (c.work || !WORK_ITEM_TYPES.has(n.fm.type)) && (!types || types.includes(n.fm.type)))
     .sort((a, b) => a.path.localeCompare(b.path));
-  const docs = c.docs === false ? [] : o.docs;
+  const placed = (c.docs === false ? [] : o.docs).map((d) => ({ d, ...docPlace(d.name) }));
+  placed.sort((a, b) => a.rank - b.rank || (a.d.name.includes("/") ? 1 : 0) - (b.d.name.includes("/") ? 1 : 0) || a.d.name.localeCompare(b.d.name));
+  const docs = placed.map((p) => p.d);
+  const groups = (["business", "technical", "planning"] as const).filter((g) => placed.some((p) => p.group === g));
   // parts (kb/_parts: interactions, forms) are shown inside their pages, not published on their own
   const folders = [...new Set(nodes.map((n) => n.path.split("/")[0]!))].filter((f) => !f.startsWith("_")).sort();
 
   // titles are unique per space: product-prefixed section pages; duplicate titles get their id
   const rootTitle = c.rootTitle ?? `${o.product} knowledge base`;
   const sections = new Map<string, string>([...(docs.length ? [["dir:_docs", `${o.product} · Documents`] as const] : []), ...folders.map((f) => [`dir:${f}`, `${o.product} · ${folderTitle(f)}`] as const)]);
-  const docTitle = new Map(docs.map((d) => [d.name, h1(d.markdown) ?? d.name]));
+  const groupTitle = (g: DocGroup) => `${o.product} · ${GROUP_TITLE[g]}`;
+  // a document keeps its own title (a capability's page is "Billing", its KB page "Billing (CAP-billing)"); two documents with one title get their path
+  const docCount = new Map<string, number>();
+  for (const d of docs) {
+    const t = (h1(d.markdown) ?? d.name).toLowerCase();
+    docCount.set(t, (docCount.get(t) ?? 0) + 1);
+  }
+  const docTitle = new Map(docs.map((d) => {
+    const t = h1(d.markdown) ?? d.name;
+    return [d.name, docCount.get(t.toLowerCase())! > 1 ? `${t} (${d.name})` : t];
+  }));
   const count = new Map<string, number>();
-  for (const t of [rootTitle, ...sections.values(), ...docTitle.values(), ...nodes.map((n) => n.fm.title)]) count.set(t.toLowerCase(), (count.get(t.toLowerCase()) ?? 0) + 1);
+  for (const t of [rootTitle, ...sections.values(), ...groups.map(groupTitle), ...docTitle.values(), ...nodes.map((n) => n.fm.title)]) count.set(t.toLowerCase(), (count.get(t.toLowerCase()) ?? 0) + 1);
   const nodeTitle = (n: KbNode) => (count.get(n.fm.title.toLowerCase())! > 1 ? `${n.fm.title} (${n.fm.id})` : n.fm.title);
 
   const titleByPath = new Map<string, string>();
@@ -125,10 +178,22 @@ export function buildPages(o: { nodes: KbNode[]; docs: ComposedDoc[]; product: s
   const pages: PublishPage[] = [];
   const childList = (titles: string[]) => (titles.length ? `<ul>${titles.map((t) => `<li>${pageLink(t, esc(t))}</li>`).join("")}</ul>` : "");
 
-  pages.push({ key: "root", title: rootTitle, storage: banner(o.kbUrl) + childList([...sections.values()]) });
+  pages.push({ key: "root", title: rootTitle, storage: banner(o.kbUrl) + startHere(docs, docTitle, groups.map(groupTitle), sections, folders) + childList([...sections.values()]) });
   if (docs.length) {
-    pages.push({ key: "dir:_docs", title: sections.get("dir:_docs")!, parent: "root", storage: banner(o.kbUrl) + childList(docs.map((d) => docTitle.get(d.name)!)) });
-    for (const d of docs) pages.push({ key: `doc:${d.name}`, title: docTitle.get(d.name)!, parent: "dir:_docs", storage: banner(o.kbUrl, d.path) + conv(d.markdown, d.path) });
+    pages.push({ key: "dir:_docs", title: sections.get("dir:_docs")!, parent: "root", storage: banner(o.kbUrl) + childList(groups.map(groupTitle)) });
+    const names = new Set(docs.map((d) => d.name));
+    // a capability's BRD sits under the capability's page
+    const parentOf = (p: (typeof placed)[number]) => {
+      const home = p.d.name.replace(/\/[^/]+$/, "/index");
+      return p.d.name.startsWith("capabilities/") && home !== p.d.name && names.has(home) ? `doc:${home}` : `dir:_docs/${p.group}`;
+    };
+    for (const g of groups) {
+      const mine = placed.filter((p) => p.group === g);
+      pages.push({ key: `dir:_docs/${g}`, title: groupTitle(g), parent: "dir:_docs", storage: banner(o.kbUrl) + childList(mine.filter((p) => parentOf(p) === `dir:_docs/${g}`).map((p) => docTitle.get(p.d.name)!)) });
+      // parents before children: a capability's page before its BRD
+      const ordered = [...mine.filter((p) => !parentOf(p).startsWith("doc:")), ...mine.filter((p) => parentOf(p).startsWith("doc:"))];
+      for (const p of ordered) pages.push({ key: `doc:${p.d.name}`, title: docTitle.get(p.d.name)!, parent: parentOf(p), storage: banner(o.kbUrl, p.d.path) + conv(p.d.markdown, p.d.path) });
+    }
   }
   for (const f of folders) {
     const inF = nodes.filter((n) => n.path.split("/")[0] === f);
@@ -139,6 +204,28 @@ export function buildPages(o: { nodes: KbNode[]; docs: ComposedDoc[]; product: s
     }
   }
   return pages;
+}
+
+/** The root page's guide: what to read first, for business readers and for developers (only pages that are published). */
+function startHere(docs: ComposedDoc[], docTitle: Map<string, string>, groupTitles: string[], sections: Map<string, string>, folders: string[]): string {
+  const doc = (name: string) => (docTitle.has(name) ? pageLink(docTitle.get(name)!, esc(docTitle.get(name)!)) : undefined);
+  const group = (t: string) => (groupTitles.find((g) => g.endsWith(t)) ? pageLink(groupTitles.find((g) => g.endsWith(t))!, esc(t)) : undefined);
+  const folder = (f: string) => (folders.includes(f) ? pageLink(sections.get(`dir:${f}`)!, esc(folderTitle(f))) : undefined);
+  const li = (parts: (string | undefined)[], text: string) => (parts.every(Boolean) ? `<li>${text.replace(/\{(\d)\}/g, (_m, i: string) => parts[Number(i)]!)}</li>` : "");
+  const business = [
+    li([doc("book")], "{0}: what the product does, its capabilities and main workflows, and its glossary (appendix E)."),
+    li([doc("brd")], "{0}: goals, scope and requirements of the whole product."),
+    li([group("Business documents")], "In {0}, the page of the capability you need, with its BRD under it: its workflows, rules and who does what."),
+    li([folder("functional")], "In {0}: each workflow and feature, step by step."),
+  ].join("");
+  const developers = [
+    li([doc("book")], "{0}, for the same overview."),
+    li([doc("tdd"), doc("hld")], "{0}, then {1}: how the application is built."),
+    li([group("Technical documents")], "In {0}, the TDD of the module or service you work on."),
+    li([folder("api"), folder("data")], "{0} and {1}: each API and table. Every statement in the documents links to the page it comes from."),
+  ].join("");
+  if (!docs.length || (!business && !developers)) return "";
+  return `<h2>Start here</h2>${business ? `<p><strong>Business readers and new joiners</strong></p><ol>${business}</ol>` : ""}${developers ? `<p><strong>Developers</strong></p><ol>${developers}</ol>` : ""}`;
 }
 
 function banner(kbUrl: string | undefined, source?: string): string {
