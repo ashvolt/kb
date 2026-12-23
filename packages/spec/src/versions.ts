@@ -39,7 +39,7 @@ export const STEP_VERSIONS = {
   /** verify --critique: second model checking machine-written text */
   critique: "1.2.1",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "3.10.0",
+  docs: "3.11.0",
   /** process: the process flow of each feature, from the code, marked by recordings, tests, rules and people */
   process: "1.0.0",
   /** discover -p screens: names in business words for each screen and its parts (kb/_screens/names.json) */
@@ -49,7 +49,7 @@ export const STEP_VERSIONS = {
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
   sections: "2.0.0",
   /** studio: the browser editor */
-  studio: "1.16.0",
+  studio: "1.17.0",
   /** discover -p runtime: crawling the running app (pages, calls, links, menu and header, local screenshots) */
   crawl: "2.0.0",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */

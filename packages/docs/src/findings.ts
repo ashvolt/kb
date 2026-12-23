@@ -120,13 +120,13 @@ interface Validation {
   message?: string;
   in?: string;
 }
-const accessOf = (api: KbNode): DataAccess[] => (Array.isArray(api.fm.attrs.dataAccess) ? (api.fm.attrs.dataAccess as DataAccess[]) : []);
-const authOf = (api: KbNode): string[] => (Array.isArray(api.fm.attrs.auth) ? (api.fm.attrs.auth as unknown[]).filter((x): x is string => typeof x === "string") : []);
-const validationOf = (api: KbNode): Validation[] => (Array.isArray(api.fm.attrs.validation) ? (api.fm.attrs.validation as Validation[]) : []);
-const methodOf = (api: KbNode) => String(api.fm.attrs.method ?? api.fm.title.split(" ")[0] ?? "").toUpperCase();
+export const accessOf = (api: KbNode): DataAccess[] => (Array.isArray(api.fm.attrs.dataAccess) ? (api.fm.attrs.dataAccess as DataAccess[]) : []);
+export const authOf = (api: KbNode): string[] => (Array.isArray(api.fm.attrs.auth) ? (api.fm.attrs.auth as unknown[]).filter((x): x is string => typeof x === "string") : []);
+export const validationOf = (api: KbNode): Validation[] => (Array.isArray(api.fm.attrs.validation) ? (api.fm.attrs.validation as Validation[]) : []);
+export const methodOf = (api: KbNode) => String(api.fm.attrs.method ?? api.fm.title.split(" ")[0] ?? "").toUpperCase();
 
 /** The role names an access check names: requireRole("admin") -> admin; the Role pages it is guarded by. */
-function rolesOf(n: KbNode, g: Graph): string[] {
+export function rolesOf(n: KbNode, g: Graph): string[] {
   const out = new Set<string>();
   for (const a of authOf(n)) for (const m of a.matchAll(/["'`]([\w-]+)["'`]/g)) out.add(m[1]!);
   for (const r of g.out(n.fm.id, "guarded_by")) if (r.fm.type === "Role") out.add(r.fm.title);
@@ -136,7 +136,7 @@ function rolesOf(n: KbNode, g: Graph): string[] {
 /** The word on a button that says the thing is kept (cancelled, archived, closed), not removed. */
 const KEEP_WORD = /\b(cancel|archive|deactivate|disable|close|void|withdraw|suspend|reject|hide|retire|unpublish)\b/i;
 const REMOVES = /delete|destroy|remove|drop|purge|truncate/i;
-const WRITES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+export const WRITES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /** Everything the register needs about an action: its label, screens, the APIs it calls and its owners. */
 function actionFacts(g: Graph) {

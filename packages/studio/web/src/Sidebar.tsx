@@ -5,6 +5,18 @@ import { SET_LABELS, go, href, useKb, useRoute } from "./store";
 const REVIEW_STATUSES = new Set(["changed", "stale", "needs-review", "proposed"]);
 /** The book and its capability pages head the Read section; the other documents are grouped under it. */
 const BOOK = new Set(["book", "capability"]);
+/** The two grounds' books (business-*, developer-*): the same shared rows, one document per reader. */
+const GROUNDS = [
+  { key: "business", title: "Business book", what: "For stakeholders, product owners and business analysts: no code, routes or commands" },
+  { key: "developer", title: "Developer book", what: "The same rows with where each is in the code" },
+] as const;
+/** In the order of the book (B0-B12, D0-D13). */
+const GROUND_ORDER = ["start", "product", "catalogue", "run", "system", "access", "objects", "words", "feature", "screens", "asked-built", "findings", "changes", "impact", "tests", "reference", "health", "quality", "decisions"];
+const groundRank = (name: string) => {
+  const i = GROUND_ORDER.indexOf(name.replace(/^(business|developer)-/, ""));
+  return i < 0 ? GROUND_ORDER.length : i;
+};
+const groundOf = (name: string) => GROUNDS.find((x) => name.startsWith(`${x.key}-`))?.key;
 const REPORTS = [
   { name: "sla", title: "Speed", what: "Slow API calls and screens, failures, likely causes and a fix (kbx sla)" },
   { name: "debt", title: "Technical debt", what: "Packages, large files, circular imports, copied code, untested workflows (kbx debt)" },
@@ -48,7 +60,8 @@ export function Sidebar({ onNew }: { onNew: () => void }) {
     sets.get(t.set)!.push({ name: t.name, count: c });
   }
 
-  const docsOpen = open.documents ?? (route[0] === "doc" && !BOOK.has(route[1] ?? "") && !nodeDocs.some((x) => x.template === "capability" && x.name === route[1]));
+  const other = (d: { name: string }) => !BOOK.has(d.name) && !groundOf(d.name);
+  const docsOpen = open.documents ?? (route[0] === "doc" && docs.some((d) => other(d) && (d.name === route[1] || nodeDocs.some((x) => x.template === d.name && x.name === route[1]))));
   const docEntry = (d: { name: string; title: string; each?: string }) => {
     if (!d.each)
       return (
@@ -107,11 +120,26 @@ export function Sidebar({ onNew }: { onNew: () => void }) {
         </a>
       )}
       {docs.filter((d) => d.name === "capability").map(docEntry)}
+      {GROUNDS.map((gr) => {
+        const mine = docs.filter((d) => groundOf(d.name) === gr.key).sort((a, b) => groundRank(a.name) - groundRank(b.name));
+        if (!mine.length) return null;
+        const key = `ground:${gr.key}`;
+        const isOpen = open[key] ?? (route[0] === "doc" && (mine.some((d) => d.name === route[1]) || nodeDocs.some((x) => groundOf(x.template) === gr.key && x.name === route[1])));
+        return (
+          <div key={gr.key}>
+            <button className="nav group" onClick={() => setOpen({ ...open, [key]: !isOpen })} title={gr.what}>
+              <span className="caret">{isOpen ? "▾" : "▸"}</span> {gr.title}
+              <span className="count">{mine.filter((d) => !d.each).length}</span>
+            </button>
+            {isOpen && mine.map(docEntry)}
+          </div>
+        );
+      })}
       <button className="nav group" onClick={() => setOpen({ ...open, documents: !docsOpen })}>
         <span className="caret">{docsOpen ? "▾" : "▸"}</span> Documents
-        <span className="count">{docs.filter((d) => !BOOK.has(d.name)).length}</span>
+        <span className="count">{docs.filter(other).length}</span>
       </button>
-      {docsOpen && docs.filter((d) => !BOOK.has(d.name)).map(docEntry)}
+      {docsOpen && docs.filter(other).map(docEntry)}
       {/* one link per tree the KB uses (in kb.yaml layouts, or already written): the tree view shows its folders and pages itself */}
       {layouts.filter((l) => l.inKb || l.written).map((l) => (
         <a key={l.name} className={route[0] === "tree" && route[1] === l.name ? "nav active" : "nav"} href={href("tree", l.name)} title={`kb/${l.dir}${l.inKb ? "" : " (not in kb.yaml layouts: kbx docs does not write it yet)"}`}>

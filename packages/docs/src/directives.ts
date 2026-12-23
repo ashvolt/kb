@@ -8,6 +8,7 @@ import { processMermaid, processModel, processNotes } from "./process.js";
 import { guideMarkdown } from "./guide.js";
 import { journey, lifecycle, sipoc } from "./domain.js";
 import { capmap, gaps, health, nextSteps, proof, understood, workflows, type BookData } from "./book.js";
+import { GROUND_SECTIONS, groundMarkdown, type GroundSection } from "./grounds.js";
 
 export interface DirectiveCtx {
   g: Graph;
@@ -20,7 +21,7 @@ export interface DirectiveCtx {
   book?: BookData;
 }
 
-const KINDS = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions", "control", "scope", "overview", "features", "endpoints", "dictionary", "testideas", "thread", "fill", "changes", "block", "docmap", "facts", "moduledeps", "health", "proof", "understood", "capmap", "gaps", "nextsteps", "workflows", "process", "guide", "journey", "sipoc"];
+const KINDS = ["list", "table", "sections", "tree", "diagram", "matrix", "coverage", "stats", "questions", "control", "scope", "overview", "features", "endpoints", "dictionary", "testideas", "thread", "fill", "changes", "block", "docmap", "facts", "moduledeps", "health", "proof", "understood", "capmap", "gaps", "nextsteps", "workflows", "process", "guide", "journey", "sipoc", "ground"];
 
 /** `within: this` (at any depth) becomes the template node's id. */
 function resolveThis(v: unknown, self: KbNode | undefined, key = ""): unknown {
@@ -95,7 +96,7 @@ export function renderDirective(raw: Spec, ctx: DirectiveCtx): string {
     case "moduledeps":
       return moduleDeps(ctx, empty);
     case "health":
-      return health({ ...ctx, data: ctx.book ?? {} }, spec.health, empty);
+      return health({ ...ctx, data: ctx.book ?? {} }, spec.health, empty, spec.view === "business");
     case "proof":
       return proof({ ...ctx, data: ctx.book ?? {} }, spec.proof, empty);
     case "understood":
@@ -126,10 +127,19 @@ export function renderDirective(raw: Spec, ctx: DirectiveCtx): string {
     }
     case "nextsteps":
       return nextSteps({ ...ctx, data: ctx.book ?? {} }, empty);
+    case "ground": {
+      // a shared row of the book for one ground: `ground: access`, `view: business` (default) or `developer`
+      const section = String(spec.ground) as GroundSection;
+      if (!(GROUND_SECTIONS as readonly string[]).includes(section)) throw new Error(`ground: one of ${GROUND_SECTIONS.join(", ")}`);
+      const view = spec.view === "developer" ? "developer" : "business";
+      return groundMarkdown(section, view, { g: ctx.g, link: ctx.link, book: ctx.book, within: typeof spec.within === "string" ? spec.within : undefined }, empty);
+    }
     case "block": {
       // a generated block of a page as it is (without its stamp): `of: this` (default) or `of: product`
       const target = spec.of === "product" || !ctx.self ? ctx.g.select("Product")[0] : ctx.self;
-      return (target && blockText(target, String(spec.block))) || empty;
+      // a block nobody wrote yet ("Not summarised yet. Run ...") says the template's empty text instead
+      const text = target && blockText(target, String(spec.block));
+      return text && !/^_?Not summari[sz]ed yet/i.test(text.trim()) ? text : empty;
     }
     default:
       throw new Error(`unknown directive; expected one of ${KINDS.join(", ")}`);

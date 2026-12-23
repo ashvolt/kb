@@ -36,3 +36,4 @@ export {
   type Decisions as FindingDecisions,
   type Impact,
 } from "./findings.js";
+export { groundMarkdown, GROUND_SECTIONS, type Ground, type GroundSection, type GroundCtx } from "./grounds.js";

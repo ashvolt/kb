@@ -167,8 +167,12 @@ function docLinks(docs: NodeDoc[] | undefined, outPath: string): string {
   return (docs ?? []).filter((d) => d.path !== outPath).map((d) => `[${d.label}](${path.posix.relative(dir, d.path)})`).join(", ");
 }
 
-/** The book and the capability pages are always written, unless kb.yaml says `book: false`. */
-export const BOOK_DOCS = ["book", "capability"];
+/** The business book (B0-B12) and the developer book (D0-D13): the same shared rows, one document per ground. */
+export const BUSINESS_DOCS = ["business-start", "business-product", "business-catalogue", "business-access", "business-objects", "business-screens", "business-asked-built", "business-changes", "business-health", "business-decisions", "business-feature"];
+export const DEVELOPER_DOCS = ["developer-start", "developer-run", "developer-system", "developer-access", "developer-words", "developer-screens", "developer-findings", "developer-impact", "developer-tests", "developer-reference", "developer-quality"];
+
+/** The book, the capability pages and the two grounds' books are always written, unless kb.yaml says `book: false`. */
+export const BOOK_DOCS = ["book", "capability", ...BUSINESS_DOCS, ...DEVELOPER_DOCS];
 
 /** The documents a KB gets: those kb.yaml lists, and the book. */
 export function docsOf(manifest: Manifest): string[] {

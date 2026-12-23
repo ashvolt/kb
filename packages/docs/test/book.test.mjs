@@ -108,7 +108,8 @@ test("book: written by kbx docs with the capability pages, from the report files
     assert.deepEqual(Object.keys(bd.security).sort(), ["counts", "generatedAt"]);
 
     const manifest = { spec: "0.1.0", product: "App", view: "as-is", docs: ["brd-capability"], layouts: [] };
-    assert.deepEqual(docsOf(manifest), ["brd-capability", "book", "capability"]);
+    assert.deepEqual(docsOf(manifest).slice(0, 3), ["brd-capability", "book", "capability"]);
+    assert.ok(docsOf(manifest).includes("business-start") && docsOf(manifest).includes("developer-run"));
     assert.deepEqual(docsOf({ ...manifest, book: false }), ["brd-capability"]);
     const r = await generateDocs({ store, manifest });
     assert.ok(r.written.includes("_docs/book.md"), r.written.join(", "));

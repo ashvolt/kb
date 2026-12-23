@@ -203,7 +203,7 @@ export interface BookCtx {
 }
 
 /** `health: this` on a capability page: its open speed and debt findings. `health: all`: the book's paragraph. */
-export function health(ctx: BookCtx, which: unknown, empty: string): string {
+export function health(ctx: BookCtx, which: unknown, empty: string, business = false): string {
   const { data } = ctx;
   if (which !== "all") {
     const cap = ctx.self;
@@ -220,6 +220,7 @@ export function health(ctx: BookCtx, which: unknown, empty: string): string {
   const out: string[] = [];
   const sla = (data.sla?.findings ?? []).filter(open);
   const debt = (data.debt?.findings ?? []).filter(open);
+  if (business) return healthWords(data, sla, debt);
   out.push(data.sla ? `**Speed.** The speed report (\`kbx sla\`, from the recordings) has ${plural(sla.length, "open finding")}${sla.length ? `: ${levelCounts(sla)}` : ""}.` : "**Speed.** No speed report yet: record the main workflows (`kbx watch`), then run `kbx sla`.");
   out.push(data.debt ? `**Technical debt.** The technical debt report (\`kbx debt\`, from the code) has ${plural(debt.length, "open finding")}${debt.length ? `: ${levelCounts(debt)}` : ""}.` : "**Technical debt.** No technical debt report yet: run `kbx debt`.");
   if (data.security) {
@@ -228,6 +229,20 @@ export function health(ctx: BookCtx, which: unknown, empty: string): string {
     const parts = LEVELS.filter((l) => c[l]).map((l) => `${c[l]} ${l}`);
     out.push(`**Security.** The security report (\`kbx security\`) lists ${plural(n, "sign of risk", "signs of risk")}${parts.length ? ` (${parts.join(", ")})` : ""}. Where they are is kept on the machine that ran it, not in this book.`);
   } else out.push("**Security.** No security report yet: run `kbx security` (it stays on the machine that runs it; the book shows its counts only).");
+  return out.join("\n\n");
+}
+
+/** The book's health paragraph for a business reader: the same counts, no command. */
+function healthWords(data: BookData, sla: Finding[], debt: Finding[]): string {
+  const out: string[] = [];
+  out.push(data.sla ? `**Speed.** The speed report, from the recordings, has ${plural(sla.length, "open finding")}${sla.length ? `: ${levelCounts(sla)}` : ""}.` : "**Speed.** Not known yet: no speed report (it needs recordings of the main workflows; a developer makes it).");
+  out.push(data.debt ? `**Technical debt.** The technical debt report, from the code, has ${plural(debt.length, "open finding")}${debt.length ? `: ${levelCounts(debt)}` : ""}.` : "**Technical debt.** Not known yet: no technical debt report (a developer makes it from the code).");
+  if (data.security) {
+    const c = data.security.counts;
+    const n = LEVELS.reduce((k, l) => k + (c[l] ?? 0), 0);
+    const parts = LEVELS.filter((l) => c[l]).map((l) => `${c[l]} ${l}`);
+    out.push(`**Security.** The security report lists ${plural(n, "sign of risk", "signs of risk")}${parts.length ? ` (${parts.join(", ")})` : ""}. Where they are stays with the developers.`);
+  } else out.push("**Security.** Not known yet: no security report (a developer makes it; only its counts reach this book).");
   return out.join("\n\n");
 }
 
