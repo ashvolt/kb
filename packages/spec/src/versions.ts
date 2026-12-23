@@ -57,7 +57,7 @@ export const STEP_VERSIONS = {
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */
   journeys: "3.2.0",
   /** kbx journeys generate: Playwright journey tests from the KB, every name checked against it */
-  "journeys-generate": "1.5.1",
+  "journeys-generate": "1.5.2",
   /** kbx connect, map, watch, group, ask, book and status: the steps of building a KB, and where each stands */
   steps: "1.1.0",
   /** kbx understand: a model reads the code of each workflow; claims with file and lines, each checked against the code */
@@ -73,7 +73,7 @@ export const STEP_VERSIONS = {
   /** kbx export confluence: the page tree published to a Confluence space */
   confluence: "1.2.1",
   /** llm: providers, routing, concurrency, retries */
-  llm: "1.2.0",
+  llm: "1.2.1",
 } as const;
 
 export type StepName = keyof typeof STEP_VERSIONS;

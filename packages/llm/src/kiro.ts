@@ -32,10 +32,12 @@ export async function listKiroModels(command = "kiro-cli", opts: { timeoutMs?: n
   const q = (a: string) => (!win || /^[\w@%+=:,./\\-]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`);
   const run = (args: string[]) =>
     new Promise<{ ok: boolean; out: string; err: string }>((resolve) => {
-      // Windows: .cmd shims need a shell, so the command and its arguments are quoted
-      execFile(q(command), args.map(q), { timeout: opts.timeoutMs ?? 60_000, cwd: opts.cwd, windowsHide: true, shell: win, env: { ...process.env, NO_COLOR: "1", KIRO_LOG_NO_COLOR: "1" } }, (e, out, err) =>
-        resolve({ ok: !e, out: String(out ?? ""), err: String(err || (e as Error | null)?.message || "") }),
-      );
+      // Windows: .cmd shims need a shell, so the command and its arguments are quoted and given as one command
+      // line (an argument list with a shell is deprecated in Node: DEP0190)
+      const o = { timeout: opts.timeoutMs ?? 60_000, cwd: opts.cwd, windowsHide: true, shell: win, env: { ...process.env, NO_COLOR: "1", KIRO_LOG_NO_COLOR: "1" } };
+      const done = (e: Error | null, out: string | Buffer, err: string | Buffer) => resolve({ ok: !e, out: String(out ?? ""), err: String(err || e?.message || "") });
+      if (win) execFile([command, ...args].map(q).join(" "), o, done);
+      else execFile(command, args, o, done);
     });
   const json = await run(["chat", "--list-models", "--format", "json"]);
   if (json.ok) {

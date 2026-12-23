@@ -73,13 +73,9 @@ export class CommandProvider implements LlmProvider {
     const win = process.platform === "win32";
     return new Promise<{ code: number | null; stdout: string; stderr: string; timedOut: boolean }>((resolve, reject) => {
       // Windows: .cmd/.ps1 shims need a shell; arguments are quoted, the prompt itself goes through stdin
-      const child = spawn(win ? quoteWin(this.opts.command) : this.opts.command, win ? args.map(quoteWin) : args, {
-        cwd: this.opts.cwd,
-        env: { ...process.env, NO_COLOR: "1", KIRO_LOG_NO_COLOR: "1", ...this.opts.env },
-        shell: win,
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "pipe"],
-      });
+      // one command line on Windows: an argument list with a shell is deprecated in Node (DEP0190)
+      const o = { cwd: this.opts.cwd, env: { ...process.env, NO_COLOR: "1", KIRO_LOG_NO_COLOR: "1", ...this.opts.env }, shell: win, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] as ["pipe", "pipe", "pipe"] };
+      const child = win ? spawn([this.opts.command, ...args].map(quoteWin).join(" "), o) : spawn(this.opts.command, args, o);
       let stdout = "";
       let stderr = "";
       let timedOut = false;
