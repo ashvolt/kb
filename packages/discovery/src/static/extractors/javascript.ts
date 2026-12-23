@@ -343,8 +343,13 @@ export function extractJs(ctx: FileCtx): FileExtract {
         if (target?.startsWith("/") && label)
           out.facts.push({ kind: "interaction", component, element: { tag, label }, event: "click", start: [], framework: "react", loc: loc(file, n), reactions: [{ kind: "navigate", text: target, branch: "success" }] });
       };
-      const target = href ? (strLit(href) ?? strLit(href.namedChildren[0])) : undefined;
+      const lit = href ? (strLit(href) ?? strLit(href.namedChildren[0])) : undefined;
+      const target = lit?.includes("${") ? undefined : lit;
+      // <Link to={`/orders/${o.id}`}>{o.id}</Link>: a row that opens its detail; the text is data, so the label
+      // says where it leads instead
+      const routed = target === undefined && href ? templateRoute(href) : undefined;
       if (target !== undefined) link(target, deepText(n) || undefined);
+      else if (routed) link(routed, deepText(n) || `link to ${routed}`);
       // navigation.map((item) => <Link href={item.href}>{item.name}</Link>) over a const array in this file
       else if (href) for (const entry of mappedEntries(n, href)) link(entry.href, entry.label);
       return;
@@ -402,7 +407,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
         const a = attrs.get(name);
         return a ? (strLit(a) ?? strLit(a.namedChildren[0])) : undefined;
       };
-      const label = fieldLabel(n) || str("aria-label") || str("placeholder") || undefined;
+      const label = fieldLabel(n) || str("aria-label") || str("placeholder") || (tag === "select" ? choiceLabel(n) : "") || undefined;
       const spread = n.namedChildren.find((c) => c.type === "jsx_expression" && /^\{\s*\.\.\./.test(c.text));
       const registered = spread?.text.match(/\bregister\(\s*(['"`])([^'"`]+)\1/)?.[2];
       // a template name (`signers.${index}.email`) is not a control a test can name
@@ -1330,6 +1335,25 @@ const FIELD_TAGS = new Set(["input", "select", "textarea"]);
 /** Router link components (Next.js, react-router). */
 const LINK_TAGS = new Set(["Link", "NavLink", "NextLink"]);
 
+/** `/orders/${o.id}` (a template string, alone or in {…}) as a route: /orders/:id. Undefined when it is not one. */
+function templateRoute(attr: Node): string | undefined {
+  const t = attr.type === "template_string" ? attr : attr.namedChildren.find((c) => c.type === "template_string");
+  if (!t) return undefined;
+  const route = t.text.slice(1, -1).replace(/\$\{([^}]*)\}/g, (_m, e: string) => `:${e.split(/[.\s()[\]]+/).filter(Boolean).pop() ?? "id"}`);
+  return route.startsWith("/") && !route.includes("${") ? route : undefined;
+}
+
+/** <select> with no label: its fixed choices name it ("Choice: All, Pending, Shipped"). */
+function choiceLabel(open: Node): string {
+  const el = open.parent?.type === "jsx_element" ? open.parent : undefined;
+  if (!el) return "";
+  const opts = el.namedChildren
+    .filter((c) => c.type === "jsx_element" && c.namedChildren[0]?.childForFieldName("name")?.text === "option")
+    .map((c) => c.descendantsOfType("jsx_text").map((x) => x.text).join(" ").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  return opts.length ? `Choice: ${opts.slice(0, 6).join(", ")}${opts.length > 6 ? ", …" : ""}` : "";
+}
+
 /** All static text inside an element, nested ones included (<Link><a>Documents</a></Link>). */
 function deepText(open: Node): string {
   const el = open.parent?.type === "jsx_element" ? open.parent : undefined;
@@ -1513,16 +1537,30 @@ function objectProp(obj: Node, key: string): string | undefined {
   return strLit(objectPropNode(obj, key));
 }
 
-function objectKeys(obj: Node): { name: string; type?: string }[] {
-  const out: { name: string; type?: string }[] = [];
+function objectKeys(obj: Node): { name: string; type?: string; values?: string[] }[] {
+  const out: { name: string; type?: string; values?: string[] }[] = [];
   for (const p of obj.namedChildren) {
     if (p.type !== "pair") continue;
     const k = p.childForFieldName("key")?.text.replace(/['"]/g, "");
     const v = p.childForFieldName("value");
     const t = v?.type === "identifier" ? v.text : v?.type === "object" ? (objectPropRaw(v, "type") ?? "object") : v?.type === "array" ? "array" : undefined;
-    if (k) out.push({ name: k, type: t });
+    // the values a field allows (Mongoose `enum: [...]` or `enum: { values: [...] }`): an entity's states
+    const values = v?.type === "object" ? enumValues(v) : undefined;
+    if (k) out.push({ name: k, type: t, ...(values?.length ? { values } : {}) });
   }
   return out;
+}
+
+function enumValues(field: Node): string[] | undefined {
+  for (const p of field.namedChildren) {
+    if (p.type !== "pair" || p.childForFieldName("key")?.text.replace(/['"]/g, "") !== "enum") continue;
+    let v = p.childForFieldName("value");
+    if (v?.type === "object") v = v.namedChildren.find((x) => x.type === "pair" && x.childForFieldName("key")?.text === "values")?.childForFieldName("value") ?? null;
+    if (v?.type !== "array") return undefined;
+    const vals = v.namedChildren.map((x) => strLit(x)).filter((s): s is string => !!s);
+    return vals.length === v.namedChildren.length ? vals : undefined;
+  }
+  return undefined;
 }
 
 function objectPropRaw(obj: Node, key: string) {

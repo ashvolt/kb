@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Browser, BrowserContext, Page, Request } from "playwright-core";
 import { makeId, stableHash, type EdgeType, type KbNode, type NodeDraft } from "@kbx/spec";
@@ -41,6 +42,12 @@ export interface RuntimeOptions {
   /** Declares that baseUrl is a disposable test environment (required for allowMutations). */
   testEnvironment?: boolean;
   screenshots?: boolean;
+  /**
+   * Put the screenshots in the KB (kb/_assets) and show them on the screen pages. Default false: a screen of
+   * the running app can show real customer data, and the KB is committed and shared, so screenshots stay in
+   * the work folder (.kbx/screenshots), which is never committed.
+   */
+  screenshotsInKb?: boolean;
   /**
    * Click each visible button once (fresh page per click) to learn which API each UI action calls.
    * Mutating requests stay blocked unless allowMutations is set, so clicks cannot change server data
@@ -141,6 +148,16 @@ export const runtimePlugin = definePlugin({
         }
       }
       await writeRawObservations(ctx.workDir, observations.map(({ screenshot: _s, ...x }) => x));
+      // screenshots stay on this machine unless screenshotsInKb: a screen can show real customer data
+      if (!o.screenshotsInKb) {
+        await writeLocalShots(ctx.workDir, observations);
+        // screenshots an earlier version put in the KB leave it (they can show customer data)
+        const old = ctx.kb.abs(pluginAssetPath(RUNTIME_PLUGIN_ID, "screenshots"));
+        if (existsSync(old)) {
+          await rm(old, { recursive: true, force: true });
+          warnings.push(`removed the screenshots an earlier run put in the KB (${pluginAssetPath(RUNTIME_PLUGIN_ID, "screenshots")}); they stay in ${path.join(ctx.workDir, "screenshots")}. If they were committed, they remain in the git history`);
+        }
+      }
       return toDrafts(observations, { pages, endpoints, base, o, warnings, kbNodes: nodes });
     } finally {
       await browser?.close().catch(() => {});
@@ -354,6 +371,9 @@ export async function login(context: BrowserContext, base: URL, l: NonNullable<R
 
 // ---------------------------------------------------------------- drafts
 
+/** The menu and header the screens share (the layout), as one page. */
+export const SHELL_PAGE = "PAGE-shell";
+
 function toDrafts(
   obs: Observation[],
   env: { pages: (Routable & { node: KbNode })[]; endpoints: (Routable & { node: KbNode })[]; base: URL; o: RuntimeOptions; warnings: string[]; kbNodes: KbNode[] },
@@ -380,6 +400,28 @@ function toDrafts(
   const byTemplate = new Map<string, Observation[]>();
   for (const x of obs) if (!x.denied) byTemplate.set(x.template, [...(byTemplate.get(x.template) ?? []), x]);
 
+  // the menu and header: a link found on most screens is the layout's, not each screen's own way on. It goes once
+  // on a "Menu and header" page; each screen keeps only the links of its own content (a row that opens a detail)
+  const targetOf = (l: string) => env.pages.find((p) => matchRoute(l, [p]))?.template ?? templateOf(l);
+  const linkedFrom = new Map<string, Set<string>>();
+  for (const [tpl, list] of byTemplate)
+    for (const x of list) for (const l of x.links) {
+      const t = targetOf(l);
+      if (byTemplate.has(t) && t !== tpl) linkedFrom.set(t, (linkedFrom.get(t) ?? new Set()).add(tpl));
+    }
+  const shell = new Set(byTemplate.size >= 3 ? [...linkedFrom].filter(([t, from]) => from.size >= Math.max(2, Math.ceil(0.6 * (byTemplate.size - 1))) && t).map(([t]) => t) : []);
+  if (shell.size)
+    drafts.set(SHELL_PAGE, {
+      id: SHELL_PAGE,
+      type: "Page",
+      title: "Menu and header",
+      attrs: { shell: true },
+      edges: { navigates_to: [...shell].sort().map(pageIdOf) },
+      evidence: { runtime: [`links found on ${Math.max(...[...shell].map((t) => linkedFrom.get(t)!.size))} of ${byTemplate.size} screens`] },
+      blocks: { runtime: { heading: "What the running app shows", content: `The menu and header, on most screens. They lead to: ${[...shell].sort().map((t) => `\`${t}\``).join(", ")}.` } },
+      confidence: 0.6,
+    });
+
   for (const [tpl, list] of byTemplate) {
     const first = list[0]!;
     const id = pageIdOf(tpl);
@@ -397,8 +439,8 @@ function toDrafts(
 
     for (const x of list) {
       for (const l of x.links) {
-        const t = env.pages.find((p) => matchRoute(l, [p]))?.template ?? templateOf(l);
-        if (byTemplate.has(t) && t !== tpl) add("navigates_to", pageIdOf(t));
+        const t = targetOf(l);
+        if (byTemplate.has(t) && t !== tpl && !shell.has(t)) add("navigates_to", pageIdOf(t));
       }
       for (const c of x.calls) {
         stats.apiCalls++;
@@ -451,7 +493,7 @@ function toDrafts(
     }
 
     let shot: string | undefined;
-    if (first.screenshot) {
+    if (first.screenshot && env.o.screenshotsInKb) {
       const rel = `screenshots/${id}.png`;
       assets.push({ path: rel, data: first.screenshot });
       shot = pluginAssetPath(RUNTIME_PLUGIN_ID, rel);
@@ -595,6 +637,17 @@ export function stopApp(child: ChildProcess) {
 }
 
 /** Raw observations in the work dir (not committed), for debugging a crawl. */
+async function writeLocalShots(workDir: string, obs: Observation[]) {
+  const dir = path.join(workDir, "screenshots");
+  let n = 0;
+  for (const x of obs) {
+    if (!x.screenshot) continue;
+    if (!n++) await mkdir(dir, { recursive: true });
+    const name = new URL(x.url, "http://x").pathname.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "home";
+    await writeFile(path.join(dir, `${name}${x.role ? `.${x.role.replace(/[^a-z0-9]+/gi, "-")}` : ""}.png`), x.screenshot);
+  }
+}
+
 async function writeRawObservations(workDir: string, obs: unknown) {
   await mkdir(workDir, { recursive: true });
   await writeFile(path.join(workDir, "crawl.json"), JSON.stringify(obs, null, 2));

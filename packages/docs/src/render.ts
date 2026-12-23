@@ -195,6 +195,8 @@ export async function generateDocs(opts: { store: KbStore; manifest: Manifest; o
   const docs = await nodeDocs(templates, docsOf(opts.manifest), graph);
   const book = await loadBookData(opts.store.root);
 
+  // rendered first, written last: a link may only point at a page that exists or a document this run writes
+  const pending: { rel: string; markdown: string }[] = [];
   const emit = async (rel: string, name: string, self?: KbNode) => {
     const t = templates.get(name);
     if (!t) {
@@ -203,6 +205,10 @@ export async function generateDocs(opts: { store: KbStore; manifest: Manifest; o
     }
     const r = renderTemplate(await readFile(t.file, "utf8"), { nodes, graph, manifest: opts.manifest, outPath: rel, templateName: name, self, docs, book });
     report.warnings.push(...r.warnings);
+    pending.push({ rel, markdown: r.markdown });
+  };
+  const write = async (rel: string, markdown: string) => {
+    const r = { markdown };
     const abs = opts.store.abs(rel);
     const cur = existsSync(abs) ? await readFile(abs, "utf8") : undefined;
     // ignore the date substitution when deciding whether anything changed
@@ -274,6 +280,8 @@ export async function generateDocs(opts: { store: KbStore; manifest: Manifest; o
     }
   }
   if (!opts.only) await emit("index.md", "index");
+  const made = new Set(pending.map((p) => p.rel));
+  for (const p of pending) await write(p.rel, unlinkMissing(p.markdown, p.rel, (to) => made.has(to) || existsSync(opts.store.abs(to))));
   // documentation trees (layouts) over the same graph
   for (const name of opts.layouts ?? (opts.only ? [] : opts.manifest.layouts)) {
     const r = await generateLayout({ store: opts.store, manifest: opts.manifest, name, nodes, graph, docs, book });
@@ -282,6 +290,21 @@ export async function generateDocs(opts: { store: KbStore; manifest: Manifest; o
     report.warnings.push(...r.warnings);
   }
   return report;
+}
+
+/**
+ * A link to a page or document that does not exist (one the manifest does not generate, or not written yet)
+ * becomes its plain text with "(not written yet)": a reader never follows a link to nothing. Only relative
+ * links to .md files are checked; links to the web, anchors and other files are left as they are.
+ */
+export function unlinkMissing(markdown: string, rel: string, exists: (kbRel: string) => boolean): string {
+  const dir = path.posix.dirname(rel);
+  return markdown.replace(/(!?)\[([^\]\n]*)\]\(([^)\s#]+\.md)(#[^)\s]*)?\)/g, (all, bang: string, text: string, to: string) => {
+    if (bang || /^[a-z][a-z0-9+.-]*:/i.test(to) || to.startsWith("/")) return all;
+    const target = path.posix.normalize(path.posix.join(dir, to));
+    if (target.startsWith("..") || exists(target)) return all;
+    return `${text} (not written yet)`;
+  });
 }
 
 const stripDates = (s: string) => s.replace(/\d{4}-\d{2}-\d{2}/g, "");

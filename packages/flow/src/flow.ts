@@ -358,7 +358,7 @@ export async function acceptCr(f: FlowOptions, id: string, o: { force?: boolean 
       humanOnly.push(nid);
       ready.push(n);
     } else if (!v) blocked.push({ id: nid, reason: "not verified yet (run kbx discover && kbx verify)" });
-    else if (v.includes("❌")) blocked.push({ id: nid, reason: "verification reports failures" });
+    else if (/\(failed\)|❌/.test(v)) blocked.push({ id: nid, reason: "verification reports failures" });
     else ready.push(n);
   }
   if (blocked.length && !o.force) return { verified: [], blocked, humanOnly: [] };

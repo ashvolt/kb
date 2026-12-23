@@ -158,7 +158,7 @@ function plain(md: string | undefined): string {
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .split("\n")
     // placeholders, table rulers and tool boilerplate are not facts about the change
-    .filter((l) => !/^_.*_$/.test(l.trim()) && !/^\|[-| ]+\|$/.test(l.trim()) && !/`kbx verify`/.test(l) && !l.startsWith("⚠️"))
+    .filter((l) => !/^_.*_$/.test(l.trim()) && !/^\|[-| ]+\|$/.test(l.trim()) && !/`kbx verify`/.test(l) && !l.startsWith("⚠️") && !l.startsWith("Warning: "))
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

@@ -109,7 +109,7 @@ test("runAgent: KB edits reverted, failures fed back, commit only when checks pa
     assert.match(log, /feat\(STORY-iso\): Add ISO dates to the export/);
     assert.deepEqual(sh(root, "show", "--name-only", "--format=", r.commit).trim().split("\n"), ["src/export.mjs"], "code commit has only code");
     const story = (await store.loadAll()).nodes.find((n) => n.fm.id === "STORY-iso");
-    assert.match(getAutoBlock(story.body, "agent"), /✅ passed with \*\*fake\*\* after 2 attempts/);
+    assert.match(getAutoBlock(story.body, "agent"), /Passed with \*\*fake\*\* after 2 attempts/);
     assert.equal(story.fm.attrs.state, "in-progress");
   } finally {
     await done();

@@ -384,7 +384,7 @@ function acceptanceBlock(s: StoryAcc, acs: KbNode[], link: (id: string) => strin
   }
   if (s.anchor?.fm.type === "Requirement" || s.anchor?.fm.type === "NFR" || s.anchor?.fm.type === "BusinessRule")
     lines.push(`- ${link(s.anchor.fm.id)} holds${s.anchor.fm.attrs.priority ? ` (priority: ${s.anchor.fm.attrs.priority})` : ""}.`);
-  if (!acs.length && s.anchor) lines.push("", "⚠️ No acceptance criteria in the KB for this change. Add AcceptanceCriteria nodes before building.");
+  if (!acs.length && s.anchor) lines.push("", "Warning: no acceptance criteria in the KB for this change. Add AcceptanceCriteria nodes before building.");
   lines.push(`- \`kbx verify\` passes for every node this story changes.`);
   return lines.join("\n");
 }

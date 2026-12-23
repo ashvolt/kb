@@ -13,7 +13,7 @@
  */
 export const STEP_VERSIONS = {
   /** discover: reading code (tree-sitter, worker + watchdog), routes, call graph, checks */
-  scan: "1.8.0",
+  scan: "1.9.0",
   /** discover: facts -> pages (drafts), ids, links */
   derive: "2.0.0",
   /** discover: writing pages into the KB (reconcile) */
@@ -39,13 +39,15 @@ export const STEP_VERSIONS = {
   /** verify --critique: second model checking machine-written text */
   critique: "1.2.1",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "3.5.0",
+  docs: "3.6.0",
   /** process: the process flow of each feature, from the code, marked by recordings, tests, rules and people */
   process: "1.0.0",
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
   sections: "2.0.0",
   /** studio: the browser editor */
   studio: "1.12.0",
+  /** discover -p runtime: crawling the running app (pages, calls, links, menu and header, local screenshots) */
+  crawl: "2.0.0",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */
   record: "2.5.3",
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */

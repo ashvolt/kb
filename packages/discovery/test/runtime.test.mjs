@@ -107,7 +107,10 @@ test("crawl: runtime evidence lands on static nodes, new things are found, nothi
     assert.ok(orders.fm.edges.navigates_to.includes("PAGE-orders-detail"), "param route matched to the static template");
     const block = getAutoBlock(orders.body, "runtime");
     assert.match(block, /“Export CSV” \| GET \| `\/api\/orders\/export`/, "window.open captured in explore mode");
-    assert.ok(existsSync(store.abs("_assets/discovery.runtime/screenshots/PAGE-orders.png")));
+    // screenshots stay on this machine (.kbx/screenshots), never in the KB, which is committed and shared
+    assert.ok(!existsSync(store.abs("_assets/discovery.runtime/screenshots/PAGE-orders.png")), "no screenshot in the KB");
+    assert.ok(existsSync(path.join(root, ".kbx", "discovery.runtime", "screenshots", "orders.png")), "the screenshot is kept locally");
+    assert.doesNotMatch(orders.body, /!\[Screenshot/, "no screenshot on the page");
 
     const form = byId.get("FORM-orders-new-order");
     assert.deepEqual(form.fm.attrs.fields, [{ name: "email", type: "email", label: "Email", required: true }]);

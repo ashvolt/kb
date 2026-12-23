@@ -287,3 +287,42 @@ export default defaultHandler({
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("react and mongoose: status values, a row link with an id in its route, a select with no label", async () => {
+  const root = await repo({
+    "package.json": `{"dependencies":{"react":"18","react-router-dom":"6","mongoose":"8"}}`,
+    "server/models/order.ts": `import mongoose, { Schema } from "mongoose";
+const OrderSchema = new Schema({
+  status: { type: String, enum: ["pending", "paid", "shipped", "cancelled"] },
+  kind: { type: String, enum: { values: ["retail", "trade"], message: "bad" } },
+  total: Number,
+});
+export const Order = mongoose.model("Order", OrderSchema);
+`,
+    "web/OrderTable.tsx": `import { Link } from "react-router-dom";
+export default function OrderTable({ orders }: { orders: any[] }) {
+  return <table><tbody>{orders.map((o) => <tr key={o.id}><td><Link to={\`/orders/\${o.id}\`}>{o.id}</Link></td></tr>)}</tbody></table>;
+}
+`,
+    "web/OrdersPage.tsx": `import { useState } from "react";
+export default function OrdersPage() {
+  const [status, setStatus] = useState("");
+  return <div><select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All</option><option value="pending">Pending</option></select></div>;
+}
+`,
+  });
+  try {
+    const r = await scanRepo({ repo: root, include: ["**/*.ts", "**/*.tsx"], exclude: [] });
+    const order = r.facts.find((f) => f.kind === "entity" && f.name === "Order");
+    assert.deepEqual(order.fields.find((f) => f.name === "status").values, ["pending", "paid", "shipped", "cancelled"]);
+    assert.deepEqual(order.fields.find((f) => f.name === "kind").values, ["retail", "trade"]);
+    assert.equal(order.fields.find((f) => f.name === "total").values, undefined);
+    const acts = r.facts.filter((f) => f.kind === "interaction");
+    const row = acts.find((a) => a.component === "OrderTable");
+    assert.equal(row.element.label, "link to /orders/:id", "the row's text is data: the label says where it leads");
+    assert.deepEqual(row.reactions, [{ kind: "navigate", text: "/orders/:id", branch: "success" }]);
+    assert.ok(acts.some((a) => a.component === "OrdersPage" && a.element.tag === "select" && a.element.label === "Choice: All, Pending"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

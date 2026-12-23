@@ -144,3 +144,13 @@ test("book: capabilities by business area; a capability in more than 9 workflows
   const none = new Graph([node("PRD-app", "Product"), ...Array.from({ length: 10 }, (_, i) => node(`CAP-${i}`, "Capability"))]);
   assert.match(renderDirective({ nextsteps: true }, { g: none, link, book: {} }), /\*\*Group the 10 capabilities into business areas\*\*/);
 });
+
+test("next steps are honest: no features or no capabilities, and reports not run, are said; never 'nothing open'", () => {
+  const empty = new Graph([]);
+  const none = renderDirective({ nextsteps: true, empty: "NOTHING OPEN" }, { g: empty, link, book: {} });
+  assert.match(none, /\*\*Group the code into features\*\*/);
+  assert.match(none, /\*\*Not checked yet:\*\* speed .*technical debt .*security/);
+  assert.doesNotMatch(none, /NOTHING OPEN/);
+  const feat = new Graph([{ fm: { id: "FEAT-a", type: "Feature", title: "A", status: "draft", confidence: 0.5, tags: [], attrs: {}, edges: {}, evidence: { code: [], runtime: [], docs: [] } }, body: "", path: "x.md" }]);
+  assert.match(renderDirective({ nextsteps: true }, { g: feat, link, book: {} }), /\*\*Group the 1 feature into capabilities\*\*/);
+});

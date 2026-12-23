@@ -156,10 +156,10 @@ export async function runAgent(o: AgentRunOptions): Promise<AgentRunResult> {
 }
 
 function agentBlock(builder: string, ok: boolean, gaveUp: boolean, attempts: AttemptReport[]): string {
-  const lines = [`${ok ? "✅ passed" : gaveUp ? "⏹️ builder stopped" : "❌ did not pass"} with **${builder}** after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}.`, ""];
+  const lines = [`${ok ? "Passed" : gaveUp ? "Builder stopped" : "Did not pass"} with **${builder}** after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}.`, ""];
   lines.push("| Attempt | Changed | Checks | Builder says |", "|---|---|---|---|");
   for (const a of attempts) {
-    const checks = a.checks.map((c) => `${c.ok ? "✅" : "❌"} ${c.name}`).join("<br>") || "—";
+    const checks = a.checks.map((c) => `${c.name}: ${c.ok ? "passed" : "failed"}`).join("<br>") || "—";
     const changed = [a.changed.length ? `${a.changed.length} file(s)` : "none", a.reverted.length ? `${a.reverted.length} KB edit(s) reverted` : ""].filter(Boolean).join(", ");
     const says = a.summary.replace(/\s+/g, " ").replace(/\|/g, "\\|").slice(0, 200);
     lines.push(`| ${a.attempt} | ${changed} | ${checks.replace(/\|/g, "\\|")} | ${says} |`);

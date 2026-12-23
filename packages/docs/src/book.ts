@@ -388,6 +388,12 @@ export function nextSteps(ctx: BookCtx, empty: string): string {
   const sec = data.security?.counts;
   if (sec && (sec.critical ?? 0) + (sec.high ?? 0) > 0) out.push(`- **Look at the security report:** ${[sec.critical ? `${sec.critical} critical` : "", sec.high ? `${sec.high} high` : ""].filter(Boolean).join(" and ")} signs of risk, on the machine that ran \`kbx security\`.`);
   const caps = capabilities(ctx.g);
+  // what has not been done at all comes first: "nothing open" is said only when there is something to judge
+  const features = ctx.g.nodes.filter((n) => n.fm.type === "Feature" && n.fm.status !== "deprecated");
+  if (!features.length) out.push("- **Group the code into features** (`kbx group --only features`): no feature yet, so nothing below can be judged.");
+  else if (!caps.length) out.push(`- **Group the ${plural(features.length, "feature")} into capabilities** (\`kbx group --only capabilities\`): no capability yet, so the journeys, processes and health per capability are empty.`);
+  const notRun = [!data.sla && "speed (`kbx sla`, after recordings)", !data.debt && "technical debt (`kbx debt`)", !data.security && "security (`kbx security`)"].filter(Boolean);
+  if (notRun.length) out.push(`- **Not checked yet:** ${notRun.join(", ")}.`);
   const waiting = caps.filter((c) => c.fm.status !== "approved" && c.fm.status !== "verified");
   if (waiting.length) out.push(`- **Approve or correct** ${waiting.map(ctx.link).join(", ")} (\`kbx review\`).`);
   const unproven = caps.filter((c) => !capabilityScope(ctx.g, c).workflows.length);
