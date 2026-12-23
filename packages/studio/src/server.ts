@@ -26,7 +26,7 @@ import {
   type NodeType,
 } from "@kbx/spec";
 import { EXPORT_KINDS, EXPORT_MIME, exportFileName, type ExportFormat, type ExportKind, type ExportRequest, type StudioExporter } from "./export.js";
-import { Graph, editableTemplate, loadBookData, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, reportMarkdown, summaryOf, firstSentence, processModel, processMermaid, PROCESS_DIR, type ProcessEdits } from "@kbx/docs";
+import { Graph, editableTemplate, loadBookData, layoutDir, layoutFiles, listLayouts, listTemplates, newLayoutPage, nodeDocs, parseTemplate, renderLayoutPage, type TemplateRef, renderTemplate, reportMarkdown, summaryOf, firstSentence, processModel, processMermaid, PROCESS_DIR, screenModel, type ProcessEdits } from "@kbx/docs";
 import type { StudioFlow } from "./flow.js";
 import { businessLens, technicalLens } from "./lens.js";
 import { buildReport, isRun, localRecording, runKind, shotFile } from "./report.js";
@@ -659,6 +659,15 @@ export function createApp(opts: StudioOptions & { token?: string }) {
     const file = local && shotFile(local, Number(c.req.param("n")));
     if (!file) return c.text("not found", 404);
     return c.body(new Uint8Array(await readFile(file)), 200, { "content-type": "image/jpeg", "cache-control": "no-store", "cross-origin-resource-policy": "same-origin" });
+  });
+
+  // ---- the screen model: a screen's parts, what each is, its actions, and the ways in (book structure, P1)
+  app.get("/api/screen/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!/^PAGE-[a-z0-9][a-z0-9-]*$/.test(id)) return c.json({ error: "a screen id (PAGE-…)" }, 400);
+    const { nodes } = await cache.get();
+    const m = screenModel(new Graph(nodes), id);
+    return m ? c.json(m) : c.json({ error: "no such screen" }, 404);
   });
 
   // ---- process diagrams: a feature's business process, and people's edits to it (kb/_process/<feature>.json)

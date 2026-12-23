@@ -326,3 +326,41 @@ export default function OrdersPage() {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("react: what a component is built as (library components, tags, headings, roles); conditions and row actions", async () => {
+  const root = await repo({
+    "package.json": `{"dependencies":{"react":"18","@mui/material":"5"}}`,
+    "web/Dashboard.tsx": `import { Tabs, Tab, Card } from "@mui/material";
+export default function Dashboard({ user, docs }) {
+  return <main>
+    <h1>Dashboard</h1>
+    <Card title="Documents waiting">
+      <Tabs><Tab label="Inbox" /><Tab label="Sent" /></Tabs>
+      <table>{docs.map((d) => <tr key={d.id}><td><button onClick={() => sign(d.id)}>Sign</button></td></tr>)}</table>
+    </Card>
+    {user.isAdmin && <button onClick={openSettings}>Settings</button>}
+    {user.plan === "pro" ? <button onClick={manage}>Manage plan</button> : <button onClick={upgrade}>Upgrade</button>}
+    <nav aria-label="Quick links"><input type="search" placeholder="Search documents" /></nav>
+  </main>;
+}
+`,
+  });
+  try {
+    const r = await scanRepo({ repo: root, include: ["**/*.tsx"], exclude: [] });
+    const c = r.facts.find((f) => f.kind === "component" && f.name === "Dashboard");
+    assert.deepEqual(c.ui.tags, ["input:search", "main", "nav", "table"]);
+    assert.deepEqual(c.ui.headings, ["Dashboard", "Documents waiting", "Quick links"], "tab labels are not headings");
+    assert.deepEqual(c.renders, ["Card", "Tab", "Tabs"]);
+    const act = (label) => r.facts.find((f) => f.kind === "interaction" && f.element.label === label);
+    assert.equal(act("Sign").inList, true, "a button in .map() is a row action");
+    assert.equal(act("Settings").condition, "user.isAdmin");
+    assert.equal(act("Manage plan").condition, 'user.plan === "pro"');
+    assert.equal(act("Upgrade").condition, 'not (user.plan === "pro")');
+    assert.equal(act("Search documents").condition, undefined);
+    const drafts = deriveDrafts(r);
+    const d = [...drafts.values()].find((x) => x.type === "Component" && x.title === "Dashboard");
+    assert.deepEqual(d.attrs.uses, ["Card", "Tab", "Tabs"], "library components kept for the screen model");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

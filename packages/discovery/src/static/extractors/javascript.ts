@@ -55,7 +55,7 @@ const CONNECT = /\bnew\s+(?:\w+\.)?(Pool|Client|Sequelize|MongoClient|Redis|Data
 export function extractJs(ctx: FileCtx): FileExtract {
   const out = emptyExtract();
   const { file } = ctx;
-  const compStack: { name: string; node: Node; renders: Set<string> }[] = [];
+  const compStack: { name: string; node: Node; renders: Set<string>; ui: { tags: Set<string>; headings: string[]; roles: Set<string> } }[] = [];
   const currentComponent = () => compStack[compStack.length - 1];
   const fnStack: { node: Node; info: FnInfo }[] = [];
   const classStack: { node: Node; info: ClassInfo; consts: Map<string, string>; ng?: NgComponent }[] = [];
@@ -147,6 +147,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
           kind: "component",
           name: top.name,
           renders: [...top.renders].sort(),
+          ...uiOf(top.ui),
           // Next.js _app/_document/_error wrap every page; they are not pages themselves
           isPage: !FRAMEWORK_SHELL.test(file) && (PAGE_FILE.test(file) || /(Page|Screen|View)$/.test(top.name)),
           loc: loc(file, n),
@@ -301,7 +302,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
     if (!name) name = defaultExportName(n);
     if (!name || !isCapitalized(name)) return;
     if (!containsJsx(fnNode)) return;
-    compStack.push({ name, node: n, renders: new Set() });
+    compStack.push({ name, node: n, renders: new Set(), ui: { tags: new Set(), headings: [], roles: new Set() } });
   }
 
   function defaultExportName(n: Node) {
@@ -317,6 +318,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
     if (!tag) return;
     const top = currentComponent();
     if (top && isCapitalized(tag) && tag !== "Fragment" && tag !== "React.Fragment") top.renders.add(tag);
+    if (top) noteUi(n, tag, top.ui);
 
     // react-router: <Route path="/orders" element={<OrdersPage/>} /> or component={OrdersPage}
     if (tag === "Route") {
@@ -341,7 +343,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
       const href = attrs.get("href") ?? attrs.get("to");
       const link = (target: string | undefined, label: string | undefined) => {
         if (target?.startsWith("/") && label)
-          out.facts.push({ kind: "interaction", component, element: { tag, label }, event: "click", start: [], framework: "react", loc: loc(file, n), reactions: [{ kind: "navigate", text: target, branch: "success" }] });
+          out.facts.push({ kind: "interaction", component, element: { tag, label }, event: "click", start: [], framework: "react", loc: loc(file, n), reactions: [{ kind: "navigate", text: target, branch: "success" }], ...placeOf(n, currentComponent()?.node) });
       };
       const lit = href ? (strLit(href) ?? strLit(href.namedChildren[0])) : undefined;
       const target = lit?.includes("${") ? undefined : lit;
@@ -396,6 +398,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
         framework: "react",
         loc: loc(file, n),
         ...(inline.length ? { reactions: inline } : {}),
+        ...placeOf(n, currentComponent()?.node),
       });
     }
     // <label>Email</label><input {...register("email")} />: a field a person fills, with no handler of its own
@@ -424,6 +427,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
         framework: "react",
         loc: loc(file, n),
         ...(validations.length ? { validations } : {}),
+        ...placeOf(n, currentComponent()?.node),
       });
     }
   }
@@ -1334,6 +1338,79 @@ function jsxText(open: Node): string {
 const FIELD_TAGS = new Set(["input", "select", "textarea"]);
 /** Router link components (Next.js, react-router). */
 const LINK_TAGS = new Set(["Link", "NavLink", "NextLink"]);
+
+/** Plain tags that tell what a part of a screen is (a table, a form, a menu, a dialog...). */
+const UI_TAGS = new Set(["table", "form", "nav", "header", "footer", "aside", "section", "main", "dialog", "details", "select", "ul", "ol", "canvas", "iframe", "textarea"]);
+const UI_INPUTS = new Set(["file", "search", "checkbox", "radio", "date", "datetime-local", "range"]);
+/** Library components whose `title` names the part they draw (<Card title="Recent documents">). */
+const TITLED = /(Card|Panel|Section|Dialog|Modal|Drawer|Widget|Tile|Accordion)$/;
+
+type UiNote = { tags: Set<string>; headings: string[]; roles: Set<string> };
+
+/** What an element adds to its component's region: a telling tag, a heading, a role. */
+function noteUi(n: Node, tag: string, ui: UiNote) {
+  const attrs = jsxAttrs(n);
+  const str = (name: string) => {
+    const a = attrs.get(name);
+    return a ? (strLit(a) ?? strLit(a.namedChildren[0])) : undefined;
+  };
+  if (UI_TAGS.has(tag)) ui.tags.add(tag);
+  if (tag === "input") {
+    const type = str("type");
+    if (type && UI_INPUTS.has(type)) ui.tags.add(`input:${type}`);
+  }
+  if (/^h[1-3]$/.test(tag) && ui.headings.length < 4) {
+    const t = deepText(n);
+    if (t && t.length <= 80) ui.headings.push(t);
+  }
+  if (isCapitalized(tag) && TITLED.test(tag) && ui.headings.length < 4) {
+    const t = str("title") ?? str("label") ?? str("header");
+    if (t && t.length <= 80) ui.headings.push(t);
+  }
+  const role = str("role");
+  if (role) ui.roles.add(role);
+  const aria = str("aria-label");
+  if (aria && (UI_TAGS.has(tag) || role) && ui.headings.length < 4) ui.headings.push(aria);
+}
+
+function uiOf(ui: UiNote): { ui?: { tags?: string[]; headings?: string[]; roles?: string[] } } {
+  const out: { tags?: string[]; headings?: string[]; roles?: string[] } = {};
+  if (ui.tags.size) out.tags = [...ui.tags].sort();
+  if (ui.headings.length) out.headings = [...new Set(ui.headings)];
+  if (ui.roles.size) out.roles = [...ui.roles].sort();
+  return Object.keys(out).length ? { ui: out } : {};
+}
+
+/**
+ * Where an element sits in its component: the conditions it is shown under (`{isAdmin && <button/>}`,
+ * `a ? <x/> : <y/>`), outer first, and whether it is repeated for each item of a list (`.map(...)`).
+ */
+function placeOf(open: Node, stop: Node | undefined): { condition?: string; inList?: boolean } {
+  let el: Node = open.type === "jsx_self_closing_element" ? open : (open.parent ?? open);
+  const conds: string[] = [];
+  let inList = false;
+  const inside = (outer: Node | null | undefined, inner: Node) => !!outer && outer.startIndex <= inner.startIndex && inner.endIndex <= outer.endIndex;
+  for (let p = el.parent; p && (!stop || p.id !== stop.id); el = p, p = p.parent) {
+    if (p.type === "binary_expression" && p.childForFieldName("operator")?.text === "&&" && inside(p.childForFieldName("right"), el)) {
+      const c = p.childForFieldName("left");
+      if (c) conds.unshift(compactCond(c.text));
+    } else if (p.type === "ternary_expression") {
+      const c = p.childForFieldName("condition");
+      if (c && inside(p.childForFieldName("consequence"), el)) conds.unshift(compactCond(c.text));
+      else if (c && inside(p.childForFieldName("alternative"), el)) conds.unshift(`not (${compactCond(c.text)})`);
+    } else if (p.type === "call_expression") {
+      const fn = p.childForFieldName("function");
+      if (fn?.type === "member_expression" && /^(map|flatMap)$/.test(fn.childForFieldName("property")?.text ?? "")) inList = true;
+    }
+    if (p.type === "program") break;
+  }
+  return { ...(conds.length ? { condition: conds.join(" and ") } : {}), ...(inList ? { inList } : {}) };
+}
+
+const compactCond = (s: string) => {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length > 80 ? `${t.slice(0, 77)}...` : t;
+};
 
 /** `/orders/${o.id}` (a template string, alone or in {…}) as a route: /orders/:id. Undefined when it is not one. */
 function templateRoute(attr: Node): string | undefined {

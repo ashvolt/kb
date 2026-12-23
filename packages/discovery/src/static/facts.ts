@@ -134,6 +134,8 @@ export type Fact =
       /** Stylesheets, repo-relative ("inline" for styles written in the component). */
       styles?: string[];
       reach?: Reach;
+      /** What the component is built from, for its screen region: plain tags that matter (table, form, nav, dialog…), its headings, the accessibility roles and names it gives. */
+      ui?: { tags?: string[]; headings?: string[]; roles?: string[] };
     }
   | { kind: "api-call"; method: string; path: string; inComponent?: string; inFunctions?: string[]; loc: Loc }
   | { kind: "entity"; name: string; fields: Column[]; framework: string; loc: Loc; table?: string }
@@ -165,6 +167,10 @@ export type Fact =
       /** Reactions written on the element itself (routerLink). */
       reactions?: Reaction[];
       reach?: Reach;
+      /** Shown only when this holds (`{isAdmin && <button>}`, `cond ? <a/> : <b/>`), as written. */
+      condition?: string;
+      /** Repeated for each item of a list (inside `.map(...)`): a row action. */
+      inList?: boolean;
     };
 
 export interface ScanResult {

@@ -409,7 +409,32 @@ export interface ProcessView {
   edits: { rename?: Record<string, string>; hide?: string[]; add?: { id: string; label: string; after: string }[]; confirmed?: Record<string, { by?: string; at?: string }> };
 }
 
+/** A screen's parts, actions and ways in (src/server.ts, @kbx/docs screen.ts). */
+export interface ScreenRegion {
+  id: string;
+  name: string;
+  component: string;
+  patterns: { key: string; family: string; label: string }[];
+  actions: { id: string; label: string; kind: string; leadsTo: { screen?: string; screenTitle?: string; dialog?: string; api?: string[] }; condition?: string; code?: string }[];
+  regions: ScreenRegion[];
+  alsoOn: string[];
+  reads: string[];
+  code?: string;
+}
+export interface ScreenView {
+  screen: string;
+  title: string;
+  route?: string;
+  needsId: boolean;
+  waysIn: { kind: string; from: string; fromId?: string }[];
+  regions: ScreenRegion[];
+  roles: string[];
+  conditions: string[];
+  leadsTo?: { id: string; title: string }[];
+}
+
 export const api = {
+  screen: (id: string) => call<ScreenView>("GET", `/api/screen/${encodeURIComponent(id)}`),
   process: (id: string) => call<ProcessView>("GET", `/api/process/${encodeURIComponent(id)}`),
   editProcess: (id: string, op: string, box: string, label?: string) => call<ProcessView>("POST", `/api/process/${encodeURIComponent(id)}`, { op, box, label }),
   report: (id: string, values: "real" | "masked") => call<WorkflowReport>("GET", `/api/report/${encodeURIComponent(id)}?values=${values}`),

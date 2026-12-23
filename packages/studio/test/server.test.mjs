@@ -595,3 +595,19 @@ test("process: a feature's business process, and people's edits kept in kb/_proc
   assert.equal((await post({ op: "rename", box: "../../x" })).status, 400);
   assert.equal((await req("/api/process/FEAT-cancel", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status, 403, "the x-kbx header is required");
 });
+
+test("screen: a screen's parts, actions and ways in", async () => {
+  const { kb, req } = await setup();
+  const page = (id, type, title, extra) => `---\nid: ${id}\ntype: ${type}\ntitle: ${title}\nstatus: draft\nconfidence: 0.5\norigin: discovery.static\n${extra}---\n\n# ${title}\n`;
+  for (const d of ["ux/pages", "ux/components", "_parts/interactions"]) await mkdir(path.join(kb, d), { recursive: true });
+  await writeFile(path.join(kb, "ux/pages/PAGE-orders.md"), page("PAGE-orders", "Page", "Orders", "attrs:\n  route: /orders\nedges:\n  renders: [CMP-orders-page]\n"));
+  await writeFile(path.join(kb, "ux/components/CMP-orders-page.md"), page("CMP-orders-page", "Component", "OrdersPage", "attrs:\n  uses: [DataGrid]\n"));
+  await writeFile(path.join(kb, "_parts/interactions/ACT-export.md"), page("ACT-export", "Interaction", "Export CSV (click)", "attrs:\n  element: { tag: button, label: Export CSV }\n  event: click\n  condition: user.isManager\nedges:\n  part_of: [CMP-orders-page]\n"));
+  const m = await (await req("/api/screen/PAGE-orders")).json();
+  assert.equal(m.route, "/orders");
+  assert.equal(m.regions[0].name, "Orders");
+  assert.deepEqual(m.regions[0].patterns.map((p) => p.key), ["table"]);
+  assert.deepEqual(m.regions[0].actions.map((a) => [a.label, a.kind, a.condition]), [["Export CSV", "download", "user.isManager"]]);
+  assert.equal((await req("/api/screen/CMP-orders-page")).status, 400);
+  assert.equal((await req("/api/screen/PAGE-none")).status, 404);
+});

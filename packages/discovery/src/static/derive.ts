@@ -154,6 +154,10 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
     if (c.outputs?.length) attrs.outputs = c.outputs;
     if (c.template) attrs.template = c.template;
     if (c.styles?.length) attrs.styles = c.styles;
+    if (c.ui) attrs.ui = c.ui;
+    // components from a library (<Tabs>, <Card>, <DataGrid>): what the part of the screen is built as
+    const lib = c.renders.filter((r) => !comps.some((x) => x.name === r));
+    if (lib.length) attrs.uses = lib;
     const d = put({ id: compId(c.name), type: "Component", title: c.name, attrs }, locRef(c.loc));
     d.tags = uniq([...d.tags, "ui", ...(c.framework ? [c.framework] : [])]);
     if (c.template && !d.code.includes(c.template)) d.code.push(c.template);
@@ -270,6 +274,8 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
       framework: it.framework,
     };
     if (it.handler) attrs.handler = it.handler;
+    if (it.condition) attrs.condition = it.condition;
+    if (it.inList) attrs.inList = true;
     if (it.reach?.chain.length) attrs.chain = chainNames(it.reach);
     if (it.validations?.length) attrs.validations = it.validations;
     if (reactions.length) attrs.reactions = uniqBy(reactions, (r) => `${r.kind}|${r.text}|${r.branch}`);

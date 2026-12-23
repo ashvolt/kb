@@ -345,3 +345,12 @@ table.grid td.check { width: 24px; }
 .process-panel .unseen li { margin: 4px 0; }
 .process-panel td.actions { white-space: nowrap; }
 .process-panel button.small { font-size: 12px; padding: 1px 6px; margin-left: 2px; }
+.screen-panel { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 12px; }
+.screen-panel .region { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+.screen-panel .region .region { margin-left: 12px; }
+.screen-panel .region-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; font-weight: 600; }
+.screen-panel .chip { font-weight: normal; font-size: 11px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); }
+.screen-panel .fam-container { background: rgba(80, 130, 220, 0.12); }
+.screen-panel .fam-sequence { background: rgba(220, 160, 60, 0.15); }
+.screen-panel .fam-collection { background: rgba(70, 170, 110, 0.15); }
+.screen-panel .fam-action { background: rgba(170, 90, 200, 0.13); }

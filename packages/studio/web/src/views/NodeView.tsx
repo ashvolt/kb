@@ -3,6 +3,7 @@ import { ApiError, api, type Frontmatter, type NodeDetail } from "../api";
 import { Editor } from "../Editor";
 import { Markdown } from "../Markdown";
 import { ProcessPanel } from "./ProcessPanel";
+import { ScreenPanel } from "./ScreenPanel";
 import { bodyWithTitle, isHeadingsOnly, splitBody, stripTitle, takeOwnership, type Segment } from "../segments";
 import { href, useKb } from "../store";
 import { NodeLink, Status, TypeTag } from "../ui";
@@ -154,6 +155,7 @@ export function NodeView({ id }: { id: string }) {
           ),
         )}
         {fm.type === "Feature" && <ProcessPanel feature={fm.id} title={fm.title} />}
+        {fm.type === "Page" && <ScreenPanel screen={fm.id} />}
       </article>
       <Properties fm={fm} detail={detail} workItem={!!typeInfo?.workItem} onPatch={patch} />
     </div>
