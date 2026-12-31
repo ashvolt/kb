@@ -620,7 +620,10 @@ function containerBlock(units: Unit[], idOf: Map<string, string>, calls: Map<str
     lines.push(`  ${eid}{{"${e}"}}`);
     for (const u of units) if (shown(u) && u.integrations.includes(e)) lines.push(`  ${node(u)} --> ${eid}`);
   }
-  lines.push("```", "", "| Service | Role | Framework | Folder |", "|---|---|---|---|");
+  // boxes with no line between them say nothing the table does not: no diagram then
+  if (!lines.some((l) => /-->|-\.\S*->/.test(l))) lines.splice(0);
+  else lines.push("```", "");
+  lines.push("| Service | Role | Framework | Folder |", "|---|---|---|---|");
   for (const u of units) lines.push(`| ${idOf.get(u.dir)} | ${u.role} | ${u.framework ?? "-"} | \`${u.dir || "."}\` |`);
   lines.push("", "_Found from the manifests and folders by `kbx discover -p services`; no model._");
   return lines.join("\n");

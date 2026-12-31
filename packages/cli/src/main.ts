@@ -619,7 +619,11 @@ Reports, each with its own levels (critical, high, medium, low):
   kbx debt          technical debt: packages, large files, circular imports, copied code, untested workflows
   kbx security      signs of risk: secrets (place only), install scripts, typosquats, obfuscated code, access checks`,
 );
-registerRecordCommands(program, (cfg, store, plugins, options) => runPlugins(cfg, store, plugins, options));
+registerRecordCommands(
+  program,
+  (cfg, store, plugins, options) => runPlugins(cfg, store, plugins, options),
+  async (cfg, store) => docs(store, await requireManifest(cfg)),
+);
 
 // ---------------------------------------------------------------- helpers
 

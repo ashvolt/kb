@@ -135,3 +135,16 @@ test("big diagrams are cut: an overview and one diagram per part, none over 15 b
   const uc = figs({ diagram: "usecases" });
   assert.equal(uc.length, 2);
 });
+
+test("a diagram of boxes with no line between them is not drawn: a sentence says why, or nothing when the template asks", () => {
+  const loose = new Graph([node("MOD-a", "Module"), node("MOD-b", "Module"), node("PAGE-a", "Page", { part_of: ["MOD-a"] }), node("PAGE-b", "Page", { part_of: ["MOD-b"] })]);
+  const out = renderDirective({ diagram: "modules", empty: "_No module yet._" }, { g: loose, link });
+  assert.doesNotMatch(out, /```mermaid/);
+  assert.match(out, /No diagram: nothing here is linked/);
+  assert.equal(renderDirective({ diagram: "modules", empty: "" }, { g: loose, link }), "");
+  // no module at all: the template's own words
+  assert.equal(renderDirective({ diagram: "modules", empty: "_No module yet._" }, { g: new Graph([]), link }), "_No module yet._");
+  // linked modules are still drawn
+  const tied = new Graph([node("MOD-a", "Module"), node("MOD-b", "Module"), node("PAGE-a", "Page", { part_of: ["MOD-a"], calls: ["API-b"] }), node("API-b", "Endpoint", { part_of: ["MOD-b"] })]);
+  assert.match(renderDirective({ diagram: "modules" }, { g: tied, link }), /MOD_a --> MOD_b/);
+});

@@ -157,8 +157,12 @@ export function trackedRawRecordings(cfg: ResolvedConfig): string[] {
 const isLocal = (u: URL) => /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)$/i.test(u.hostname);
 
 type Importer = (cfg: ResolvedConfig, store: KbStore, plugins: string[], options?: Record<string, unknown>) => Promise<unknown>;
+/** Writes the composed documents again (kb/_docs and the trees in kb.yaml), from what the KB now holds. */
+type DocsWriter = (cfg: ResolvedConfig, store: KbStore) => Promise<void>;
+let writeDocs: DocsWriter | undefined;
 
-export function registerRecordCommands(program: Command, importJourneys: Importer) {
+export function registerRecordCommands(program: Command, importJourneys: Importer, docs?: DocsWriter) {
+  writeDocs = docs;
   registerJourneyCommands(program, importJourneys);
   program
     .command("record")
@@ -171,6 +175,7 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
     .option("--start <cmd>", "start the app with this command first, stop it afterwards")
     .option("--no-import", "write the session only; import it later with kbx record --import")
     .option("--no-recheck", "do not judge features and capabilities again against the new session")
+    .option("--no-docs", "do not write the documents (kb/_docs) again after the import")
     .option("--no-raw", "keep no trace, HAR, video, real values or API data")
     .option("--list", "list the recorded sessions")
     .option("--import", "import the recorded sessions (all, or the ones named) into the KB, without a browser")
@@ -369,6 +374,7 @@ function registerJourneyCommands(program: Command, importJourneys: Importer) {
     .option("--grep <text>", "only tests whose title matches")
     .option("--no-import", "run only; import later with kbx discover -p journeys")
     .option("--no-recheck", "do not judge features and capabilities again against the new runs")
+    .option("--no-docs", "do not write the documents (kb/_docs) again after the import")
     .action(async (o: { out: string; role?: string; url?: string; headed?: boolean; grep?: string; import: boolean }) => {
       const cfg = await loadConfig();
       const rc = recordConfig(cfg);
@@ -399,6 +405,7 @@ function registerJourneyCommands(program: Command, importJourneys: Importer) {
       if (o.import) {
         await importJourneys(cfg, store(cfg), ["journeys"], withRecordings(cfg));
         await recheck(cfg, store(cfg), importJourneys);
+        if (writeDocs && !process.argv.includes("--no-docs")) await writeDocs(cfg, store(cfg));
       }
       // where people read the results: Playwright's HTML report (with each test's trace), or the studio's Runtime view
       const report = reportDirOf(resultsDir);
@@ -438,6 +445,8 @@ async function importSessions(cfg: ResolvedConfig, store: KbStore, run: Importer
   if (only) options.journeys = { ...(options.journeys as object), sessions: only };
   await run(cfg, store, ["journeys"], options);
   await recheck(cfg, store, run);
+  // the written documents (screens, capabilities, features, modules) show the new recordings too
+  if (writeDocs && !process.argv.includes("--no-docs")) await writeDocs(cfg, store);
   console.log(pc.dim("next: kbx verify (code ↔ recording), kbx studio (the flow page with its diagrams)"));
 }
 

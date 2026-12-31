@@ -174,3 +174,13 @@ test("owners from the code: a hub's parts by capability, a mixed list shared, th
   assert.deepEqual(u2.owner, { kind: "navigation", ids: [], titles: [], source: "person" });
   assert.deepEqual(u2.confirmed, { by: "Ana", at: "2026-12-23" });
 });
+
+test("steps only a recording saw read as business words: no selector, no bare value", async () => {
+  const { plainStep } = await import("../dist/index.js");
+  assert.equal(plainStep("select `#status`"), "select status");
+  assert.equal(plainStep("fill `input[name=customerEmail]`"), "fill customer email");
+  assert.equal(plainStep("click `.btn-primary`"), "click btn primary");
+  assert.equal(plainStep("#"), "an item with no name on screen");
+  assert.equal(plainStep("link to /orders/:id"), "open a screen");
+  assert.equal(plainStep("click “Cancel order”"), "click “Cancel order”");
+});

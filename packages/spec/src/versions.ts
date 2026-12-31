@@ -25,7 +25,7 @@ export const STEP_VERSIONS = {
   /** modules: grouping the code's areas (cut by URL) into modules (declared, or by weighted code ties) */
   modules: "1.0.1",
   /** services: the codebases a repo holds (any language or layout), their roles, deployment and connections */
-  services: "1.3.0",
+  services: "1.3.1",
   /** discover --enrich / enrich: page summaries */
   enrich: "1.4.0",
   /** enrich: use cases, overview, component "How it works" */
@@ -39,7 +39,7 @@ export const STEP_VERSIONS = {
   /** verify --critique: second model checking machine-written text */
   critique: "1.2.1",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "3.12.0",
+  docs: "3.12.1",
   /** process: the process flow of each feature, from the code, marked by recordings, tests, rules and people */
   process: "1.0.0",
   /** discover -p screens: names in business words for each screen and its parts (kb/_screens/names.json) */
@@ -49,11 +49,11 @@ export const STEP_VERSIONS = {
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
   sections: "2.0.0",
   /** studio: the browser editor */
-  studio: "1.18.0",
+  studio: "1.18.1",
   /** discover -p runtime: crawling the running app (pages, calls, links, menu and header, local screenshots) */
   crawl: "2.0.0",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */
-  record: "2.6.2",
+  record: "2.7.0",
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */
   journeys: "3.2.0",
   /** kbx journeys generate: Playwright journey tests from the KB, every name checked against it */

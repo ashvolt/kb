@@ -299,6 +299,26 @@ const seenWords = (a: { seen: number; tested: number }) =>
 const DOWNLOAD = /\b(export|download|csv|pdf|xlsx?|print)\b/i;
 
 /** An action's label for a business reader: a link the code names by its route ("link to /orders/:id") is named by where it leads. */
+/**
+ * A step people took, in business words: a code selector (`#status`, `[name=email]`) becomes the words of
+ * its name, a link to a route becomes "open a screen", and a step with no readable name (a masked value, a
+ * bare number) says so.
+ */
+export function plainStep(label: string): string {
+  const words = (sel: string) => {
+    const last = sel.trim().split(/[\s>+~]+/).pop() ?? sel;
+    const named = last.match(/\[(?:name|aria-label|placeholder|data-testid|data-test|title)\s*[*^$]?=\s*["']?([^"'\]]+)/)?.[1];
+    const raw = named ?? last.replace(/^[#.]/, "").split(/[#.:[(]/)[0] ?? "";
+    return raw.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").toLowerCase().trim() || "an unnamed field";
+  };
+  const s = label
+    .replace(/`([^`]+)`/g, (_m, sel: string) => words(sel))
+    .replace(/\blink to \/\S*/g, "open a screen")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /[a-z]{2}/i.test(s) ? s : "an item with no name on screen";
+}
+
 export const businessLabel = (a: ScreenAction) => (/^link to \//.test(a.label) ? (a.leadsTo.screenTitle ? `Open ${a.leadsTo.screenTitle}` : "A link") : a.label);
 
 export function actionOf(a: KbNode, g: Graph): ScreenAction {
@@ -625,13 +645,13 @@ export function screenMarkdown(m: ScreenModel, opts: { view?: "business" | "deve
   const runs = m.runs;
   if (runs.recordedOnly.length) {
     out.push("", "**Done here in recordings, not found in the code:**", "", "| Action | Where | Times |", "|---|---|---|");
-    for (const x of runs.recordedOnly) out.push(`| ${esc(x.label)} | ${esc(x.where)} | ${x.times} |`);
+    for (const x of runs.recordedOnly) out.push(`| ${esc(dev ? x.label : plainStep(x.label))} | ${esc(x.where)} | ${x.times} |`);
   }
   if (runs.tabs.length) out.push("", `**Tabs, in the order people used them:** ${runs.tabs.join(", ")}.`);
   if (runs.steps.length) out.push("", `**Steps, in the order people went through them:** ${runs.steps.map((s, i) => `${i + 1}. ${s}`).join("; ")}.`);
   if (runs.paths.length > 1 || (runs.paths[0] && runs.paths[0].actions.length > 1)) {
     out.push("", "**How people went through it** (each different way is a possible variant):", "");
-    for (const p of runs.paths) out.push(`- ${p.actions.map(esc).join(" › ")} (${p.runs === 1 ? "1 recording" : `${p.runs} recordings`})`);
+    for (const p of runs.paths) out.push(`- ${p.actions.map((a) => esc(dev ? a : plainStep(a))).join(" › ")} (${p.runs === 1 ? "1 recording" : `${p.runs} recordings`})`);
   }
   if (!runs.recordings && !runs.tests && m.regions.length) out.push("", "_Not recorded yet: the parts and actions above come from the code only._");
   return out.join("\n");

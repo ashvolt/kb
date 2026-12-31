@@ -2,7 +2,7 @@ import { EDGE_LABELS, NODE_STATUS, NODE_TYPE_NAMES, type EdgeType, type KbNode }
 import { escapeMd, firstSentence, getPath, sectionOf, summaryOf, type Filter, type Graph } from "./query.js";
 import { blockText, control, dictionary, endpoints, features, moduleOf, overview, scope, testIdeas } from "./detail.js";
 import { threadRows, threadTable } from "./rtm.js";
-import { capabilityMap, cutBoxes, deployment, label, MAX_BOXES, mid, moduleTitle, screenFlow, sequence, states, useCases, type Figure } from "./diagrams.js";
+import { capabilityMap, cutBoxes, drawable, deployment, label, MAX_BOXES, mid, moduleTitle, screenFlow, sequence, states, useCases, type Figure } from "./diagrams.js";
 import { fillSpec, fillText, isTbd } from "./fills.js";
 import { processMermaid, processModel, processNotes } from "./process.js";
 import { guideMarkdown } from "./guide.js";
@@ -344,8 +344,10 @@ function diagram(ctx: DirectiveCtx, kind: string, spec: Spec, empty: string) {
     : kind === "deployment" ? deployment(g)
     : undefined;
   if (figs === undefined) throw new Error(`unknown diagram "${kind}" (${DIAGRAMS.join(" | ")})`);
-  if (!figs.length) return empty;
-  return figs.map((f) => `${f.caption ? `${f.caption}\n\n` : ""}\`\`\`mermaid\n${f.body}\n\`\`\``).join("\n\n");
+  const shown = figs.filter((f) => drawable(f.body));
+  // there are boxes, only no lines between them: say so (the template's empty text says there is nothing)
+  if (!shown.length) return figs.length ? (empty === "" ? "" : "_No diagram: nothing here is linked to anything else yet._") : empty;
+  return shown.map((f) => `${f.caption ? `${f.caption}\n\n` : ""}\`\`\`mermaid\n${f.body}\n\`\`\``).join("\n\n");
 }
 
 /**

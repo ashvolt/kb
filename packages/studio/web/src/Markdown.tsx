@@ -11,7 +11,7 @@ const marked = new Marked({ gfm: true, breaks: false });
 marked.use({
   renderer: {
     code({ text, lang }) {
-      if (lang === "mermaid") return `<div class="mermaid" data-src="${encodeURIComponent(text)}"></div>`;
+      if (lang === "mermaid") return `<div class="mermaid" data-src="${encodeURIComponent(text)}"><p class="diagram-wait">Drawing the diagram…</p></div>`;
       return false;
     },
     image({ href, title, text }) {

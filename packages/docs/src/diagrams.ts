@@ -20,6 +20,23 @@ const msg = (s: string) => s.replace(/[;#\n]/g, " ").replace(/\s+/g, " ").trim()
 
 const inScope = (g: Graph, within?: string) => (within ? g.scope(within) : undefined);
 
+/**
+ * Whether a diagram shows more than boxes standing alone: a flowchart needs a link, a sequence a message, a
+ * state diagram a move, an ER diagram a field or a relation. One that does not is left out: its boxes say
+ * nothing a list does not, and a page of unlinked or empty boxes looks broken.
+ */
+export function drawable(body: string): boolean {
+  const lines = body.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("%%"));
+  const kind = lines[0]?.split(/\s/)[0] ?? "";
+  const rest = lines.slice(1);
+  if (!rest.length) return false;
+  if (kind === "flowchart" || kind === "graph") return rest.some((l) => /(--+>|---|-\.+-?>|==+>|--\s*\|)/.test(l));
+  if (kind === "sequenceDiagram") return rest.some((l) => /-[-]?(>>|>|x|\))/.test(l));
+  if (kind.startsWith("stateDiagram")) return rest.some((l) => /-->/.test(l));
+  if (kind === "erDiagram") return rest.some((l) => /\|\||\}o|o\{|\|\{|\}\||o\||\|o/.test(l)) || /\{\s*\n\s*\S+\s+\S+/.test(body);
+  return true;
+}
+
 /** A diagram with more boxes than this is cut into an overview and one diagram per part. */
 export const MAX_BOXES = 15;
 
