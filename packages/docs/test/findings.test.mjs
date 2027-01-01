@@ -161,3 +161,24 @@ test("impact: from an API, a table, a file or a function up to screens, parts, s
   assert.match(pr, /- Capabilities: CAP-sales/);
   assert.match(impactMarkdown(impactOf(g, "nothing"), "business"), /^Nothing in the KB matches “nothing”/);
 });
+
+test("what a person wrote on a page that the code does not show is a finding: the developer's on a code page, the analyst's on a rule", () => {
+  const diffs = [{ at: "states[status].transitions[pending->paid]", person: '{"from":"pending","to":"paid"}', code: "not in the code", producer: "discovery.static" }];
+  const nodes = NODES.map((x) =>
+    x.fm.id === "ENT-order" ? { ...x, fm: { ...x.fm, attrs: { ...x.fm.attrs, codeDiffers: diffs } } } : x.fm.id === "RULE-items" ? { ...x, fm: { ...x.fm, attrs: { codeDiffers: [{ at: "minItems", person: "2", code: "1" }] } } } : x,
+  );
+  const fs = findings(new Graph(nodes));
+  const ent = fs.find((f) => f.id === "FND-order-differs-from-code");
+  assert.ok(ent, fs.map((f) => f.id).join(", "));
+  assert.equal(ent.kind, "person-vs-code");
+  assert.equal(ent.layer, "code");
+  assert.equal(ent.decide, "developer");
+  assert.match(ent.title, /What was written on “Order” differs from the code/);
+  assert.match(ent.detail, /states\[status\]\.transitions\[pending->paid\]/);
+  const rule = fs.find((f) => f.id === "FND-an-order-needs-at-least-one-item-differs-from-code");
+  assert.equal(rule.layer, "business");
+  assert.equal(rule.decide, "business analyst");
+  assert.doesNotMatch(rule.title + rule.why, /RULE-|minItems/);
+  // nothing differs: no such finding
+  assert.ok(!findings(g).some((f) => f.kind === "person-vs-code"));
+});

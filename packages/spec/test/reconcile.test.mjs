@@ -226,3 +226,128 @@ test("a block the producer stopped writing is removed with its heading; a block 
     await done();
   }
 });
+
+// ---------------------------------------------------------------------------
+// A person's values survive a re-read of the code (panel 3, build 1: the order lifecycle a person approved was wiped)
+
+const ent = (attrs) => ({
+  id: "ENT-order",
+  type: "Entity",
+  title: "Order",
+  attrs,
+  evidence: { code: ["src/order.ts#L1-L9"] },
+});
+const codeStates = (transitions = []) => [{ field: "status", values: ["pending", "paid", "shipped", "cancelled"], transitions }];
+const asked = [
+  { from: "pending", to: "paid" },
+  { from: "paid", to: "shipped" },
+  { from: "pending", to: "cancelled" },
+  { from: "paid", to: "cancelled" },
+];
+
+async function setStates(store, transitions) {
+  const n = await store.read("data/entities/ENT-order.md");
+  n.fm.attrs.states[0].transitions = transitions;
+  await store.write(n);
+}
+
+test("a lifecycle a person wrote is not wiped when the code shows none", async () => {
+  const { store, done } = await kb();
+  await reconcile(store, P, [ent({ states: codeStates() })], { today: D });
+  await setStates(store, asked);
+  await reconcile(store, P, [ent({ states: codeStates() })], { today: D });
+  const n = await store.read("data/entities/ENT-order.md");
+  assert.deepEqual(n.fm.attrs.states[0].transitions, asked);
+  // the code shows none of them: listed, so the findings register can ask
+  const at = (n.fm.attrs.codeDiffers ?? []).map((c) => c.at);
+  assert.ok(at.some((a) => a.startsWith("states[status].transitions")), JSON.stringify(n.fm.attrs.codeDiffers));
+  // a second run changes nothing
+  const r = await reconcile(store, P, [ent({ states: codeStates() })], { today: D });
+  assert.equal(r.unchanged, 1);
+  await done();
+});
+
+test("the same wipe under a ledger from before values were kept", async () => {
+  const { store, done } = await kb();
+  await reconcile(store, P, [ent({ states: codeStates() })], { today: D });
+  // an older kbx wrote the ledger without values
+  const lf = store.abs(`_meta/ledger/${P}.json`);
+  const l = JSON.parse(await readFile(lf, "utf8"));
+  for (const e of Object.values(l.nodes)) delete e.vals;
+  await writeFile(lf, JSON.stringify(l), "utf8");
+  await setStates(store, asked);
+  await reconcile(store, P, [ent({ states: codeStates() })], { today: D });
+  const n = await store.read("data/entities/ENT-order.md");
+  assert.deepEqual(n.fm.attrs.states[0].transitions, asked);
+  await done();
+});
+
+test("new facts from the code still arrive next to a person's values, and what nobody touched follows the code", async () => {
+  const { store, done } = await kb();
+  const fields = [{ name: "total", type: "Number" }, { name: "note", type: "String" }];
+  await reconcile(store, P, [ent({ fields, states: codeStates(), framework: "mongoose" })], { today: D });
+  await setStates(store, asked);
+  // the code adds a field, drops one, finds one move and changes the framework
+  const fields2 = [{ name: "total", type: "Number" }, { name: "cancelledAt", type: "Date" }];
+  await reconcile(store, P, [ent({ fields: fields2, states: codeStates([{ from: "pending", to: "cancelled" }]), framework: "mongoose 8" })], { today: D });
+  const n = await store.read("data/entities/ENT-order.md");
+  assert.deepEqual(n.fm.attrs.fields, fields2); // nobody edited fields: the code's list, "note" gone
+  assert.equal(n.fm.attrs.framework, "mongoose 8");
+  assert.deepEqual(n.fm.attrs.states[0].transitions, asked); // the move the code found is one of the person's
+  const at = n.fm.attrs.codeDiffers.map((c) => c.at);
+  assert.ok(at.includes("states[status].transitions[pending->paid]"));
+  assert.ok(!at.includes("states[status].transitions[pending->cancelled]"));
+  await done();
+});
+
+test("what a person added to a list stays next to what the code added, and is listed; when the person drops it, the listing goes", async () => {
+  const { store, done } = await kb();
+  await reconcile(store, P, [api({ attrs: { method: "GET", path: "/orders", auth: ["admin"] } })], { today: D });
+  await edit(store, "api/API-get-orders.md", (s) => s.replace("- admin", "- manager"));
+  await reconcile(store, P, [api({ attrs: { method: "GET", path: "/orders", auth: ["owner"] } })], { today: D });
+  let n = await store.read("api/API-get-orders.md");
+  assert.deepEqual(n.fm.attrs.auth, ["manager", "owner"]);
+  assert.deepEqual(n.fm.attrs.codeDiffers.map((c) => [c.at, c.person, c.code]), [["auth", "[\"manager\",\"owner\"]", "[\"owner\"]"]]);
+  // the person takes the code's list
+  await edit(store, "api/API-get-orders.md", (s) => s.replace("    - manager\n", ""));
+  await reconcile(store, P, [api({ attrs: { method: "GET", path: "/orders", auth: ["owner"] } })], { today: D });
+  n = await store.read("api/API-get-orders.md");
+  assert.deepEqual(n.fm.attrs.auth, ["owner"]);
+  assert.equal(n.fm.attrs.codeDiffers, undefined);
+  await done();
+});
+
+test("a page a person wrote before the code existed keeps its values when the code arrives (a planned API)", async () => {
+  const { store, done } = await kb();
+  await store.write({
+    fm: { id: "API-get-orders", type: "Endpoint", title: "GET /orders", status: "proposed", confidence: 1, origin: "human", tags: [], attrs: { method: "GET", path: "/orders", responses: [{ status: 200 }, { status: 404 }] }, edges: {}, evidence: { code: [], runtime: [], sources: [] }, updated: D },
+    body: "# GET /orders\n",
+  });
+  await reconcile(store, P, [api({ attrs: { method: "GET", path: "/orders", responses: [{ status: 200 }] } })], { today: D });
+  const n = await store.read("api/API-get-orders.md");
+  assert.deepEqual(n.fm.attrs.responses, [{ status: 200 }, { status: 404 }]);
+  assert.deepEqual(n.fm.attrs.codeDiffers.map((c) => c.at), ["responses[404]"]);
+  await done();
+});
+
+test("a key another producer writes on the same page is still theirs", async () => {
+  const { store, done } = await kb();
+  await reconcile(store, P, [api({ attrs: { method: "GET", path: "/orders", seen: 1 } })], { today: D });
+  await reconcile(store, "discovery.other", [{ id: "API-get-orders", type: "Endpoint", title: "GET /orders", attrs: { seen: 5 } }], { today: D });
+  await reconcile(store, P, [api({ attrs: { method: "GET", path: "/orders", seen: 2 } })], { today: D });
+  const n = await store.read("api/API-get-orders.md");
+  assert.equal(n.fm.attrs.seen, 2);
+  assert.equal(n.fm.attrs.codeDiffers, undefined);
+  await done();
+});
+
+test("a single value a person changed stays when the code changes it too, and the difference is listed", async () => {
+  const { store, done } = await kb();
+  await reconcile(store, P, [api({ attrs: { method: "GET", path: "/orders", summary: "v1" } })], { today: D });
+  await edit(store, "api/API-get-orders.md", (s) => s.replace("summary: v1", "summary: written by a person"));
+  await reconcile(store, P, [api({ attrs: { method: "GET", path: "/orders", summary: "v2" } })], { today: D });
+  const n = await store.read("api/API-get-orders.md");
+  assert.equal(n.fm.attrs.summary, "written by a person");
+  assert.deepEqual(n.fm.attrs.codeDiffers, [{ at: "summary", person: "written by a person", code: "v2", producer: P }]);
+  await done();
+});

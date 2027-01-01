@@ -289,7 +289,7 @@ function objects(ctx: GroundCtx, view: Ground, empty: string): string {
           const by = g.byId.get(t.by);
           const users = by ? uniq(g.in(by.fm.id, "calls").map((a) => ownersOf(g).ofAction(a.fm.id).feature?.title).filter((x): x is string => !!x)) : [];
           const who = dev ? `${by ? `\`${by.fm.title}\`` : t.by}${by?.fm.evidence.code[0] ? ` (\`${by.fm.evidence.code[0]}\`)` : ""}` : users.join(", ") || "not known: no feature is tied to it";
-          out.push(`| ${t.from.map((v) => (dev ? `\`${v}\`` : word(v))).join(", ") || "new"} | ${dev ? `\`${t.to}\`` : word(t.to)} | ${esc(who)}${t.assumed ? " (assumed)" : ""} |`);
+          out.push(`| ${[t.from ?? []].flat().map((v: string) => (dev ? `\`${v}\`` : word(v))).join(", ") || "new"} | ${dev ? `\`${t.to}\`` : word(t.to)} | ${esc(who)}${t.assumed ? " (assumed)" : ""} |`);
         }
         out.push("");
       } else out.push(dev ? `_No write of these values found in ${repos.length ? repos.map((r) => `\`${r}\``).join(", ") : "the repositories read"}._` : "_The code read sets none of these values: how it moves from one to the next is not known yet._", "");

@@ -40,6 +40,8 @@ export interface NodeDraft {
 interface LedgerEntry {
   fingerprint: string;
   attrs: string[];
+  /** The values this producer wrote last time: what a person changed since is theirs (three-way merge). */
+  vals?: Record<string, unknown>;
   edges: Edges;
   evidence: Partial<Evidence>;
   blocks: string[];
@@ -103,6 +105,7 @@ export async function reconcile(
     const entry: LedgerEntry = {
       fingerprint: d.fingerprint ?? stableHash({ attrs: d.attrs, edges: d.edges }),
       attrs: Object.keys(d.attrs).sort(),
+      vals: d.attrs,
       edges: d.edges,
       evidence: d.evidence,
       blocks: Object.keys(d.blocks).sort(),
@@ -117,7 +120,9 @@ export async function reconcile(
     }
 
     const old = prev.nodes[d.id];
-    const merged = mergeInto(cur, d, old, producer);
+    // keys another producer writes on this node are theirs: the last writer wins, as before
+    const othersOwn = new Set([...ledgers.values()].filter((l) => l.producer !== producer).flatMap((l) => l.nodes[d.id]?.attrs ?? []));
+    const merged = mergeInto(cur, d, old, producer, othersOwn);
     // a part kept at its old place (ux/interactions before spec 0.1.4) moves to kb/_parts
     const moved = isPartType(cur.fm.type) && cur.path !== nodePath(cur.fm.type as NodeType, cur.fm.id);
     if (moved) merged.path = nodePath(cur.fm.type as NodeType, cur.fm.id);
@@ -219,11 +224,27 @@ function newBody(d: ReturnType<typeof normalizeDraft>): string {
   return parts.join("\n");
 }
 
-function mergeInto(cur: KbNode, d: ReturnType<typeof normalizeDraft>, old: LedgerEntry | undefined, producer: string): KbNode {
+function mergeInto(cur: KbNode, d: ReturnType<typeof normalizeDraft>, old: LedgerEntry | undefined, producer: string, othersOwn: Set<string> = new Set()): KbNode {
   const prevAttrs = new Set(old?.attrs ?? []);
   const attrs: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(cur.fm.attrs)) if (!prevAttrs.has(k)) attrs[k] = v; // human/other-producer keys
-  Object.assign(attrs, d.attrs);
+  for (const [k, v] of Object.entries(cur.fm.attrs)) if (!prevAttrs.has(k) && k !== CODE_DIFFERS) attrs[k] = v; // human/other-producer keys
+  const conflicts: CodeDiffers[] = [];
+  for (const [k, code] of Object.entries(d.attrs)) {
+    const mine = cur.fm.attrs[k];
+    if (mine === undefined || othersOwn.has(k)) {
+      attrs[k] = code;
+      continue;
+    }
+    // what this producer wrote last time; unknown for a key it wrote under an older ledger, absent for a key a person wrote first
+    const base = !prevAttrs.has(k) ? undefined : old?.vals && k in old.vals ? old.vals[k] : UNKNOWN;
+    const v = merge3(base, mine, code);
+    if (v !== undefined) attrs[k] = v;
+    differences(v, code, k, conflicts);
+  }
+  const others = (Array.isArray(cur.fm.attrs[CODE_DIFFERS]) ? (cur.fm.attrs[CODE_DIFFERS] as CodeDiffers[]) : []).filter((c) => c.producer !== producer);
+  const differs = [...others, ...conflicts.map((c) => ({ ...c, producer }))];
+  if (differs.length) attrs[CODE_DIFFERS] = differs;
+  else delete attrs[CODE_DIFFERS];
 
   const edges = unionEdges(subtractEdges(cur.fm.edges, old?.edges ?? {}), d.edges);
   const base = subtractEvidence(cur.fm.evidence, old?.evidence ?? {});
@@ -250,6 +271,109 @@ function mergeInto(cur: KbNode, d: ReturnType<typeof normalizeDraft>, old: Ledge
   // a tool's guess follows the evidence: its confidence moves while nobody has reviewed it
   if (d.confidence !== undefined && cur.fm.origin === producer && cur.fm.status === "proposed" && cur.fm.tags.includes("inferred")) fm.confidence = d.confidence;
   return { fm, body, path: cur.path };
+}
+
+// ---------------------------------------------------------------------------
+// A person's values survive a re-read of the code (spec §5.2). Three sides per attribute: what the producer wrote
+// last time (base), what the page holds now (mine: the producer's value plus what a person changed), what the
+// producer writes now (code). Whoever changed something since the base wins; a value a person wrote is never
+// replaced by an empty one; where both changed it differently the person's value stays and the difference is
+// listed in attrs.codeDiffers, which the findings register shows.
+
+/** The attribute listing where the code differs from what a person wrote; the findings register reads it. */
+export const CODE_DIFFERS = "codeDiffers";
+
+export interface CodeDiffers {
+  /** Where in the attributes: `states[status].transitions`. */
+  at: string;
+  /** The page's value (a person's) and the code's, shortened. */
+  person: string;
+  code: string;
+  producer?: string;
+}
+
+const UNKNOWN = Symbol("unknown");
+type Base = unknown | typeof UNKNOWN;
+
+const same = (a: unknown, b: unknown) => stableStringify(a) === stableStringify(b);
+const isEmpty = (v: unknown) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0) || (isObj(v) && Object.keys(v).length === 0);
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const short = (v: unknown) => {
+  const s = v === undefined ? "nothing" : typeof v === "string" ? v : stableStringify(v);
+  return s.length > 120 ? s.slice(0, 117) + "..." : s;
+};
+
+/** The field that names an item of a list of objects, when every item on both sides has it. */
+function itemKey(...lists: unknown[][]): ((x: unknown) => string) | undefined {
+  const items = lists.flat();
+  if (!items.length || !items.every(isObj)) return undefined;
+  const all = (k: string) => items.every((x) => ["string", "number"].includes(typeof (x as Record<string, unknown>)[k]));
+  // a move between states: from one state or several (`from: [pending, paid]`) to one
+  const fromOk = items.every((x) => [(x as Record<string, unknown>).from].flat().every((v) => typeof v === "string") && (x as Record<string, unknown>).from !== undefined);
+  if (fromOk && all("to")) return (x) => `${[(x as Record<string, unknown>).from].flat().join("|")}->${(x as Record<string, unknown>).to}`;
+  const k = ["id", "name", "field", "key", "status", "path"].find(all);
+  return k ? (x) => String((x as Record<string, unknown>)[k]) : undefined;
+}
+
+function merge3(base: Base, mine: unknown, code: unknown): unknown {
+  if (same(mine, code)) return mine;
+  if (base !== UNKNOWN && same(mine, base)) return code; // nobody changed it: the code's value
+  if (base !== UNKNOWN && same(code, base)) return mine; // only a person changed it
+  if (isEmpty(code)) return mine; // never replaced by an empty value
+  if (isEmpty(mine)) return code;
+  if (Array.isArray(mine) && Array.isArray(code)) return mergeList(base, mine, code);
+  if (isObj(mine) && isObj(code)) {
+    const b = base === UNKNOWN ? UNKNOWN : isObj(base) ? base : {};
+    const o: Record<string, unknown> = {};
+    for (const k of new Set([...Object.keys(mine), ...Object.keys(code)])) {
+      const v = merge3(b === UNKNOWN ? UNKNOWN : (b as Record<string, unknown>)[k], mine[k], code[k]);
+      if (v !== undefined) o[k] = v;
+    }
+    return o;
+  }
+  // both changed: the person's value stays and the difference is listed. Under a ledger from before kbx kept the
+  // values it wrote, nobody can tell who changed a single value: the code's is taken, as before
+  return base === UNKNOWN ? code : mine;
+}
+
+function mergeList(base: Base, mine: unknown[], code: unknown[]): unknown[] {
+  const baseList = base === UNKNOWN ? undefined : Array.isArray(base) ? base : [];
+  const named = itemKey(mine, code, baseList ?? []);
+  const key = named ?? ((x: unknown) => stableStringify(x));
+  const m = new Map(mine.map((x) => [key(x), x]));
+  const c = new Map(code.map((x) => [key(x), x]));
+  const b = baseList ? new Map(baseList.map((x) => [key(x), x])) : undefined;
+  const res: unknown[] = [];
+  for (const k of new Set([...m.keys(), ...c.keys()])) {
+    const mi = m.get(k), ci = c.get(k), bi = b?.get(k);
+    if (mi !== undefined && ci !== undefined) res.push(named ? merge3(b ? bi : UNKNOWN, mi, ci) : mi);
+    // only on the page: the code dropped it (gone, if nobody touched it since) or a person added it (kept). Under
+    // a ledger from before kbx kept its values nobody can tell which: the code's list decides, as before
+    else if (mi !== undefined) { if (b && !(bi !== undefined && same(mi, bi))) res.push(mi); }
+    // only in the code: new (added), or a person removed it (left out while the code still writes the same)
+    else if (!(b && bi !== undefined && same(ci, bi))) res.push(ci);
+  }
+  return res;
+}
+
+/** Where a kept value differs from what the code shows, leaf by leaf. */
+function differences(mine: unknown, code: unknown, at: string, out: Omit<CodeDiffers, "producer">[]): void {
+  if (same(mine, code)) return;
+  if (Array.isArray(mine) && Array.isArray(code)) {
+    const named = itemKey(mine, code);
+    if (named) {
+      const c = new Map(code.map((x) => [named(x), x]));
+      const m = new Map(mine.map((x) => [named(x), x]));
+      for (const [k, x] of m) differences(x, c.get(k), `${at}[${k}]`, out);
+      for (const [k, x] of c) if (!m.has(k)) out.push({ at: `${at}[${k}]`, person: "removed", code: short(x) });
+      return;
+    }
+  }
+  if (isObj(mine) && isObj(code)) {
+    for (const k of new Set([...Object.keys(mine), ...Object.keys(code)])) differences(mine[k], code[k], `${at}.${k}`, out);
+    return;
+  }
+  out.push({ at, person: short(mine), code: isEmpty(code) ? "not in the code" : short(code) });
 }
 
 function subtractEdges(cur: Edges, remove: Edges): Edges {

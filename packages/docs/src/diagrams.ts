@@ -366,7 +366,7 @@ export function states(g: Graph, within?: string): Figure[] {
       const shown = new Set<string>(f.initial ? [f.initial] : []);
       const edges = new Map<string, { by: Set<string>; assumed: boolean }>();
       for (const t of f.transitions)
-        for (const from of t.from) {
+        for (const from of [t.from ?? []].flat()) {
           const k = `${from} ${t.to}`;
           const e = edges.get(k) ?? { by: new Set<string>(), assumed: true };
           e.by.add(g.byId.get(t.by)?.fm.title ?? t.by);

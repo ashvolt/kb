@@ -415,7 +415,7 @@ A **producer** is any tool that generates nodes, identified by a dotted id: `dis
 |---|---|---|
 | `id`, `type` | creator | never changed |
 | `title`, `tags` (removals), `owner`, `external`, `status` (except automatic transitions) | humans | kept; producers set them only on creation (tags are unioned) |
-| `attrs` | producers | the producer's keys are overwritten; other keys are kept |
+| `attrs` | producers | the producer's keys follow the code, merged three ways against the values it wrote last time (kept in the ledger): a value a person changed since stays, a value is never replaced by an empty one, lists of named items (fields by `name`, states by `field`, moves by `from`/`to`, responses by `status`) merge item by item. Where a kept value differs from the code it is listed in `attrs.codeDiffers` and shown as a finding. Keys another producer writes, and other keys, are kept |
 | `edges` | shared | `(current − edges this producer wrote last time) ∪ edges this producer emits now` |
 | `evidence` | shared | the same formula, per evidence kind |
 | auto blocks `<!-- kbx:auto:NAME -->` | producers | content replaced; if a block the producer wrote before is now missing, a human took ownership and the producer skips it |

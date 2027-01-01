@@ -143,7 +143,7 @@ export function lifecycle(g: Graph, within?: string): Figure[] {
         const by = g.byId.get(t.by);
         const u = by?.fm.type === "Endpoint" ? usersOf(g, by.fm.id) : { features: by ? [by.fm.title] : [], roles: [] };
         const who = `${u.features.slice(0, 2).join(", ") || "the system"}${u.roles.length ? ` (${u.roles.slice(0, 3).join(", ")})` : ""}${t.assumed ? ", assumed" : ""}`;
-        for (const from of t.from) {
+        for (const from of [t.from ?? []].flat()) {
           const k = `${from} ${t.to}`;
           edges.set(k, (edges.get(k) ?? new Set()).add(who));
         }

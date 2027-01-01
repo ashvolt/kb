@@ -17,7 +17,7 @@ export const STEP_VERSIONS = {
   /** discover: facts -> pages (drafts), ids, links */
   derive: "2.1.0",
   /** discover: writing pages into the KB (reconcile) */
-  reconcile: "1.3.0",
+  reconcile: "2.0.0",
   /** features: proposing features from a code-only KB (split across model instances) */
   features: "1.5.1",
   /** capabilities: grouping features into business capabilities (judged by code, journeys and a critic) */
@@ -39,13 +39,13 @@ export const STEP_VERSIONS = {
   /** verify --critique: second model checking machine-written text */
   critique: "1.2.1",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "3.12.1",
+  docs: "3.12.2",
   /** process: the process flow of each feature, from the code, marked by recordings, tests, rules and people */
   process: "1.0.0",
   /** discover -p screens: names in business words for each screen and its parts (kb/_screens/names.json) */
   screens: "1.0.0",
   /** findings: the findings register (code against code, no model), the questions queue, the impact of a change */
-  findings: "1.1.0",
+  findings: "1.2.0",
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
   sections: "2.0.0",
   /** studio: the browser editor */

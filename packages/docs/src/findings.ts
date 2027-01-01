@@ -16,7 +16,7 @@
  * actions, parts, screens, workflow steps, features, rules, findings, tests and sign-offs above it.
  */
 import { createHash } from "node:crypto";
-import type { KbNode } from "@kbx/spec";
+import { CODE_DIFFERS, type CodeDiffers, type KbNode } from "@kbx/spec";
 import type { Graph } from "./query.js";
 import { actionOf, ownersOf, pageHostsOf, screenModel, screens, type Region, type ScreenData } from "./screen.js";
 import { signoffsTouching, type Layer, type Signoffs } from "./signoff.js";
@@ -24,7 +24,7 @@ import { signoffsTouching, type Layer, type Signoffs } from "./signoff.js";
 export const FINDINGS_DIR = "_findings";
 export const FINDINGS_DECISIONS = "decisions.json";
 
-export type FindingKind = "word-vs-operation" | "sends-vs-requires" | "shown-vs-allowed" | "write-without-check";
+export type FindingKind = "word-vs-operation" | "sends-vs-requires" | "shown-vs-allowed" | "write-without-check" | "person-vs-code";
 export type FindingStatus = "open" | "accepted" | "fixed" | "ignored";
 /** Who decides: the owner of the layer the finding or question is in (section 2 of the book structure). */
 export type Decider = "business analyst" | "product owner" | "developer";
@@ -279,6 +279,29 @@ export function findings(g: Graph, decisions: Decisions = {}): Finding[] {
     });
   }
 
+  // 5. what a person wrote on a page against what the code shows now (kept on re-read, listed by reconcile)
+  const CODE_TYPES = new Set(["Endpoint", "Entity", "Table", "Interaction", "Component", "Page", "Form", "Module", "Service", "Integration", "Event", "Job"]);
+  for (const n of g.nodes.filter(live)) {
+    const diffs = Array.isArray(n.fm.attrs[CODE_DIFFERS]) ? (n.fm.attrs[CODE_DIFFERS] as CodeDiffers[]) : [];
+    if (!diffs.length) continue;
+    const code = CODE_TYPES.has(n.fm.type);
+    add({
+      id: `FND-${slug(n.fm.title)}-differs-from-code`,
+      kind: "person-vs-code",
+      layer: code ? "code" : "business",
+      title: `What was written on “${n.fm.title}” differs from the code`,
+      why: `${diffs.length === 1 ? "One value a person wrote or approved is" : `${diffs.length} values a person wrote or approved are`} not what the code shows now. kbx kept what was written: either it is not built that way yet (planned), or the page should take the code's value.`,
+      detail: diffs.map((d) => `${n.fm.id} ${d.at}: written ${d.person}; the code shows ${d.code}`).join("; "),
+      about: [n.fm.id],
+      screens: [],
+      features: [],
+      capabilities: [],
+      decide: code ? "developer" : "business analyst",
+      evidence: n.fm.evidence.code.slice(0, 2),
+      hash: hashOf({ k: 5, id: n.fm.id, diffs: diffs.map((d) => [d.at, d.person, d.code]) }),
+    });
+  }
+
   return [...out.values()]
     .map((f) => withDecision(f, decisions[f.id]))
     .sort((a, b) => (a.layer === b.layer ? 0 : a.layer === "business" ? -1 : 1) || a.id.localeCompare(b.id));
@@ -404,6 +427,7 @@ const COMPARED: Record<FindingKind, string> = {
   "sends-vs-requires": "what the screen sends against what the server requires",
   "shown-vs-allowed": "who sees the action against who the server allows",
   "write-without-check": "a change to data against the access checks",
+  "person-vs-code": "what a person wrote on a page against what the code shows now",
 };
 
 const STATUS_WORDS: Record<FindingStatus, string> = { open: "open", accepted: "accepted as it is", fixed: "fixed", ignored: "ignored" };
