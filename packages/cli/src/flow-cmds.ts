@@ -165,6 +165,7 @@ export function registerFlowCommands(program: Command) {
         warn(`not accepted: ${r.blocked.length} thing(s) stop it`);
         for (const b of r.blocked) console.log(`    ${pc.bold(b.id)}: ${b.reason}${b.forceable === false ? pc.red(" (cannot be forced)") : ""}`);
         if (wb?.automatic.length) note(`once it passes, accepting writes: ${wb.automatic.map((a) => a.id).join(", ")}`);
+        for (const w of r.readyWarnings ?? []) warn(`next to the change: ${w}`);
         if (r.blocked.some((b) => b.forceable !== false)) note('fix them, or accept all the same: --force --reason "..."');
         process.exitCode = 1;
         return;
@@ -176,6 +177,7 @@ export function registerFlowCommands(program: Command) {
         for (const p of wb.proposed.slice(0, 12)) console.log(`    ${pc.bold(p.id)}`);
       }
       if (r.humanOnly.length) note(`accepted on your review alone (nothing machine-checkable): ${r.humanOnly.join(", ")}`);
+      for (const w of r.readyWarnings ?? []) warn(`next to the change: ${w}`);
     });
 
   const work = program.command("work").description("build work items: start (branch + context pack) → submit (pull request)");

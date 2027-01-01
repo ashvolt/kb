@@ -280,6 +280,9 @@ importers:
 
   packages/flow:
     dependencies:
+      '@kbx/docs':
+        specifier: workspace:*
+        version: link:../docs
       '@kbx/planner':
         specifier: workspace:*
         version: link:../planner

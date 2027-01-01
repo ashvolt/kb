@@ -81,6 +81,7 @@ kbx status                           # where each step stands, and what to run n
 | `kbx review` | What waits for a decision: `approve 'FEAT-*'`, `reject`, `verify`, `deprecate` |
 | `kbx studio` | The browser editor at http://localhost:4321 (`--host 0.0.0.0 --token …` to share on your network) |
 | `kbx check` · `kbx check --docs` | Validate the KB; list document sections still TBD |
+| `kbx ready` [`--feature <id>`] [`--cr <id>`] [`--rebuild`] [`--ci`] | Is a feature complete enough to build from the KB alone? Items 0 (its scope, confirmed with `--confirm-scope`) to 13, each with what it lacks; a change that lowers a feature it touches stops `kbx cr accept` |
 | `kbx check --current` [`--strict`] | Is the KB true to the code now? The code steps run again on a copy; any fact that differs fails (CI, no browser, no model). `kb/_meta/pin.json` holds the commit and file fingerprints behind "Facts from the code as of commit …" on every document and pack |
 | `kbx export book` · `export doc` · `export report` | Word and PDF |
 | `kbx export openapi [--compare file]` | OpenAPI 3.1, and its differences from an existing spec |

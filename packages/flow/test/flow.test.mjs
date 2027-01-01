@@ -9,7 +9,7 @@ import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, appendAutoBlock, reconcile } from "@kbx/spec";
-import { Git, PlainGitHost, acceptCr, approveCr, contextPack, crChanges, planCr, kbPathInRepo, listCrs, loadKbAt, openCr, startWork, submitCr, submitWork, syncWork, workDone } from "../dist/index.js";
+import { Git, PlainGitHost, acceptCr, approveCr, contextPack, crChanges, planCr, kbPathInRepo, listCrs, loadKbAt, openCr, readinessChange, startWork, submitCr, submitWork, syncWork, workDone } from "../dist/index.js";
 
 const sh = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" });
 
@@ -238,6 +238,39 @@ test("a CR's criteria lines become nodes at submit; work merged by hand is done 
     }
     assert.equal((await get(store, id)).fm.attrs.state, "done");
     await assert.rejects(workDone(f, first.fm.id, { commit: "nope123" }), /no commit nope123/);
+  } finally {
+    await done();
+  }
+});
+
+test("readiness that falls on a feature the change touches is the change's own; next to it, a warning", async () => {
+  const { work, store, git, f, done } = await repo();
+  try {
+    const node = (id, type, title, edges = {}) => ({
+      fm: { id, type, title, status: "draft", confidence: 1, origin: "human", tags: [], attrs: {}, edges, evidence: { code: [], runtime: [], sources: [] } },
+      body: `# ${title}\n`,
+    });
+    await store.write(node("FEAT-orders", "Feature", "Orders", { satisfies: ["REQ-list"] }));
+    await store.write(node("REQ-list", "Requirement", "List the orders"));
+    await store.write(node("AC-list", "AcceptanceCriteria", "The list shows every order", { verifies: ["REQ-list"] }));
+    await store.write(node("FEAT-other", "Feature", "Reports", { satisfies: ["REQ-report"] }));
+    await store.write(node("REQ-report", "Requirement", "Monthly report"));
+    await store.write(node("AC-report", "AcceptanceCriteria", "The report adds up", { verifies: ["REQ-report"] }));
+    sh(work, "add", "-A");
+    sh(work, "commit", "-q", "-m", "features");
+    const base = (await git.run(["rev-parse", "HEAD"])).trim();
+    // the change drops both criteria; only REQ-list is the change's own page
+    for (const id of ["AC-list", "AC-report"]) await store.remove((await get(store, id)).path);
+    const now = (await store.loadAll()).nodes;
+    const falls = await readinessChange(f, base, now, ["REQ-list"]);
+    assert.deepEqual(
+      falls.map((x) => [x.feature, x.item, x.own]),
+      [
+        ["FEAT-orders", "11 Acceptance criteria per rule and requirement", true],
+        ["FEAT-other", "11 Acceptance criteria per rule and requirement", false],
+      ],
+    );
+    assert.deepEqual(await readinessChange(f, undefined, now, ["REQ-list"]), []);
   } finally {
     await done();
   }

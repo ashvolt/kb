@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   FLOW_STATUSES,
@@ -20,6 +20,7 @@ import {
   type WorkItemState,
 } from "@kbx/spec";
 import { TASK_TYPES, applyPlan, buildContextPack, describeChange, diffKb, planChanges, specChanges, type ContextPack, type NodeChange, type Plan } from "@kbx/planner";
+import { Graph, findings as findingsOf, readinessAll, readinessFalls, FINDINGS_DIR, FINDINGS_DECISIONS, type FindingDecisions, type ReadyFall } from "@kbx/docs";
 import type { Git } from "./git.js";
 import type { GitHost, PullRequest } from "./hosts.js";
 import { loadKbAt } from "./snapshot.js";
@@ -356,7 +357,36 @@ export interface AcceptResult {
   writeBack?: WriteBackPlan;
   /** Accepted with --force: the reason given. */
   forced?: string;
+  /** Readiness that fell on features next to the change (not blocking). */
+  readyWarnings?: string[];
 }
+
+/**
+ * Readiness (kbx ready, items 1 to 12) of every feature in the KB as approved against the KB now. Item 13 (current
+ * with the code) is left out: drift is checked on its own and cannot be forced.
+ */
+export async function readinessChange(f: FlowOptions, baseRev: string | undefined, now: KbNode[], changed: string[]): Promise<ReadyFall[]> {
+  if (!baseRev) return [];
+  let before: KbNode[];
+  try {
+    before = (await loadKbAt(f.git, baseRev, f.kbRel)).nodes;
+  } catch {
+    return [];
+  }
+  let ds: FindingDecisions = {};
+  try {
+    ds = JSON.parse(await readFile(path.join(f.store.root, FINDINGS_DIR, FINDINGS_DECISIONS), "utf8")) as FindingDecisions;
+  } catch {
+    /* none */
+  }
+  const of = (nodes: KbNode[]) => {
+    const g = new Graph(nodes);
+    return readinessAll(g, { findings: findingsOf(g, ds) });
+  };
+  return readinessFalls(of(before), of(now), changed).filter((x) => !x.item.startsWith("13 "));
+}
+
+const fallText = (x: ReadyFall) => `ready item ${x.item} fell from ${x.before} to ${x.after}`;
 
 /**
  * The CR's acceptance criteria as nodes: each `- AC-n: …` line of its "Acceptance criteria" section becomes
@@ -471,8 +501,15 @@ export async function acceptCr(f: FlowOptions, id: string, o: { force?: boolean;
     else if (/\(failed\)|❌/.test(v)) blocked.push({ id: nid, reason: "verification reports failures" });
     else ready.push(n);
   }
-  const all = [...blocked.map((b) => ({ ...b, forceable: true })), ...wb.blocks.map((b) => ({ id: b.id, reason: b.what, forceable: b.forceable }))];
-  if (all.some((b) => !b.forceable) || (all.length && !o.force)) return { verified: [], blocked: all, humanOnly: [], writeBack: wb };
+  // a change that leaves a feature it touches less ready to build from stops; one next to it only warns
+  const falls = await readinessChange(f, baseRev, (await load(f)).nodes, cr.fm.edges.changes ?? []);
+  const readyWarnings = falls.filter((x) => !x.own).map((x) => `${x.feature}: ${fallText(x)}`);
+  const all = [
+    ...blocked.map((b) => ({ ...b, forceable: true })),
+    ...wb.blocks.map((b) => ({ id: b.id, reason: b.what, forceable: b.forceable })),
+    ...falls.filter((x) => x.own).map((x) => ({ id: x.feature, reason: `${fallText(x)} (kbx ready --feature ${x.feature})`, forceable: true })),
+  ];
+  if (all.some((b) => !b.forceable) || (all.length && !o.force)) return { verified: [], blocked: all, humanOnly: [], writeBack: wb, ...(readyWarnings.length ? { readyWarnings } : {}) };
   await applyWriteBack(f, cr, wb);
   ({ byId } = await load(f));
   const verified: string[] = [];
@@ -493,7 +530,7 @@ export async function acceptCr(f: FlowOptions, id: string, o: { force?: boolean;
   await f.git.commit(`kbx: accept ${id} (${verified.length} node${verified.length === 1 ? "" : "s"} verified${o.force ? `; forced: ${o.reason!.trim().slice(0, 80)}` : ""})`, kbPaths(f));
   // a criterion linked to its tests was not taken on review alone
   const tested = new Set([...wb.tests].filter(([, t]) => t.length).map(([k]) => k));
-  return { verified: verified.sort(), blocked: [], humanOnly: humanOnly.filter((x) => !tested.has(x)).sort(), writeBack: wb, ...(o.force ? { forced: o.reason!.trim() } : {}) };
+  return { verified: verified.sort(), blocked: [], humanOnly: humanOnly.filter((x) => !tested.has(x)).sort(), writeBack: wb, ...(o.force ? { forced: o.reason!.trim() } : {}), ...(readyWarnings.length ? { readyWarnings } : {}) };
 }
 
 // ============================================================================ work items

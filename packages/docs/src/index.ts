@@ -37,5 +37,6 @@ export {
   type Decisions as FindingDecisions,
   type Impact,
 } from "./findings.js";
+export { readiness, readinessAll, readinessFalls, readinessMarkdown, scopeOf, READY_ITEMS, type Readiness, type ReadyItem, type ReadyGrade, type ReadyFall, type ReadyOptions } from "./ready.js";
 export { groundMarkdown, GROUND_SECTIONS, type Ground, type GroundSection, type GroundCtx } from "./grounds.js";
 export { layerFacts, signoffRows, signoffsTouching, signoffsMarkdown, recordSignoff, signable, SIGNOFF_DIR, SIGNOFF_FILE, LAYERS, type Layer, type Signature, type Signoffs, type SignoffRow } from "./signoff.js";

@@ -86,6 +86,8 @@ export interface Decision {
   at?: string;
   /** The hash of what was decided on. */
   hash?: string;
+  /** For a rebuild from the KB: fix it in the new app, keep it as it is, or drop what it is about. */
+  rebuild?: "fix" | "keep" | "drop";
 }
 
 export type Decisions = Record<string, Decision>;
@@ -710,7 +712,7 @@ export async function recordDecision(
   kbRoot: string,
   g: Graph,
   id: string,
-  change: { status?: string; answer?: string; note?: string; by?: string },
+  change: { status?: string; answer?: string; note?: string; by?: string; rebuild?: string },
   opts: { data?: ScreenData; decisions?: Decisions } = {},
 ): Promise<{ finding?: Finding; question?: Question } | { error: string }> {
   const { readFile, writeFile, mkdir } = await import("node:fs/promises");
@@ -728,10 +730,16 @@ export async function recordDecision(
   if (id.startsWith("FND-")) {
     const f = findings(g, ds).find((x) => x.id === id);
     if (!f) return { error: `no finding ${id}` };
+    const rb = change.rebuild as Decision["rebuild"] | undefined;
+    if (rb !== undefined && !["fix", "keep", "drop"].includes(rb)) return { error: "rebuild: fix, keep or drop" };
     const status = change.status as FindingStatus | undefined;
-    if (!status || !["open", "accepted", "fixed", "ignored"].includes(status)) return { error: "status: open, accepted, fixed or ignored" };
-    if (status === "open") delete ds[id];
-    else ds[id] = { status, ...(note ? { note } : {}), ...who, at, hash: f.hash };
+    if (!rb && (!status || !["open", "accepted", "fixed", "ignored"].includes(status))) return { error: "status: open, accepted, fixed or ignored (or --rebuild fix, keep or drop)" };
+    if (status && !["open", "accepted", "fixed", "ignored"].includes(status)) return { error: "status: open, accepted, fixed or ignored" };
+    const was = ds[id];
+    const keepRebuild = rb ?? was?.rebuild;
+    const keepStatus = status === "open" ? undefined : (status ?? was?.status);
+    if (!keepStatus && !keepRebuild) delete ds[id];
+    else ds[id] = { ...(keepStatus ? { status: keepStatus } : {}), ...(keepRebuild ? { rebuild: keepRebuild } : {}), ...(note ? { note } : was?.note ? { note: was.note } : {}), ...who, at, hash: f.hash };
   } else if (id.startsWith("Q-")) {
     const q = questions(g, { data: opts.data, decisions: ds }).find((x) => x.id === id);
     if (!q) return { error: `no question ${id}` };

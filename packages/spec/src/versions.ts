@@ -45,7 +45,7 @@ export const STEP_VERSIONS = {
   /** discover -p screens: names in business words for each screen and its parts (kb/_screens/names.json) */
   screens: "1.0.0",
   /** findings: the findings register (code against code, no model), the questions queue, the impact of a change */
-  findings: "1.2.0",
+  findings: "1.3.0",
   /** discover -p docs: BRD/TDD sections the templates declare (fill blocks), tech stack */
   sections: "2.0.0",
   /** studio: the browser editor */
@@ -79,7 +79,9 @@ export const STEP_VERSIONS = {
   /** currency: the app pin (kb/_meta/pin.json), drift, kbx check --current, "facts as of" on documents and packs */
   currency: "1.0.0",
   /** flow: change requests (Asked, criteria, To be), the plan, work states, and the write-back at accept */
-  flow: "2.0.0",
+  flow: "2.1.0",
+  /** ready: the checklist a feature must pass to be built from the KB alone (items 0 to 13), before and after a CR */
+  ready: "1.0.0",
 } as const;
 
 export type StepName = keyof typeof STEP_VERSIONS;

@@ -23,6 +23,7 @@ import { recordRuns, versionLine, versionReport } from "./runinfo.js";
 import { oldCommandHint, registerStepCommands } from "./steps-cmds.js";
 import { registerReportCommands } from "./report-cmds.js";
 import { registerFindingsCommands, verifySignoffs } from "./findings-cmds.js";
+import { registerReadyCommand } from "./ready-cmds.js";
 import { registerUnderstandCommand } from "./understand-cmds.js";
 import { registerPrivacyCommands } from "./privacy.js";
 import { checkCurrent, pinnedLabel, printCurrent } from "./current.js";
@@ -608,6 +609,7 @@ registerKiroCommands(program);
 registerStepCommands(program);
 registerReportCommands(program);
 registerFindingsCommands(program, reindex);
+registerReadyCommand(program);
 registerUnderstandCommand(program);
 registerPrivacyCommands(program);
 program.addHelpText(

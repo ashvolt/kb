@@ -854,7 +854,18 @@ It prints a block for the pull request's description: the capabilities, features
    - each criterion is linked to its test;
    - the pages next to the change are listed on the CR under "Check these after the change".
 
-   Accept refuses while a planned page isn't found in the code, a criterion has no test, or the code changed since it was read. `--force --reason "…"` accepts all the same and keeps the reason.
+   Accept refuses while a planned page isn't found in the code, a criterion has no test, the code changed since it was read, or the change left a feature it touches less ready (`kbx ready --cr CR-…` shows which item fell). `--force --reason "…"` accepts all the same and keeps the reason.
+
+**Is a feature ready to build from the KB alone?**
+
+```powershell
+kbx ready                                             # every feature, items 0 to 13
+kbx ready --feature FEAT-… --confirm-scope --by <name> # the product owner confirms which pages the feature includes
+kbx ready --feature FEAT-… --rebuild                  # for a new app: each finding also needs fix, keep or drop
+kbx findings set FND-… --rebuild fix --note "why"
+```
+
+Each item says yes, partly or no, and what is missing. Where there is truly nothing (no integrations, no states), write it on the feature, `none: [integrations]` under `attrs`, and it counts as answered. Expect low scores at first: keys, roles and API contracts come from later kbx steps.
 
 **When kbx itself changes:**
 

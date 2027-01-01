@@ -62,14 +62,15 @@ export function registerFindingsCommands(program: Command, reindex: (cfg: Resolv
     .description("keep a decision on a finding (--status) or an answer to a question (--answer); asked again when the code under it changes")
     .option("--status <status>", "open, accepted, fixed or ignored (a finding)")
     .option("--answer <text>", "the answer (a question; empty takes it back)")
+    .option("--rebuild <choice>", "for a rebuild from the KB: fix, keep or drop (a finding)")
     .option("--note <text>", "why")
     .option("--by <name>", "who decided (default: git user.name)")
-    .action(async (id: string, o: { status?: string; answer?: string; note?: string; by?: string }) => {
+    .action(async (id: string, o: { status?: string; answer?: string; rebuild?: string; note?: string; by?: string }) => {
       const { cfg, g, data } = await book();
       const by = o.by ?? ((await new Git(cfg.root).tryRun(["config", "user.name"]))?.trim() || undefined);
-      const r = await recordDecision(cfg.kbAbs, g, id, { status: o.status, answer: o.answer, note: o.note, by }, { data: data.screens, decisions: data.findings });
+      const r = await recordDecision(cfg.kbAbs, g, id, { status: o.status, answer: o.answer, rebuild: o.rebuild, note: o.note, by }, { data: data.screens, decisions: data.findings });
       if ("error" in r) throw new Error(r.error);
-      if (r.finding) console.log(`${pc.green("✓")} ${id}: ${r.finding.status}`);
+      if (r.finding) console.log(`${pc.green("✓")} ${id}: ${r.finding.status}${r.finding.decision?.rebuild ? `, rebuild: ${r.finding.decision.rebuild}` : ""}`);
       else if (r.question) console.log(`${pc.green("✓")} ${id}: ${r.question.open ? "open" : "answered"}`);
     });
 
