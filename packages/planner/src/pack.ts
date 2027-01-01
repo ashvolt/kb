@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { getAutoBlock, type EdgeType, type KbNode } from "@kbx/spec";
+import { getAutoBlock, mayQuote, type EdgeType, type KbNode } from "@kbx/spec";
 import { describeChange, diffKb, formatValue } from "./diff.js";
 
 export interface PackOptions {
@@ -191,6 +191,7 @@ async function excerpt(repo: string, ref: string, ctx: number, max: number) {
   const file = m[1]!;
   const abs = path.resolve(repo, file);
   if (path.relative(repo, abs).startsWith("..")) return undefined; // evidence must stay in the repo
+  if (!mayQuote(file)) return undefined; // secrets always, seed and fixture data on real data
   let text: string;
   try {
     text = await readFile(abs, "utf8");

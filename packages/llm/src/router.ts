@@ -2,7 +2,7 @@ import type { LlmConfig, LlmTask, ProviderConfig } from "./config.js";
 import { AnthropicProvider } from "./anthropic.js";
 import { OpenAICompatibleProvider } from "./openai-compatible.js";
 import { CommandProvider } from "./command.js";
-import type { LlmProvider } from "./types.js";
+import type { LlmProvider, OutgoingGuard } from "./types.js";
 import { InstrumentedProvider, defaultConcurrency } from "./instrument.js";
 
 export function createProvider(name: string, cfg: ProviderConfig): LlmProvider {
@@ -76,6 +76,8 @@ export class LlmRouter {
     private readonly cfg: LlmConfig,
     /** Called once per cloud provider actually used, so the run says where data goes. */
     private readonly notify?: (message: string) => void,
+    /** Checks each call to a cloud provider before it is sent (secrets, recorded values, masking on real data). */
+    private readonly guard?: OutgoingGuard,
   ) {}
 
   /** Returns undefined when the task is not routed (step should be skipped). Throws on privacy violation. */
@@ -106,7 +108,7 @@ export class LlmRouter {
     let w = this.wrapped.get(key);
     if (!w) {
       const jobs = Number(process.env.KBX_JOBS) || this.cfg.concurrency || defaultConcurrency(p);
-      w = new InstrumentedProvider(p, task, Math.max(1, Math.min(16, jobs)));
+      w = new InstrumentedProvider(p, task, Math.max(1, Math.min(16, jobs)), undefined, undefined, this.guard);
       this.wrapped.set(key, w);
     }
     return w;

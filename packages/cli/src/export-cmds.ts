@@ -3,7 +3,7 @@ import pc from "picocolors";
 import path from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import YAML from "yaml";
-import { KbStore, readManifest } from "@kbx/spec";
+import { KbStore, guardOutgoing, readManifest } from "@kbx/spec";
 import { buildOpenApi, compareOpenApi, parseOpenApi } from "@kbx/docs";
 import { createConfluence, createTracker, diagramFile, diagramMode, publishConfluence, readPublishFile, readSyncFile, syncTracker, type BodyMode, type ExportChange, type TrackerConfig } from "@kbx/export";
 import { parseRemote } from "@kbx/flow";
@@ -129,7 +129,8 @@ export function registerExportCommands(program: Command) {
       const { nodes } = await store.loadAll();
       const { doc, skipped } = buildOpenApi(nodes, manifest);
       const out = o.out ? path.resolve(o.out) : store.abs("_docs/openapi.json");
-      const text = /\.ya?ml$/i.test(out) ? YAML.stringify(doc) : JSON.stringify(doc, null, 2) + "\n";
+      // examples may carry values: checked and logged like any file made to be passed on
+      const text = guardOutgoing(/\.ya?ml$/i.test(out) ? YAML.stringify(doc) : JSON.stringify(doc, null, 2) + "\n", { to: "file", task: "openapi", file: path.relative(cfg.root, out) });
       await mkdir(path.dirname(out), { recursive: true });
       await writeFile(out, text, "utf8");
       const ops = Object.values(doc.paths as Record<string, object>).reduce((n, item) => n + Object.keys(item).length, 0);

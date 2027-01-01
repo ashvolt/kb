@@ -34,7 +34,7 @@ export { audienceOf, codeWords, voiceProblem, glossaryOf, glossaryNote, termsIn,
 export { docsPlugin, templateAudience, docsLimits, withoutCitations, DOCS_PLUGIN_ID, DOCS_PROMPT_VERSION, checkAnswer, writtenSections, type Citing, type DocsLimits, type DocsOptions, type FactRef, type WrittenSection } from "./docs/plugin.js";
 export { readRepoFacts, stackTable, type RepoFacts, type StackItem } from "./docs/repo.js";
 export { debugLog, debugOn } from "@kbx/llm";
-export { recordSession, sessionSummary, showTrace, type RecordOptions, type RecorderControl, type RecordResult } from "./record/recorder.js";
+export { recordSession, seenValues, sessionSummary, showTrace, type RecordOptions, type RecorderControl, type RecordResult } from "./record/recorder.js";
 export { appLabels, maskValue } from "./record/mask.js";
 export { buildRecording, DETAILS_FILE, type SessionDetails, type UiChange, buildSession, canonicalJson, listSessions, readSession, writeSession, newSessionDir, slugOf, SESSION_SUFFIX, type RecordedSession, type SessionStep, type StepPerf, type PerfItem, type WalkedPage, type CallInfo, type RawEvent, type RawCall, type SessionListing } from "./record/session.js";
 export { injectScript } from "./record/inject.js";

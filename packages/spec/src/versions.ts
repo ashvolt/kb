@@ -53,7 +53,7 @@ export const STEP_VERSIONS = {
   /** discover -p runtime: crawling the running app (pages, calls, links, menu and header, local screenshots) */
   crawl: "2.0.0",
   /** kbx record: recording a workflow in the running app (panel, capture, session file) */
-  record: "2.7.0",
+  record: "2.8.0",
   /** discover -p journeys: e2e tests, HAR, traces and recorded sessions -> UserFlow pages */
   journeys: "3.2.0",
   /** kbx journeys generate: Playwright journey tests from the KB, every name checked against it */
@@ -69,11 +69,13 @@ export const STEP_VERSIONS = {
   /** kbx security: the security report (secrets by place, packages, obfuscation, access checks, OSV, other scanners) */
   security: "1.0.0",
   /** kbx export book, doc and report: Word and PDF files, diagrams drawn in a headless browser */
-  "word-pdf": "1.1.0",
+  "word-pdf": "1.2.0",
   /** kbx export confluence: the page tree published to a Confluence space */
-  confluence: "1.2.1",
+  confluence: "1.3.0",
   /** llm: providers, routing, concurrency, retries */
-  llm: "1.2.1",
+  llm: "1.3.0",
+  /** privacy: the real-data mode, the check before anything leaves (secrets, canary, masking), the egress log */
+  privacy: "1.0.0",
 } as const;
 
 export type StepName = keyof typeof STEP_VERSIONS;

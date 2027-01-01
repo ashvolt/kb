@@ -34,7 +34,8 @@ You don't write prompts. kbx builds every request to Kiro from facts it found it
 
 - Use a **test environment and a test account** for recording. What you do while recording really happens in the application.
 - kbx never sends screenshots, recordings or `.env` files anywhere. Recordings and the full security report stay on this machine, and the values it records are masked in the KB.
-- If the application holds a copy of real customer data, read the new workflow pages before you commit them (Step 20).
+- If the application holds a copy of real customer data, set `"data": "real"` (Step 6), and read the new workflow pages before you commit them (Step 20).
+- Everything kbx sends or hands over is checked first and written to a log. `kbx privacy log` shows the log and `kbx privacy scan` checks the KB (Step 29).
 - [What leaves the machine](#what-leaves-the-machine) lists every step that sends something to Kiro, and exactly what.
 
 ---
@@ -167,6 +168,7 @@ Create `D:\work\my-app-kb\kbx.config.json` in Notepad or VS Code:
   "repo": "D:/work/my-app",
   "kbDir": "kb",
   "workDir": ".kbx",
+  "data": "real",
   "discovery": {
     "plugins": ["static"],
     "options": {}
@@ -196,6 +198,12 @@ Create `D:\work\my-app-kb\kbx.config.json` in Notepad or VS Code:
 What to change, and why:
 
 - **`repo`**: the path to folder B. Use forward slashes (`D:/work/my-app`), double backslashes (`D:\\work\\my-app`), or a path relative to this file (`../my-app`).
+- **`"data": "real"`**: tells kbx the application holds real customer data. Keep this line if it holds a copy of production data, and change it to `"test"` if it holds test data only. Without the line, kbx assumes real data when the application is not on this machine or people log in with Microsoft. `kbx privacy` shows what kbx decided and why. On real data:
+  - kbx keeps no trace, network log (HAR), video or real values from recordings;
+  - clicks that would change data while recording are blocked (Save, Delete and the like);
+  - saved logins are kept outside this folder, in `%LOCALAPPDATA%\kbx\auth`, for 8 hours;
+  - screenshots are deleted after 7 days;
+  - e-mail addresses, phone numbers, IBANs, card numbers and Microsoft tenant, app and group ids are masked in everything kbx sends.
 - **`"profile": "kiro"`**: every model step uses Kiro.
 - **`"localOnly": true` with `"cloud": ["kiro"]`**: Kiro is the only service kbx may send data to. Any other cloud model is refused.
 - **Two agents, two jobs.** The writer (`kiro-writer`) proposes and writes. The critic (`kiro-critic`) checks the writer's work. Keep `critique` on the critic: pointing it at the writer means the model checks its own work.
@@ -496,6 +504,7 @@ To read a recording as a report, open `kbx studio`, then **Runtime**, then **Rep
 - **On this machine only** (`.kbx\recordings\`): the real values entered, the API data, screenshots, the trace and the video.
 - **In the KB, which you commit:** masked values (`j***@x.com`), API field names and types, what changed on the screen. No screenshots, unless you set `"screenshotsInKb": true`.
 - **Nowhere:** passwords and payment fields. Log in before you press **Start**.
+- **With `"data": "real"`:** no trace, video, network log or real values are kept, only the masked session and screenshots. The screenshots are deleted after 7 days (`kbx privacy purge` deletes them at once). Clicks that would change data are blocked, and the terminal says `blocked POST /api/...`. If the application needs a call to show a page, allow it with `"allowPosts": ["/api/search"]` in `record`. kbx remembers the values each recording saw, as a fingerprint that can't be turned back into the values, and refuses to send any text that holds one.
 - **If the application holds real customer data,** read the new pages in `kb\functional\flows\` before you commit them. kbx masks the names it saw, but a name it can't recognize can remain. `"valuesInKb": "none"` in `record` leaves entered values out completely.
 
 ### Step 21. Speed report
@@ -701,6 +710,14 @@ git add -A
 git commit -m "kb: my-app described"
 ```
 
+Before the first commit, check the KB as if it were sent:
+
+```powershell
+kbx privacy scan
+```
+
+It lists every secret, recorded value and personal value (e-mail, phone, IBAN, card, Microsoft id) with its file and line, masked. It exits with an error when something must not leave. Take it out of the page it is in. If it is the application's own text and safe to share, such as a support address, add it to `"privacy": { "allow": ["help@example.org"] }` in `kbx.config.json`. To stop a value kbx could not have seen (a customer's name, a test account), run `kbx privacy canary add "the value"`.
+
 **What is committed:**
 - Committed: `kbx.config.json`, `.gitignore`, `intake\` and `kb\`.
 - Never committed: `.kbx\` (caches, recordings, saved logins, the agents). After a fresh clone of C, run `kbx kiro init` again.
@@ -852,6 +869,15 @@ Remove-Item -Recurse -Force kb
 
 Apart from `kbx understand` and short excerpts used for summaries, kbx never sends source code. It never sends screenshots, traces or videos, and Kiro's agents have no tools to read files.
 
+**One check before anything leaves.** Every model call, Confluence page, tracker issue, work pack (`kbx work pack`), Word or PDF file and OpenAPI file goes through the same check first:
+- A secret (a private key, a token, a password in a connection string) or a value a recording saw stops it. The message names the line and the kind of thing, never the value.
+- On real data, e-mail addresses, phone numbers, IBANs, card numbers and Microsoft ids are masked, keeping their shape (`j***@c***`, `+## ## #### ####`).
+- A work pack never quotes `.env` files, keys or saved logins. On real data, it also leaves out seed, fixture and dump files.
+
+Each hand-over is written to `.kbx\egress\<day>.jsonl`: when, to whom, what for, its size and its SHA-256 fingerprint, with what was masked or stopped. The log holds no values. `kbx privacy log` prints it.
+
+This check does not see what Kiro reads by itself in the IDE. When Kiro works in folder C, it reads `kb\` directly, so run `kbx privacy scan` before you open the KB in Kiro.
+
 ---
 
 ## Limits of this setup
@@ -904,6 +930,7 @@ All the settings this guide mentions, in one file. Only `repo` and the `llm` par
   "repo": "D:/work/my-app",
   "kbDir": "kb",
   "workDir": ".kbx",
+  "data": "real",
   "discovery": {
     "plugins": ["static"],
     "options": {

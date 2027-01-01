@@ -6,6 +6,7 @@
  * and come back as SVG for the PDF and PNG for Word.
  */
 import path from "node:path";
+import { guardMany } from "@kbx/spec";
 import { escHtml, mdToHtml, parseBlocks, type Block } from "./markup.js";
 
 export interface ExportSource {
@@ -46,8 +47,13 @@ export interface Drawn {
 export const cleanMarkdown = (md: string) => md.replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?-->\n?/g, "").replace(/\n{3,}/g, "\n\n").trim();
 
 export function buildExport(title: string, sources: ExportSource[], subtitle?: string): ExportDoc {
+  // a Word or PDF file is made to be passed on: checked and logged like anything sent
+  const checked = guardMany(
+    sources.map((s) => cleanMarkdown(s.md)),
+    { to: "file", task: `document: ${title}` },
+  );
   const chapters = sources.map((s, i) => {
-    let md = cleanMarkdown(s.md);
+    let md = checked[i]!;
     // the first chapter's title is the file's title, shown once
     const top = md.match(/^# (.+)\n*/);
     const same = i === 0 && !!top && plain(top[1]!) === title;

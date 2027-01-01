@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   FLOW_STATUSES,
   WORK_ITEM_TYPES,
+  guardOutgoing,
   autoBlock,
   getAutoBlock,
   stableHash,
@@ -417,7 +418,10 @@ export async function contextPack(f: FlowOptions, id: string, o: { base?: string
       if (o.base) throw e;
     }
   }
-  return { ...(await buildContextPack({ nodes, id, repo: f.repo, base })), baseRev: base ? baseRev : undefined };
+  const pack = await buildContextPack({ nodes, id, repo: f.repo, base });
+  // a pack goes to a builder (often a cloud agent): checked and logged like any hand-over
+  pack.markdown = guardOutgoing(pack.markdown, { to: "builder", task: `work pack ${id}`, nodeIds: pack.spec });
+  return { ...pack, baseRev: base ? baseRev : undefined };
 }
 
 export interface StartResult {

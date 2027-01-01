@@ -24,6 +24,7 @@ import { oldCommandHint, registerStepCommands } from "./steps-cmds.js";
 import { registerReportCommands } from "./report-cmds.js";
 import { registerFindingsCommands, verifySignoffs } from "./findings-cmds.js";
 import { registerUnderstandCommand } from "./understand-cmds.js";
+import { registerPrivacyCommands } from "./privacy.js";
 import { studioExporter } from "./doc-export.js";
 
 const program = new Command();
@@ -601,6 +602,7 @@ registerStepCommands(program);
 registerReportCommands(program);
 registerFindingsCommands(program, reindex);
 registerUnderstandCommand(program);
+registerPrivacyCommands(program);
 program.addHelpText(
   "after",
   `

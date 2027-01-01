@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { DEFAULT_LLM_CONFIG, LlmConfigSchema, resolveLlmConfig, type LlmConfig } from "@kbx/llm";
+import { setEgress } from "@kbx/spec";
 
 /** Tool configuration (how to run kbx on this repo). The KB's own manifest is kb/kb.yaml. */
 export const CONFIG_FILE = "kbx.config.json";
@@ -23,6 +24,22 @@ export const ConfigSchema = z.object({
     })
     .default({ plugins: ["static"], options: {} }),
   llm: LlmConfigSchema.default(DEFAULT_LLM_CONFIG),
+  /**
+   * "real": the app holds real customer data (a copy of production). Raw capture is off, recordings block
+   * changes, saved logins stay outside the repo for 8 hours, and personal data is masked in all that leaves.
+   * Left out: "real" when the app is not on this machine or logs in with Microsoft, else "test".
+   */
+  data: z.enum(["real", "test"]).optional(),
+  /** What may leave this machine as it is, and how long raw recordings are kept. */
+  privacy: z
+    .object({
+      /** Text that is the app's own and safe to share (a support address, a public id): never masked or stopped. */
+      allow: z.array(z.string()).default([]),
+      /** Days screenshots and raw files of recordings are kept on real data (kbx privacy purge). Default 7. */
+      keepRawDays: z.number().positive().optional(),
+    })
+    .strict()
+    .optional(),
   /** Spec-first workflow: where pull requests go. Tokens come from environment variables, never from this file. */
   flow: z
     .object({
@@ -127,6 +144,29 @@ export interface ResolvedConfig extends KbxConfig {
   workAbs: string;
   /** The LLM settings this run uses: the chosen profile laid over the base (see resolveLlmConfig). */
   llm: LlmConfig & { activeProfile?: string };
+  /** Real customer data or test data, and why kbx thinks so. */
+  dataMode: { real: boolean; why: string };
+}
+
+const LOCAL_HOST = /^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?|0\.0\.0\.0|[\w-]+\.localhost)$/i;
+const MICROSOFT_LOGIN = /login\.microsoftonline\.(com|us)|login\.microsoft\.com|login\.windows\.net|b2clogin\.com|ciamlogin\.com/i;
+
+/** Real data or not: the "data" setting, else where the app runs and how people log in. */
+export function dataModeOf(cfg: Pick<KbxConfig, "data" | "discovery">, text = ""): { real: boolean; why: string } {
+  if (cfg.data) return { real: cfg.data === "real", why: `"data": "${cfg.data}" in ${CONFIG_FILE}` };
+  const opts = cfg.discovery.options as Record<string, Record<string, unknown> | undefined>;
+  for (const k of ["record", "runtime", "discovery.runtime"]) {
+    const u = opts[k]?.baseUrl;
+    if (typeof u !== "string") continue;
+    try {
+      const h = new URL(u).hostname;
+      if (!LOCAL_HOST.test(h)) return { real: true, why: `the app runs at ${h}, not on this machine (set "data": "test" if it only holds test data)` };
+    } catch {
+      // a base URL that is not one is reported where it is used
+    }
+  }
+  if (MICROSOFT_LOGIN.test(text)) return { real: true, why: `people log in with Microsoft (set "data": "test" if the app only holds test data)` };
+  return { real: false, why: "the app runs on this machine" };
 }
 
 export function findConfigRoot(start = process.cwd()): string | undefined {
@@ -184,6 +224,9 @@ export async function loadConfig(start = process.cwd()): Promise<ResolvedConfig>
   for (const d of duplicateKeys(text)) if (!toldTwice.has(d)) toldTwice.add(d), console.warn(`! ${CONFIG_FILE}: "${d.split(".").pop()}" is written twice in ${d.includes(".") ? d.slice(0, d.lastIndexOf(".")) : "the file"}; only the last one is used. Put both into one.`);
   const cfg = ConfigSchema.parse(JSON.parse(text));
   const workAbs = path.resolve(root, cfg.workDir);
+  const dataMode = dataModeOf(cfg, text);
+  // everything that leaves this machine from here on is checked and logged (kbx privacy log)
+  setEgress({ workAbs, real: dataMode.real, allow: cfg.privacy?.allow ?? [] });
   // --llm <profile> (copied to KBX_LLM before any command runs) or KBX_LLM picks the profile
   const llm = resolveLlmConfig(cfg.llm, process.env.KBX_LLM?.trim() || undefined);
   // --kiro-model / --kiro-critic-model (copied to KBX_KIRO_MODEL / KBX_KIRO_CRITIC_MODEL): the Kiro model for this run
@@ -200,7 +243,7 @@ export async function loadConfig(start = process.cwd()): Promise<ResolvedConfig>
       return [name, { ...p, cwd, ...(model ? { model } : {}) }];
     }),
   );
-  return { ...cfg, llm: { ...llm, providers }, root, repoAbs: path.resolve(root, cfg.repo), kbAbs: path.resolve(root, cfg.kbDir), workAbs };
+  return { ...cfg, llm: { ...llm, providers }, root, repoAbs: path.resolve(root, cfg.repo), kbAbs: path.resolve(root, cfg.kbDir), workAbs, dataMode };
 }
 
 export async function writeConfig(dir: string, cfg: KbxConfig): Promise<string> {

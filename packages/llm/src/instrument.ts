@@ -1,4 +1,4 @@
-import type { LlmProvider, LlmRequest } from "./types.js";
+import type { LlmProvider, LlmRequest, OutgoingGuard } from "./types.js";
 import { debugLog } from "./debug.js";
 
 /** Messages providers give when they are asked too often (HTTP 429, Kiro / Bedrock throttling). */
@@ -19,6 +19,8 @@ export class InstrumentedProvider implements LlmProvider {
     private readonly retries = 4,
     /** First wait after a rate limit; doubles each time, at most 60 s. */
     private readonly baseDelayMs = 5_000,
+    /** Runs on every call to a provider that is not local, before it is sent. */
+    private readonly guard?: OutgoingGuard,
   ) {}
 
   get name() {
@@ -39,6 +41,10 @@ export class InstrumentedProvider implements LlmProvider {
 
   async complete(req: LlmRequest): Promise<string> {
     const tag = `llm ${this.task} via ${this.inner.name}${this.inner.model ? ` (${this.inner.model})` : ""}`;
+    if (this.guard && !this.inner.isLocal) {
+      const [system, prompt] = this.guard([req.system ?? "", req.prompt], { to: this.inner.service ?? this.inner.name, task: `model call: ${this.task}` });
+      req = { ...req, prompt: prompt!, ...(req.system !== undefined ? { system: system! } : {}) };
+    }
     for (let attempt = 0; ; attempt++) {
       const t = Date.now();
       try {

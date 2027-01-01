@@ -11,10 +11,11 @@ import path from "node:path";
 import type { Command } from "commander";
 import pc from "picocolors";
 import { appLabels, autopilot, browserConfig, loginFileOf, type BrowserSetting, CODE_FILE, codePrints, planGaps, pickBrowser, generateJourneyTests, journeyRunCommand, listSessions, recordSession, reportDirOf, runJourneyTests, sessionSummary, showTrace, startApp, stopApp, waitForUrl, type RecordResult } from "@kbx/discovery";
-import { KbStore } from "@kbx/spec";
+import { addCanary, canaryFileOf, KbStore } from "@kbx/spec";
 import { loadConfig, type ResolvedConfig } from "./config.js";
 import { KBX_VERSION } from "./runinfo.js";
 import { llmRouter } from "./llm.js";
+import { outsideAuthDir, realDataPrelude } from "./privacy.js";
 
 type RoleConf = { name: string; storageState?: string; login?: { path: string; fill: Record<string, string>; submit: string; waitFor?: string } };
 
@@ -87,7 +88,7 @@ export function unknownRecordKeys(rc: Record<string, unknown>): { key: string; m
     });
 }
 
-export function recordConfig(cfg: ResolvedConfig): RecordConfig & { dirAbs: string } {
+export function recordConfig(cfg: ResolvedConfig): RecordConfig & { dirAbs: string; real: boolean; authDirAbs: string; inRepoAuthAbs: string } {
   const opts = cfg.discovery.options as Record<string, Record<string, unknown> | undefined>;
   const rt = (opts.runtime ?? opts["discovery.runtime"] ?? {}) as Record<string, unknown>;
   const rc = (opts.record ?? {}) as RecordConfig;
@@ -98,6 +99,12 @@ export function recordConfig(cfg: ResolvedConfig): RecordConfig & { dirAbs: stri
   }
   const auth = rt.auth as Omit<RoleConf, "name"> | undefined;
   const roles = rc.roles ?? (rt.roles as RoleConf[] | undefined) ?? (auth ? [{ name: "user", ...auth }] : undefined);
+  const real = cfg.dataMode.real;
+  const dirAbs = rc.dir ? path.resolve(cfg.root, rc.dir) : path.join(cfg.workAbs, "recordings");
+  const inRepoAuthAbs = path.join(path.dirname(dirAbs), "auth");
+  // real data: saved logins (live tokens) outside the repository, unless a folder is set
+  const authDirAbs = rc.authDir ? path.resolve(cfg.root, rc.authDir) : real ? outsideAuthDir(cfg) : inRepoAuthAbs;
+  if (real && rc.valuesInKb === "real") throw new Error(`discovery.options.record.valuesInKb is "real", but this app holds real data (${cfg.dataMode.why}): the KB would get customers' values. Use "masked" or "none".`);
   return {
     ...rc,
     settleMs: msSetting(rc.settleMs, "settleMs"),
@@ -110,7 +117,15 @@ export function recordConfig(cfg: ResolvedConfig): RecordConfig & { dirAbs: stri
     allowMutations: rc.allowMutations ?? (rt.allowMutations as boolean | undefined),
     avoid: rc.avoid,
     roles,
-    dirAbs: rc.dir ? path.resolve(cfg.root, rc.dir) : path.join(cfg.workAbs, "recordings"),
+    dirAbs,
+    real,
+    authDir: authDirAbs,
+    authDirAbs,
+    inRepoAuthAbs,
+    // real data: no raw capture unless a setting asks for it by name
+    trace: real ? rc.trace === true : rc.trace,
+    har: real ? rc.har === true : rc.har,
+    video: real ? rc.video === true : rc.video,
   };
 }
 
@@ -190,6 +205,12 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
       const rc = recordConfig(cfg);
       const store = new KbStore(cfg.kbAbs);
       const imp = process.argv.includes("--import");
+      const recording = !o.list && !o.open && !imp && !(o.auto && o.dryRun);
+      if (rc.real && recording) realDataPrelude(cfg, { recordings: rc.dirAbs, authDir: rc.authDirAbs, inRepoAuth: rc.inRepoAuthAbs }, (m) => console.log(m));
+      // what a session saw is never sent anywhere later (salted hashes only)
+      const canary = (values: string[]) => void addCanary(canaryFileOf(cfg.workAbs), values);
+      // real data: a recording by hand changes nothing either (Save, Delete … are blocked)
+      const blockMutations = rc.real && !(rc.allowMutations && rc.testEnvironment === true);
       // --import and --no-import share commander's "import" key, which leaves it unset: read the flag itself
       const doImport = !process.argv.includes("--no-import");
 
@@ -267,12 +288,13 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
             trace: o.raw && rc.trace !== false,
             har: o.raw && rc.har !== false,
             video: o.raw && rc.video !== false,
-            details: o.raw,
+            details: o.raw && !rc.real,
             values: rc.values,
             screenshots: rc.screenshots,
             maskSelectors: rc.maskSelectors,
             apiOrigins: rc.apiOrigins,
             appOrigins: rc.appOrigins,
+            canary,
             correlateMs: rc.correlateMs,
             settleMs: rc.settleMs,
             readySelector: rc.readySelector,
@@ -307,9 +329,12 @@ export function registerRecordCommands(program: Command, importJourneys: Importe
           trace: o.raw && rc.trace !== false,
           har: o.raw && rc.har !== false,
           video: o.raw && rc.video !== false,
-          details: o.raw,
+          details: o.raw && !rc.real,
           values: rc.values,
           appOrigins: rc.appOrigins,
+          canary,
+          blockMutations,
+          allowPosts: rc.allowPosts,
           knownLabels: appLabels(nodes),
           code: await codePrints(nodes, cfg.repoAbs),
           screenshots: rc.screenshots,

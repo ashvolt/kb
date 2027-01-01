@@ -154,6 +154,14 @@ All documents are Markdown templates with query blocks, rendered from the KB int
 
 `kbx watch --auto` does the same without a person: it walks every module from the KB, asks only for the login, never changes data, and lists the screens it could not reach. For workflows that change data, `kbx journeys generate` writes Playwright tests from what the KB knows (every label, route and message checked against it), and `kbx journeys run` runs them against a test environment.
 
+## Real customer data
+
+Set `"data": "real"` in `kbx.config.json` when the app holds real customer data. It is also assumed when the app is not on this machine or people log in with Microsoft. `kbx privacy` says which mode applies and why. On real data, recordings keep no trace, HAR, video or real values, and block requests that change data (`record.allowPosts` lets a path through). Saved logins are kept outside the repository for 8 hours, screenshots are deleted after `privacy.keepRawDays` (7), and a synced folder such as OneDrive gets a warning.
+
+Everything kbx sends or hands over goes through one check first. That covers model calls, Confluence and tracker requests, work packs, Word and PDF files, and OpenAPI files. A secret stops it (a private key, a JWT or bearer token, a cloud or Git token, or a password in a connection string). So does any value a recording saw, which kbx keeps only as salted hashes in `.kbx/canary.json`. On real data, e-mail addresses, phone numbers, IBANs, card numbers and Microsoft tenant, app and group ids are masked, keeping their shape. Work packs never quote `.env` files, keys or saved logins, and on real data they leave out seed, fixture and dump files. Each hand-over appends a line to `.kbx/egress/<day>.jsonl`: when, to whom, what for, its size and SHA-256, and what was masked or stopped. The log holds no values.
+
+`kbx privacy log` prints the log. `kbx privacy scan [paths]` checks the KB as if it were sent, and exits 1 on a secret or recorded value, so it can run in CI. `kbx privacy canary add <value>` adds a value that must never leave. `kbx privacy purge` deletes raw files and screenshots, and `kbx privacy logout` deletes saved logins. Text that is the app's own and safe to share goes in `privacy.allow`.
+
 ## Writing a discovery plugin
 
 ```js

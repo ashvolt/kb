@@ -4,6 +4,12 @@ export interface LlmRequest {
   maxTokens?: number;
 }
 
+/**
+ * Checks what is about to leave this machine (the CLI's is @kbx/spec's guardOutgoing): returns the text
+ * to send, masked where it must be, or throws to stop the call.
+ */
+export type OutgoingGuard = (texts: string[], meta: { to: string; task: string }) => string[];
+
 export interface LlmProvider {
   readonly name: string;
   /** The model behind the provider; part of every cache key, so switching models never reuses old answers. */

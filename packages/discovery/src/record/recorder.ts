@@ -17,8 +17,8 @@ import { browserHost, saveLogin, type BrowserHost, type BrowserSetting } from ".
 import { cleanHar } from "./har.js";
 import { isAppUrl, mayPass } from "./login.js";
 import { injectScript, PANEL_BINDING, RECORD_BINDING, STATE_BINDING } from "./inject.js";
-import { DataWords, hasSensitive, parseBody } from "./mask.js";
-import { buildRecording, canonicalJson, DETAILS_FILE, newSessionDir, writeSession, type RawCall, type RawEvent, type RecordedSession } from "./session.js";
+import { DataWords, hasSensitive, NEVER_KEPT, parseBody } from "./mask.js";
+import { buildRecording, canonicalJson, DETAILS_FILE, newSessionDir, writeSession, type RawCall, type RawEvent, type RecordedSession, type SessionDetails } from "./session.js";
 
 export interface RecordOptions {
   title: string;
@@ -84,6 +84,27 @@ export interface RecordOptions {
   allowPosts?: string[];
   /** Screenshots of the whole page instead of the viewport. */
   fullPage?: boolean;
+  /**
+   * Told the values the session saw (typed, shown, sent and returned; the app's own words left out), so
+   * that they are never sent anywhere later. The CLI keeps salted hashes of them, not the values.
+   */
+  canary?: (values: string[]) => void;
+}
+
+/** Every string a session's details hold that is not the app's own word. */
+export function seenValues(details: SessionDetails, isKnown: (s: string) => boolean): string[] {
+  const out = new Set<string>();
+  const walk = (v: unknown, depth: number) => {
+    if (depth > 12 || out.size >= 50_000) return;
+    if (typeof v === "string") {
+      const t = v.replace(/\s+/g, " ").trim();
+      if (t && t.length <= 300 && t !== NEVER_KEPT && !isKnown(t)) out.add(t);
+    } else if (Array.isArray(v)) for (const x of v) walk(x, depth + 1);
+    else if (v && typeof v === "object") for (const x of Object.values(v)) walk(x, depth + 1);
+  };
+  for (const s of details.steps) walk([s.value, s.shows, s.title, s.heading, (s.ui ?? []).map((u) => [u.name, u.value, u.text])], 0);
+  for (const c of details.calls) walk([c.request, c.response], 0);
+  return [...out];
 }
 
 export interface RecorderControl {
@@ -664,6 +685,20 @@ export async function recordSession(o: RecordOptions): Promise<RecordResult> {
     const used = new Set(session.steps.map((s) => s.shot).filter(Boolean));
     for (const rel of shots.values()) if (!used.has(rel)) await rm(path.join(sdir, rel), { force: true });
     const file = await writeSession(sdir, session);
+    try {
+      // what the session kept as it was (a heading "Order 1", a status) was judged the app's own text: not a canary
+      const kept = new Set<string>();
+      const walk = (v: unknown, d: number): void => {
+        if (d > 12) return;
+        if (typeof v === "string") kept.add(v.replace(/\s+/g, " ").trim());
+        else if (Array.isArray(v)) for (const x of v) walk(x, d + 1);
+        else if (v && typeof v === "object") for (const x of Object.values(v)) walk(x, d + 1);
+      };
+      walk(session, 0);
+      if (o.canary) o.canary(seenValues(details, (s) => words.isKnown(s) || kept.has(s)));
+    } catch (e) {
+      log(`could not note the values seen for the privacy check: ${(e as Error).message}`);
+    }
     if (readValues && o.details !== false) {
       raw.details = path.join(rawDir, DETAILS_FILE);
       await mkdir(rawDir, { recursive: true });
