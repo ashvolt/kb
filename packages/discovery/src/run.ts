@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { reconcile, type KbStore, type ReconcileReport } from "@kbx/spec";
+import { makePin, reconcile, writePin, type KbStore, type ReconcileReport } from "@kbx/spec";
 import type { LlmRouter } from "@kbx/llm";
 import { pluginAssetPath, type DiscoveryPlugin, type DiscoveryResult } from "./plugin.js";
 import { staticPlugin } from "./static/plugin.js";
@@ -17,6 +17,9 @@ import { docsPlugin } from "./docs/plugin.js";
 import { glossaryPlugin } from "./glossary/plugin.js";
 import { processPlugin } from "./process/plugin.js";
 import { screensPlugin } from "./screens/plugin.js";
+
+/** The plugins that read the code itself: after one of them ran, the app pin is written again. */
+export const CODE_PLUGINS: DiscoveryPlugin[] = [staticPlugin, servicesPlugin, modulesPlugin];
 
 /** Plugins shipped with @kbx/discovery, addressable by short name. */
 export const BUILTIN_PLUGINS: Record<string, DiscoveryPlugin> = {
@@ -96,6 +99,8 @@ export async function runDiscovery(opts: {
     const report = await reconcile(opts.kb, plugin.id, result.drafts);
     runs.push({ plugin, result, report });
   }
+  // the code was read: the pin says from which commit and which files (kb/_meta/pin.json)
+  if (runs.some((r) => CODE_PLUGINS.includes(r.plugin))) await writePin(opts.kb.root, await makePin((await opts.kb.loadAll()).nodes, opts.repo));
   return runs;
 }
 

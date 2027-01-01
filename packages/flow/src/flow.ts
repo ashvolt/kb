@@ -3,7 +3,10 @@ import path from "node:path";
 import {
   FLOW_STATUSES,
   WORK_ITEM_TYPES,
+  driftOf,
   guardOutgoing,
+  pinLabel,
+  readPin,
   autoBlock,
   getAutoBlock,
   stableHash,
@@ -418,7 +421,10 @@ export async function contextPack(f: FlowOptions, id: string, o: { base?: string
       if (o.base) throw e;
     }
   }
-  const pack = await buildContextPack({ nodes, id, repo: f.repo, base });
+  const pin = await readPin(f.store.root);
+  const label = pinLabel(pin);
+  const drift = label ? await driftOf(pin, nodes, f.repo) : undefined;
+  const pack = await buildContextPack({ nodes, id, repo: f.repo, base, ...(label ? { asOf: { label, changed: [...(drift?.changed ?? []), ...(drift?.missing ?? [])], nodes: drift?.nodes ?? [] } } : {}) });
   // a pack goes to a builder (often a cloud agent): checked and logged like any hand-over
   pack.markdown = guardOutgoing(pack.markdown, { to: "builder", task: `work pack ${id}`, nodeIds: pack.spec });
   return { ...pack, baseRev: base ? baseRev : undefined };

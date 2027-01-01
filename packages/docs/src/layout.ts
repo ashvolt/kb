@@ -13,9 +13,9 @@ import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import fg from "fast-glob";
-import { NODE_TYPES, type KbNode, type KbStore, type Manifest } from "@kbx/spec";
+import { NODE_TYPES, pinLabel, readPin, type KbNode, type KbStore, type Manifest } from "@kbx/spec";
 import { Graph } from "./query.js";
-import { docsOf, listTemplates, nodeDocs, renderTemplate, TEMPLATES_DIR, type GenerateReport, type NodeDocs } from "./render.js";
+import { docsOf, listTemplates, nodeDocs, renderTemplate, TEMPLATES_DIR, withFactsAsOf, type GenerateReport, type NodeDocs } from "./render.js";
 import { threadCsv, threadRows } from "./rtm.js";
 import { buildOpenApi } from "./openapi.js";
 import { loadBookData, type BookData } from "./book.js";
@@ -116,7 +116,7 @@ async function readmeCtx(opts: LayoutOpts, sources: Map<string, string>): Promis
   };
 }
 
-type LayoutOpts = { store: KbStore; manifest: Manifest; name: string; nodes?: KbNode[]; graph?: Graph; docs?: NodeDocs; book?: BookData };
+type LayoutOpts = { store: KbStore; manifest: Manifest; name: string; nodes?: KbNode[]; graph?: Graph; docs?: NodeDocs; book?: BookData; /** Which code the facts come from (pinLabel), shown under each title. */ asOf?: string };
 
 export async function generateLayout(opts: LayoutOpts): Promise<GenerateReport> {
   const report: GenerateReport = { written: [], unchanged: [], removed: [], warnings: [] };
@@ -127,6 +127,7 @@ export async function generateLayout(opts: LayoutOpts): Promise<GenerateReport> 
   }
   const ctx = await readmeCtx(opts, sources);
   const outDir = layoutDir(opts.name);
+  const asOf = "asOf" in opts ? opts.asOf : pinLabel(await readPin(opts.store.root));
 
   const write = async (rel: string, text: string) => {
     const abs = opts.store.abs(rel);
@@ -153,7 +154,7 @@ export async function generateLayout(opts: LayoutOpts): Promise<GenerateReport> 
     report.warnings.push(...r.warnings);
     if (r.markdown === undefined) continue;
     for (const f of r.files) await write(f.path, f.text);
-    await write(out, r.markdown);
+    await write(out, withFactsAsOf(r.markdown, asOf));
   }
   return report;
 }

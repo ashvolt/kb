@@ -3,7 +3,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import YAML from "yaml";
-import type { KbNode, KbStore, Manifest } from "@kbx/spec";
+import { pinLabel, readPin, type KbNode, type KbStore, type Manifest } from "@kbx/spec";
 import { renderDirective, STATUS_LEGEND } from "./directives.js";
 import { Graph, linker } from "./query.js";
 import { threadCsv, threadRows } from "./rtm.js";
@@ -188,6 +188,19 @@ export interface GenerateReport {
   warnings: string[];
 }
 
+/**
+ * The line under a document's title that says which code its facts were read from ("Facts from the code as of
+ * commit abc1234"), from the app pin. Nothing without a pin.
+ */
+export function withFactsAsOf(markdown: string, asOf: string | undefined): string {
+  if (!asOf) return markdown;
+  const line = `*Facts from the code as of ${asOf}.*`;
+  const m = markdown.match(/^# .*\n/m);
+  if (!m) return markdown.replace(/^((?:<!--[^\n]*-->\n)*)/, `$1${line}\n\n`);
+  const at = m.index! + m[0].length;
+  return `${markdown.slice(0, at)}\n${line}\n${markdown.slice(at)}`;
+}
+
 /** Render the manifest's docs (or `only`) into <kb>/_docs/, plus the KB landing page index.md. */
 export async function generateDocs(opts: { store: KbStore; manifest: Manifest; only?: string[]; layouts?: string[] }): Promise<GenerateReport> {
   const { nodes, issues } = await opts.store.loadAll();
@@ -198,6 +211,7 @@ export async function generateDocs(opts: { store: KbStore; manifest: Manifest; o
   // links to per-node documents point at the ones the manifest generates, whatever `only` renders now
   const docs = await nodeDocs(templates, docsOf(opts.manifest), graph);
   const book = await loadBookData(opts.store.root);
+  const asOf = pinLabel(await readPin(opts.store.root));
 
   // rendered first, written last: a link may only point at a page that exists or a document this run writes
   const pending: { rel: string; markdown: string }[] = [];
@@ -285,10 +299,10 @@ export async function generateDocs(opts: { store: KbStore; manifest: Manifest; o
   }
   if (!opts.only) await emit("index.md", "index");
   const made = new Set(pending.map((p) => p.rel));
-  for (const p of pending) await write(p.rel, unlinkMissing(p.markdown, p.rel, (to) => made.has(to) || existsSync(opts.store.abs(to))));
+  for (const p of pending) await write(p.rel, withFactsAsOf(unlinkMissing(p.markdown, p.rel, (to) => made.has(to) || existsSync(opts.store.abs(to))), asOf));
   // documentation trees (layouts) over the same graph
   for (const name of opts.layouts ?? (opts.only ? [] : opts.manifest.layouts)) {
-    const r = await generateLayout({ store: opts.store, manifest: opts.manifest, name, nodes, graph, docs, book });
+    const r = await generateLayout({ store: opts.store, manifest: opts.manifest, name, nodes, graph, docs, book, asOf });
     report.written.push(...r.written);
     report.unchanged.push(...r.unchanged);
     report.warnings.push(...r.warnings);

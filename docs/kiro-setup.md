@@ -797,6 +797,14 @@ Read each generated test before you rely on it. A test that names a label, route
 
 ## Keeping the KB up to date
 
+**Is the KB still true to the code?**
+
+```powershell
+kbx check --current
+```
+
+It reads the code again into a copy of the KB, with no browser and no model, and compares the copy with the KB. Every page whose facts differ from the code is listed, with what changed (`auth: + requireRole("owner"); − requireRole("admin")`), and the command ends with an error. Run it in CI on every change to the application. `kb\_meta\pin.json` records the commit and the file fingerprints the facts were read from. Every document shows "Facts from the code as of commit …" under its title, and a work pack starts with **STOP** when its pages cite code that changed since. `--strict` also fails when the code changed without changing a fact (the pin lags).
+
 **When the application's code changes:**
 
 ```powershell

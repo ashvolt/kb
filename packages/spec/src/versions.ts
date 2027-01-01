@@ -39,7 +39,7 @@ export const STEP_VERSIONS = {
   /** verify --critique: second model checking machine-written text */
   critique: "1.2.1",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "3.12.2",
+  docs: "4.0.0",
   /** process: the process flow of each feature, from the code, marked by recordings, tests, rules and people */
   process: "1.0.0",
   /** discover -p screens: names in business words for each screen and its parts (kb/_screens/names.json) */
@@ -76,6 +76,8 @@ export const STEP_VERSIONS = {
   llm: "1.3.0",
   /** privacy: the real-data mode, the check before anything leaves (secrets, canary, masking), the egress log */
   privacy: "1.0.0",
+  /** currency: the app pin (kb/_meta/pin.json), drift, kbx check --current, "facts as of" on documents and packs */
+  currency: "1.0.0",
 } as const;
 
 export type StepName = keyof typeof STEP_VERSIONS;

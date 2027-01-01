@@ -25,6 +25,7 @@ import { registerReportCommands } from "./report-cmds.js";
 import { registerFindingsCommands, verifySignoffs } from "./findings-cmds.js";
 import { registerUnderstandCommand } from "./understand-cmds.js";
 import { registerPrivacyCommands } from "./privacy.js";
+import { checkCurrent, pinnedLabel, printCurrent } from "./current.js";
 import { studioExporter } from "./doc-export.js";
 
 const program = new Command();
@@ -443,7 +444,9 @@ program
   .command("check")
   .description("validate the KB against the KB Format Specification")
   .option("--docs", "also list the document sections (BRD, TDD) that are still empty or TBD, so approvers see the gaps")
-  .action(async (o: { docs?: boolean }) => {
+  .option("--current", "also check that the KB is true to the code now: the code steps run again on a copy, any fact that differs fails (for CI: no browser, no model)")
+  .option("--strict", "with --current: fail also when the pin lags (code changed without changing a fact, or other lines cited)")
+  .action(async (o: { docs?: boolean; current?: boolean; strict?: boolean }) => {
     const cfg = await loadConfig();
     const manifest = await requireManifest(cfg);
     const compat = checkSpecCompat(manifest);
@@ -459,6 +462,10 @@ program
     if (!problems.length) ok(`${nodes.length} nodes, consistent with spec ${SPEC_VERSION}`);
     else console.log(pc.dim(`\n${errors} error(s), ${problems.length - errors} warning(s) in ${nodes.length} nodes`));
     if (errors) process.exitCode = 1;
+    if (o.current) {
+      const r = await checkCurrent(cfg, (m) => console.log(pc.dim(m)));
+      if (printCurrent(r, { strict: o.strict, pinned: await pinnedLabel(cfg) })) process.exitCode = 1;
+    }
   });
 
 // ---------------------------------------------------------------- queries

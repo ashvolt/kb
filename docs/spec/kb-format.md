@@ -423,6 +423,8 @@ A **producer** is any tool that generates nodes, identified by a dotted id: `dis
 
 The memory of "what this producer wrote last time" is the **provenance ledger** at `_meta/ledger/<producer>.json`. It is committed with the KB so that the rules work the same for everyone who clones the repository.
 
+The **app pin** at `_meta/pin.json` says which code the facts were read from: `{ kbxPin: 1, commit?, dirty?, files: { <path>: <fingerprint> } }`. `commit` is the application repository's HEAD; `dirty` is true when a cited file differed from it; `files` holds a fingerprint (SHA-1 of the text with LF line ends, first 12 hex digits, or `missing`) of every file a live node cites as code evidence. Tools that read code MUST write it after they reconcile, and MUST NOT put a date in it, so that a rerun on unchanged code leaves it byte-identical. A cited file whose fingerprint differs from the pin is **drift**: documents and packs say which commit their facts are from, and a check of currency reads the code again and compares.
+
 ### 5.3 Automatic status transitions
 
 On reconcile, for each node:
