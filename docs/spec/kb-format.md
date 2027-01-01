@@ -304,7 +304,7 @@ An edge is stored **once, on its source node**. Reverse relationships ("used by"
 | `reads` / `writes` | Endpoint/Service → Entity | data access |
 | `emits` / `consumes` | Service/Endpoint → Event | messaging |
 | `guarded_by` | Page/Endpoint/Feature → Role/BusinessRule | access or rule enforcement |
-| `verifies` | TestCase → AC/Requirement/Feature/UserFlow/Interaction/Endpoint; Kpi → Objective | test evidence; the KPI measures the objective |
+| `verifies` | TestCase → AC/Requirement/Feature/UserFlow/Interaction/Endpoint; AcceptanceCriteria → any spec node it checks; Kpi → Objective | test evidence; the criterion checks it; the KPI measures the objective |
 | `deployed_to` | Service → Environment | deployment |
 | `decided_by` | any → ADR | the decision that shaped it |
 | `owned_by` | Capability/Module/Service → Stakeholder | accountability |

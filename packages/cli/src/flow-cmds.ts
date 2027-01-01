@@ -21,6 +21,7 @@ import {
   submitCr,
   submitWork,
   syncWork,
+  workDone,
   type FlowOptions,
   type GitHost,
 } from "@kbx/flow";
@@ -153,18 +154,27 @@ export function registerFlowCommands(program: Command) {
     });
 
   cr.command("accept [id]")
-    .description("after the work is merged and verified: mark the CR's approved nodes verified")
-    .option("--force", "accept even if work is not done or verification has not passed")
-    .action(async (id: string | undefined, o: { force?: boolean }) => {
+    .description("after the work is merged and verified: write the change back into the KB (what was asked and changed, criteria linked to their tests, work done) and mark the CR's approved nodes verified")
+    .option("--force", "accept although something blocks it (not code that changed since it was read); needs --reason")
+    .option("--reason <text>", "why it is accepted all the same (kept on the CR)")
+    .action(async (id: string | undefined, o: { force?: boolean; reason?: string }) => {
       const { f } = await context();
       const r = await acceptCr(f, await crId(f, id), o);
+      const wb = r.writeBack;
       if (r.blocked.length) {
-        warn(`not accepted: ${r.blocked.length} node(s) not ready`);
-        for (const b of r.blocked) console.log(`    ${pc.bold(b.id)}: ${b.reason}`);
+        warn(`not accepted: ${r.blocked.length} thing(s) stop it`);
+        for (const b of r.blocked) console.log(`    ${pc.bold(b.id)}: ${b.reason}${b.forceable === false ? pc.red(" (cannot be forced)") : ""}`);
+        if (wb?.automatic.length) note(`once it passes, accepting writes: ${wb.automatic.map((a) => a.id).join(", ")}`);
+        if (r.blocked.some((b) => b.forceable !== false)) note('fix them, or accept all the same: --force --reason "..."');
         process.exitCode = 1;
         return;
       }
-      ok(`${r.verified.length} node(s) verified`);
+      ok(`${r.verified.length} node(s) verified${r.forced ? pc.yellow(` (forced: ${r.forced})`) : ""}`);
+      for (const a of wb?.automatic ?? []) console.log(`    ${pc.green("+")} ${pc.bold(a.id)}: ${a.what}`);
+      if (wb?.proposed.length) {
+        warn(`${wb.proposed.length} page(s) next to the change to check (listed on the CR under "Check these after the change"):`);
+        for (const p of wb.proposed.slice(0, 12)) console.log(`    ${pc.bold(p.id)}`);
+      }
       if (r.humanOnly.length) note(`accepted on your review alone (nothing machine-checkable): ${r.humanOnly.join(", ")}`);
     });
 
@@ -238,6 +248,18 @@ export function registerFlowCommands(program: Command) {
         const sha = await f.git.commit(`kbx: narrate ${r.written.length} stor${r.written.length === 1 ? "y" : "ies"}`, [f.kbRel || "."]);
         if (sha) note(`committed ${sha.slice(0, 10)}`);
       }
+    });
+
+  work
+    .command("done <id>")
+    .description("work merged without a pull request (by hand, or in another repository): mark it done, with the commit it is in; states roll up as with sync")
+    .option("--commit <sha>", "the commit of the application the work is in")
+    .action(async (id: string, o: { commit?: string }) => {
+      const { f } = await context();
+      const changes = await workDone(f, id, o);
+      for (const c of changes) console.log(`  ${pc.bold(c.id)} ${c.from} → ${pc.green(c.to)} ${pc.dim(c.why)}`);
+      ok(changes.length ? `${changes.length} state change(s) committed` : "already done");
+      for (const c of changes.filter((x) => x.id.startsWith("CR-") && x.to === "done")) note(`${c.id} is built: kbx map, kbx verify, then kbx cr accept ${c.id}`);
     });
 
   program

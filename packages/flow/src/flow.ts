@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -7,6 +8,7 @@ import {
   guardOutgoing,
   pinLabel,
   readPin,
+  appendAutoBlock,
   autoBlock,
   getAutoBlock,
   stableHash,
@@ -21,6 +23,7 @@ import { TASK_TYPES, applyPlan, buildContextPack, describeChange, diffKb, planCh
 import type { Git } from "./git.js";
 import type { GitHost, PullRequest } from "./hosts.js";
 import { loadKbAt } from "./snapshot.js";
+import { checkTheseMarkdown, criterionId, parseCriteria, planWriteBack, section, withChangesMade, type ChangeEntry, type WriteBackPlan } from "./writeback.js";
 
 export interface FlowOptions {
   git: Git;
@@ -105,6 +108,17 @@ export async function openCr(f: FlowOptions, o: { title: string; requestedBy?: s
     "",
     "## Summary",
     o.summary?.trim() || PLACEHOLDER_SUMMARY,
+    "",
+    "## Asked",
+    "<!-- What was asked for, in the words of whoever asked (quote the request, the ticket or the meeting). -->",
+    "",
+    "## Acceptance criteria",
+    "<!-- One line each; the ids in brackets are what it checks (a rule, an API, an action, a page):",
+    "- AC-1: Given an order that is shipped, when the customer cancels it, then it is refused with a message [RULE-x, API-y]",
+    "At submit each line becomes a criterion reviewers approve; at accept each needs a test that names it ([AC-1]). -->",
+    "",
+    "## To be",
+    "<!-- How it works after the change, in plain words: who does what, what the system checks, what changes. -->",
     "",
     "## Spec changes",
     autoBlock("changes", "_No spec changes yet. Edit the KB on this branch (studio or any editor), then run `kbx cr submit`._"),
@@ -193,9 +207,10 @@ export async function submitCr(f: FlowOptions, id: string, o: { draft?: boolean 
   const branch = attr(cr, "branch");
   const cur = await f.git.currentBranch();
   if (branch && cur !== branch) throw new Error(`${id} lives on branch ${branch}; you are on ${cur} (git switch ${branch})`);
+  const warnings: string[] = [];
+  warnings.push(...(await writeCriteria(f, cr)));
   const { changes, head } = await crChanges(f, cr);
   if (!changes.length) throw new Error(`no spec changes on ${cur} yet: edit the KB, then submit`);
-  const warnings: string[] = [];
   const proposed: string[] = [];
   const byId = new Map(head.map((n) => [n.fm.id, n]));
   for (const c of changes) {
@@ -334,9 +349,96 @@ export async function listCrs(f: FlowOptions): Promise<CrSummary[]> {
 
 export interface AcceptResult {
   verified: string[];
-  blocked: { id: string; reason: string }[];
+  blocked: { id: string; reason: string; forceable?: boolean }[];
   /** Nodes accepted on the human's review alone (nothing machine-checkable). */
   humanOnly: string[];
+  /** What accepting writes back, asks and refuses. */
+  writeBack?: WriteBackPlan;
+  /** Accepted with --force: the reason given. */
+  forced?: string;
+}
+
+/**
+ * The CR's acceptance criteria as nodes: each `- AC-n: …` line of its "Acceptance criteria" section becomes
+ * (or updates) an AcceptanceCriteria node that `verifies` the ids in brackets; a line taken out deprecates its
+ * node. Returns warnings (a criterion naming nothing it checks, or an id the KB does not have).
+ */
+async function writeCriteria(f: FlowOptions, cr: KbNode): Promise<string[]> {
+  const warnings: string[] = [];
+  const list = parseCriteria(cr.body);
+  if (!list.length && !/^##\s+Acceptance criteria/im.test(cr.body)) return warnings;
+  const { nodes, byId } = await load(f);
+  const keep = new Set<string>();
+  const seen = new Set<string>();
+  for (const c of list) {
+    if (seen.has(c.key)) {
+      warnings.push(`${c.key} is written twice in the acceptance criteria: only the first counts`);
+      continue;
+    }
+    seen.add(c.key);
+    const id = criterionId(cr.fm.id, c.key);
+    keep.add(id);
+    const targets = c.targets.filter((t) => byId.has(t)).sort();
+    for (const t of c.targets) if (!byId.has(t)) warnings.push(`${c.key}: the KB has no page ${t}`);
+    if (!c.targets.length) warnings.push(`${c.key} names nothing it checks: add the ids in brackets at the end, e.g. [RULE-x, API-y]`);
+    const attrs: Record<string, unknown> = { cr: cr.fm.id, key: c.key, ...(c.given ? { given: c.given } : {}), ...(c.when ? { when: c.when } : {}), then: c.then };
+    const title = `${c.key}: ${c.text}`.slice(0, 160);
+    const body = [`# ${title}`, "", c.given ? `- **Given** ${c.given}\n- **When** ${c.when}\n- **Then** ${c.then}` : c.text, "", `From the change request \`${cr.fm.id}\`.`, ""].join("\n");
+    const cur = byId.get(id);
+    const edges = { ...(cur?.fm.edges ?? {}), verifies: targets };
+    if (!targets.length) delete (edges as Record<string, unknown>).verifies;
+    if (cur) {
+      const next = { ...cur.fm.attrs, ...attrs };
+      if (cur.fm.title === title && cur.body === body && JSON.stringify(cur.fm.attrs) === JSON.stringify(next) && JSON.stringify(cur.fm.edges) === JSON.stringify(edges) && cur.fm.status !== "deprecated") continue;
+      await f.store.write({ fm: { ...cur.fm, title, attrs: next, edges, status: cur.fm.status === "deprecated" ? "proposed" : cur.fm.status, updated: today(f) }, body, path: cur.path });
+    } else
+      await f.store.write({
+        fm: { id, type: "AcceptanceCriteria", title, status: "proposed", confidence: 1, origin: "human", tags: [], attrs, edges, evidence: { code: [], runtime: [], sources: [] }, updated: today(f) },
+        body,
+      });
+  }
+  for (const n of nodes)
+    if (n.fm.type === "AcceptanceCriteria" && n.fm.attrs.cr === cr.fm.id && !keep.has(n.fm.id) && n.fm.status !== "deprecated") await save(f, n, { status: "deprecated" });
+  return warnings;
+}
+
+/** Files of the repository the change touched since its base (paths relative to the repository). */
+async function touchedFiles(f: FlowOptions, baseRev: string): Promise<string[]> {
+  const out = await f.git.tryRun(["diff", "--name-only", baseRev, "HEAD"]);
+  if (!out) return [];
+  const root = await f.git.root();
+  return out
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((p) => path.relative(f.repo, path.join(root, p)).replace(/\\/g, "/"))
+    .filter((p) => !p.startsWith(".."));
+}
+
+/** The automatic tier of the write-back: tests on the criteria, what was asked and changed on the pages, work items done. */
+async function applyWriteBack(f: FlowOptions, cr: KbNode, wb: WriteBackPlan) {
+  let { byId } = await load(f);
+  for (const [id, tests] of wb.tests) {
+    const n = byId.get(id);
+    if (!n || !tests.length) continue;
+    const code = [...new Set([...n.fm.evidence.code, ...tests])].sort();
+    if (code.length !== n.fm.evidence.code.length) await f.store.write({ fm: { ...n.fm, evidence: { ...n.fm.evidence, code }, updated: today(f) }, body: n.body, path: n.path });
+  }
+  ({ byId } = await load(f));
+  const asked = section(cr.body, "Asked") || undefined;
+  const entry: ChangeEntry = { cr: cr.fm.id, title: cr.fm.title, at: today(f), ...(wb.commit ? { commit: wb.commit } : {}), ...(asked ? { asked } : {}) };
+  for (const id of wb.anchors) {
+    const n = byId.get(id);
+    if (!n) continue;
+    const before = Array.isArray(n.fm.attrs.changedBy) ? (n.fm.attrs.changedBy as ChangeEntry[]).filter((e) => e && e.cr !== cr.fm.id) : [];
+    const list = [...before, entry];
+    await save(f, n, { attrs: { changedBy: list }, body: withChangesMade(n.body, list) });
+  }
+  ({ byId } = await load(f));
+  for (const id of wb.work) {
+    const n = byId.get(id);
+    if (n) await save(f, n, { attrs: { state: "done" } });
+  }
 }
 
 /**
@@ -345,11 +447,15 @@ export interface AcceptResult {
  * code or runtime evidence must have a passing verification; business nodes (requirements, rules,
  * acceptance criteria) have nothing a machine can check, so the accepting human is their review.
  */
-export async function acceptCr(f: FlowOptions, id: string, o: { force?: boolean } = {}): Promise<AcceptResult> {
+export async function acceptCr(f: FlowOptions, id: string, o: { force?: boolean; reason?: string } = {}): Promise<AcceptResult> {
   let cr = await need(f, id, ["CR"]);
   if (cr.fm.status !== "approved") throw new Error(`${id} is ${cr.fm.status}; only an approved CR can be accepted`);
-  if (attr(cr, "state") !== "done" && !o.force) throw new Error(`${id} work is ${attr(cr, "state")}, not done (kbx sync after merging, or --force)`);
-  const { byId } = await load(f);
+  if (o.force && !o.reason?.trim()) throw new Error('--force needs --reason "...": why it is accepted all the same (kept on the CR)');
+  if (attr(cr, "state") !== "done" && !o.force)
+    throw new Error(`${id} work is ${attr(cr, "state")}, not done (kbx sync after merging; for work merged without a pull request: kbx work done <id> --commit <sha>; or --force --reason "...")`);
+  const { changes, head, baseRev } = await crChanges(f, cr);
+  const wb = await planWriteBack({ cr, changes, head, repo: f.repo, kbRoot: f.store.root, touchedFiles: await touchedFiles(f, baseRev) });
+  let { byId } = await load(f);
   const blocked: { id: string; reason: string }[] = [];
   const ready: KbNode[] = [];
   const humanOnly: string[] = [];
@@ -365,15 +471,29 @@ export async function acceptCr(f: FlowOptions, id: string, o: { force?: boolean 
     else if (/\(failed\)|❌/.test(v)) blocked.push({ id: nid, reason: "verification reports failures" });
     else ready.push(n);
   }
-  if (blocked.length && !o.force) return { verified: [], blocked, humanOnly: [] };
+  const all = [...blocked.map((b) => ({ ...b, forceable: true })), ...wb.blocks.map((b) => ({ id: b.id, reason: b.what, forceable: b.forceable }))];
+  if (all.some((b) => !b.forceable) || (all.length && !o.force)) return { verified: [], blocked: all, humanOnly: [], writeBack: wb };
+  await applyWriteBack(f, cr, wb);
+  ({ byId } = await load(f));
   const verified: string[] = [];
-  for (const n of [...ready, ...blocked.map((b) => byId.get(b.id)!)]) {
+  for (const nid of [...ready.map((n) => n.fm.id), ...blocked.map((b) => b.id)]) {
+    const n = byId.get(nid);
+    if (!n) continue;
     await save(f, n, { status: "verified" });
-    verified.push(n.fm.id);
+    verified.push(nid);
   }
-  cr = await save(f, await need(f, id), { status: "verified", attrs: { state: "done", acceptedAt: today(f), acceptedBy: f.user } });
-  await f.git.commit(`kbx: accept ${id} (${verified.length} node${verified.length === 1 ? "" : "s"} verified)`, kbPaths(f));
-  return { verified: verified.sort(), blocked: o.force ? [] : blocked, humanOnly: humanOnly.sort() };
+  cr = await need(f, id);
+  const check = checkTheseMarkdown(wb);
+  const body = /kbx:auto:check-these/.test(cr.body) ? setAutoBlock(cr.body, "check-these", check) : appendAutoBlock(cr.body, "check-these", "Check these after the change", check);
+  cr = await save(f, cr, {
+    status: "verified",
+    attrs: { state: "done", acceptedAt: today(f), acceptedBy: f.user, ...(wb.commit ? { commit: wb.commit } : {}), ...(o.force ? { forcedReason: o.reason!.trim(), forcedBy: f.user ?? "unknown", forcedOver: all.map((b) => `${b.id}: ${b.reason}`) } : {}) },
+    body,
+  });
+  await f.git.commit(`kbx: accept ${id} (${verified.length} node${verified.length === 1 ? "" : "s"} verified${o.force ? `; forced: ${o.reason!.trim().slice(0, 80)}` : ""})`, kbPaths(f));
+  // a criterion linked to its tests was not taken on review alone
+  const tested = new Set([...wb.tests].filter(([, t]) => t.length).map(([k]) => k));
+  return { verified: verified.sort(), blocked: [], humanOnly: humanOnly.filter((x) => !tested.has(x)).sort(), writeBack: wb, ...(o.force ? { forced: o.reason!.trim() } : {}) };
 }
 
 // ============================================================================ work items
@@ -540,6 +660,20 @@ export async function syncWork(f: FlowOptions): Promise<SyncChange[]> {
       }
     }
   }
+  // plain git, no pull request: a work branch merged into the default branch is done
+  const target = await f.git.defaultBranch(f.remote).catch(() => undefined);
+  if (target && (await f.git.branchExists(target)))
+    for (const n of [...byId.values()]) {
+      if ((n.fm.type !== "Story" && n.fm.type !== "Task" && n.fm.type !== "Bug") || (host && n.fm.external?.[host.kind])) continue;
+      const st = attr(n, "state");
+      if (st === "done" || st === "cancelled" || st === "backlog" || !st) continue;
+      const branch = `work/${n.fm.id.toLowerCase()}`;
+      if (branch === (await f.git.currentBranch()) || !(await f.git.branchExists(branch))) continue;
+      if (await f.git.isAncestor(branch, target)) {
+        await set(byId.get(n.fm.id)!, "done", `${branch} merged into ${target}`);
+        if (n.fm.type === "Story") for (const t of [...byId.values()].filter((x) => x.fm.type === "Task" && x.fm.edges.part_of?.includes(n.fm.id))) await set(byId.get(t.fm.id)!, "done", `story ${n.fm.id} merged`);
+      }
+    }
   // roll up: a parent is done when all its children are done (cancelled children do not count)
   nodes = [...byId.values()];
   const children = (p: KbNode, type: string, rel: "part_of" | "derived_from") => nodes.filter((x) => x.fm.type === type && x.fm.edges[rel]?.includes(p.fm.id));
@@ -559,6 +693,33 @@ export async function syncWork(f: FlowOptions): Promise<SyncChange[]> {
   }
   if (out.length) await f.git.commit(`kbx: sync work item states (${out.length})`, kbPaths(f));
   return out;
+}
+
+/**
+ * Work done without a pull request (merged by hand, or built in another repository): the item, and the tasks of
+ * a story, are done, with the commit the work is in; then the states roll up as with sync.
+ */
+export async function workDone(f: FlowOptions, id: string, o: { commit?: string } = {}): Promise<SyncChange[]> {
+  const n = await need(f, id, ["Story", "Task", "Bug", "Epic"]);
+  let commit: string | undefined;
+  if (o.commit) {
+    const r = spawnSync("git", ["rev-parse", "--verify", `${o.commit}^{commit}`], { cwd: f.repo, encoding: "utf8", windowsHide: true });
+    if (r.status !== 0) throw new Error(`no commit ${o.commit} in ${f.repo}`);
+    commit = r.stdout.trim();
+  }
+  const out: SyncChange[] = [];
+  const { byId } = await load(f);
+  const mark = async (x: KbNode, why: string) => {
+    const from = attr(x, "state") ?? "backlog";
+    if (from === "done" || from === "cancelled") return;
+    await save(f, x, { attrs: { state: "done", ...(commit ? { commit } : {}) } });
+    out.push({ id: x.fm.id, from, to: "done", why });
+  };
+  await mark(n, commit ? `done in commit ${commit.slice(0, 10)}` : "marked done");
+  const kids = n.fm.type === "Story" || n.fm.type === "Epic" ? [...byId.values()].filter((x) => x.fm.edges.part_of?.includes(id) && (x.fm.type === "Task" || x.fm.type === "Story")) : [];
+  for (const k of kids) await mark(k, `${id} done`);
+  if (out.length) await f.git.commit(`kbx: ${id} done${commit ? ` (commit ${commit.slice(0, 10)})` : ""}`, kbPaths(f));
+  return [...out, ...(await syncWork(f))];
 }
 
 // ============================================================================ text

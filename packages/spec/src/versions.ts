@@ -78,6 +78,8 @@ export const STEP_VERSIONS = {
   privacy: "1.0.0",
   /** currency: the app pin (kb/_meta/pin.json), drift, kbx check --current, "facts as of" on documents and packs */
   currency: "1.0.0",
+  /** flow: change requests (Asked, criteria, To be), the plan, work states, and the write-back at accept */
+  flow: "2.0.0",
 } as const;
 
 export type StepName = keyof typeof STEP_VERSIONS;

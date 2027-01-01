@@ -838,6 +838,24 @@ kbx impact --diff main --pr    # main: the branch the pull request goes into
 
 It prints a block for the pull request's description: the capabilities, features, screens and parts, workflow steps, findings and tests the changed files touch, and the sign-offs to check again. Switch folder B back and run `kbx map` again before the next refresh.
 
+**A change request through the KB** (the KB inside folder B, see [Limits of this setup](#limits-of-this-setup)):
+
+1. `kbx cr new "Cancel only before shipping"` opens a branch and a CR page. Fill in its three sections:
+   - **Asked:** the request in the words of whoever asked.
+   - **Acceptance criteria:** one line each, such as `- AC-1: Given a pending order, when the customer cancels it, then it is cancelled [RULE-…, API-…]`. The ids in brackets name what the criterion checks.
+   - **To be:** how it works after the change.
+2. Edit or add the pages the change needs: a rule, a planned API, a state.
+3. `kbx cr submit`. Each criterion becomes a page the reviewers approve with the change.
+4. `kbx cr approve --by <name>` plans the stories. Then `kbx work pack STORY-…` gives the builder its spec.
+5. Build it. Name each criterion in the test that proves it: `test("a shipped order is refused [AC-2]", …)`.
+6. `kbx work done STORY-… --commit <sha>` for work merged without a pull request.
+7. `kbx map`, `kbx verify`, then `kbx cr accept`. The KB is written back:
+   - the features and rules get "What was asked and changes made";
+   - each criterion is linked to its test;
+   - the pages next to the change are listed on the CR under "Check these after the change".
+
+   Accept refuses while a planned page isn't found in the code, a criterion has no test, or the code changed since it was read. `--force --reason "…"` accepts all the same and keeps the reason.
+
 **When kbx itself changes:**
 
 ```powershell

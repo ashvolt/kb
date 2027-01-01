@@ -182,10 +182,14 @@ export function studioFlow(f: FlowOptions): StudioFlow {
 
     async accept(id) {
       const r = await acceptCr(f, id);
-      if (r.blocked.length) return { message: `Not accepted yet: ${r.blocked.length} page(s) need a passing verification.`, details: r.blocked.map((b) => `${b.id}: ${b.reason}`) };
+      if (r.blocked.length) return { message: `Not accepted yet: ${r.blocked.length} thing(s) stop it.`, details: r.blocked.map((b) => `${b.id}: ${b.reason}`) };
       return {
-        message: `Accepted: ${r.verified.length} page(s) verified.`,
-        details: r.humanOnly.length ? [`Accepted on your review (nothing a machine can check): ${r.humanOnly.join(", ")}`] : [],
+        message: `Accepted: ${r.verified.length} page(s) verified, and the change written back into the KB.`,
+        details: [
+          ...(r.writeBack?.automatic ?? []).map((a) => `Written: ${a.id}: ${a.what}`),
+          ...(r.writeBack?.proposed ?? []).map((p) => `Check: ${p.id}: ${p.what}`),
+          ...(r.humanOnly.length ? [`Accepted on your review (nothing a machine can check): ${r.humanOnly.join(", ")}`] : []),
+        ],
       };
     },
 

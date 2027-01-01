@@ -9,7 +9,7 @@ import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KbStore, appendAutoBlock, reconcile } from "@kbx/spec";
-import { Git, PlainGitHost, acceptCr, approveCr, contextPack, crChanges, planCr, kbPathInRepo, listCrs, loadKbAt, openCr, startWork, submitCr, submitWork, syncWork } from "../dist/index.js";
+import { Git, PlainGitHost, acceptCr, approveCr, contextPack, crChanges, planCr, kbPathInRepo, listCrs, loadKbAt, openCr, startWork, submitCr, submitWork, syncWork, workDone } from "../dist/index.js";
 
 const sh = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" });
 
@@ -154,18 +154,90 @@ test("CR lifecycle with plain git", async () => {
     // 9. accept: blocked until verification ran, then verified
     const blocked = await acceptCr(f, id);
     assert.deepEqual(blocked.verified, []);
-    assert.deepEqual(blocked.blocked.map((b) => b.id), ["PAGE-orders"], "implementation nodes need a passing verify; business nodes do not");
+    assert.deepEqual(
+      blocked.blocked.map((b) => `${b.id}: ${b.reason.split(" (")[0]}`),
+      ["PAGE-orders: not verified yet", "PAGE-orders: the code does not show it yet", "AC-export-header: no test names AC-export-header"],
+      "implementation nodes need a passing verify and code; each criterion a test; business nodes nothing more",
+    );
+    assert.ok(blocked.writeBack.anchors.includes("REQ-export-csv"));
+    await assert.rejects(acceptCr(f, id, { force: true }), /--force needs --reason/);
     for (const nid of ["PAGE-orders"]) {
       const n = await get(store, nid);
-      await store.write({ ...n, body: appendAutoBlock(n.body, "verification", "Verification", "✅ **code**: ok") });
+      await store.write({ ...n, fm: { ...n.fm, evidence: { ...n.fm.evidence, code: ["src/orders.ts#L2"] } }, body: appendAutoBlock(n.body, "verification", "Verification", "✅ **code**: ok") });
     }
+    await mkdir(path.join(work, "test"), { recursive: true });
+    await writeFile(path.join(work, "test/orders.test.ts"), "it('the export has a header row [AC-export-header]', () => {});\n");
+    sh(work, "add", "-A");
+    sh(work, "commit", "-qm", "test");
     const acc = await acceptCr(f, id);
+    assert.deepEqual(acc.blocked, []);
     assert.deepEqual(acc.verified, ["AC-export-header", "PAGE-orders", "REQ-export-csv"]);
-    assert.deepEqual(acc.humanOnly, ["AC-export-header", "REQ-export-csv"]);
+    assert.deepEqual(acc.humanOnly, ["REQ-export-csv"], "a criterion linked to its test is not taken on review alone");
     assert.equal((await get(store, "REQ-export-csv")).fm.status, "verified");
     assert.equal((await get(store, id)).fm.status, "verified");
+    // written back: the criterion knows its test, the requirement what was asked and changed
+    assert.deepEqual((await get(store, "AC-export-header")).fm.evidence.code, ["test/orders.test.ts#L1"]);
+    const reqNow = await get(store, "REQ-export-csv");
+    assert.equal(reqNow.fm.attrs.changedBy[0].cr, id);
+    assert.match(reqNow.body, /## What was asked and changes made\n<!-- kbx:auto:changes-made -->\n- \*\*Export orders as CSV\*\*/);
+    assert.match((await get(store, id)).body, /## Check these after the change/);
     assert.ok(!existsSync(path.join(work, "kb/_meta/ledger/planner.json")), "plans are ledgered per CR");
     assert.ok(existsSync(path.join(work, "kb/_meta/ledger/planner.export-orders-as-csv.json")));
+  } finally {
+    await done();
+  }
+});
+
+test("a CR's criteria lines become nodes at submit; work merged by hand is done by sync or by work done --commit", async () => {
+  const { work, store, f, done } = await repo();
+  try {
+    const { id } = await openCr(f, { title: "Cancel before shipping" });
+    const cr = await get(store, id);
+    assert.match(cr.body, /## Asked\n[\s\S]*## Acceptance criteria\n[\s\S]*## To be\n/);
+    await store.write({ ...cr, body: cr.body.replace(/## Acceptance criteria\n/, "## Acceptance criteria\n- AC-1: Given a pending order, when it is cancelled, then it is kept as cancelled [API-get-orders]\n- AC-2: A shipped order is refused [API-nope]\n") });
+    await store.write({
+      fm: { id: "API-post-cancel", type: "Endpoint", title: "POST /orders/:id/cancel", status: "draft", confidence: 1, origin: "human", tags: [], attrs: { method: "POST", path: "/orders/:id/cancel" }, edges: {}, evidence: { code: [], runtime: [], sources: [] } },
+      body: "# POST /orders/:id/cancel\n",
+    });
+    await store.write({
+      fm: { id: "REQ-cancel", type: "Requirement", title: "Customers cancel before shipping", status: "draft", confidence: 1, origin: "human", tags: [], attrs: {}, edges: {}, evidence: { code: [], runtime: [], sources: [] } },
+      body: "# Customers cancel before shipping\n",
+    });
+    const r = await submitCr(f, id);
+    assert.deepEqual(r.warnings, ["AC-2: the KB has no page API-nope"]);
+    const ac = await get(store, "AC-cancel-before-shipping-1");
+    assert.deepEqual([ac.fm.type, ac.fm.status, ac.fm.attrs.given, ac.fm.attrs.then, ac.fm.edges.verifies], ["AcceptanceCriteria", "proposed", "a pending order", "it is kept as cancelled", ["API-get-orders"]]);
+    assert.deepEqual(r.changes.map((c) => c.id).sort(), ["AC-cancel-before-shipping-1", "AC-cancel-before-shipping-2", "API-post-cancel", "REQ-cancel"]);
+    // a line taken out: its criterion is deprecated at the next submit
+    const cr2 = await get(store, id);
+    await store.write({ ...cr2, body: cr2.body.replace(/- AC-2:[^\n]*\n/, "") });
+    await submitCr(f, id);
+    assert.equal((await get(store, "AC-cancel-before-shipping-2")).fm.status, "deprecated");
+
+    const ap = await approveCr(f, id, { by: ["po"] });
+    sh(work, "switch", "-q", "main");
+    sh(work, "merge", "-q", "--no-ff", "-m", "merge CR", `cr/${id.slice(3)}`);
+    const stories = await Promise.all(ap.plan.stories.map((s) => get(store, s.id)));
+    assert.ok(stories.length >= 1);
+    // one story on its work branch, merged by hand: sync sees it
+    const [first, ...rest] = stories;
+    assert.ok(rest.length >= 1, `two stories planned: ${stories.map((s) => s.fm.id)}`);
+    const sw = await startWork(f, first.fm.id);
+    await writeFile(path.join(work, "src/orders.ts"), "router.get('/orders', list);\nrouter.post('/orders/:id/cancel', cancel);\n");
+    sh(work, "commit", "-qam", "cancel");
+    sh(work, "switch", "-q", "main");
+    sh(work, "merge", "-q", "--no-ff", "-m", "merge work", sw.branch);
+    const synced = await syncWork(f);
+    assert.ok(synced.some((c) => c.id === first.fm.id && c.to === "done" && /merged into main/.test(c.why)), JSON.stringify(synced));
+    // the others were built without a branch: work done, with the commit
+    const head = sh(work, "rev-parse", "HEAD").trim();
+    for (const s of rest) {
+      const ch = await workDone(f, s.fm.id, { commit: "HEAD" });
+      assert.ok(ch.some((c) => c.id === s.fm.id && c.to === "done"));
+      assert.equal((await get(store, s.fm.id)).fm.attrs.commit, head);
+    }
+    assert.equal((await get(store, id)).fm.attrs.state, "done");
+    await assert.rejects(workDone(f, first.fm.id, { commit: "nope123" }), /no commit nope123/);
   } finally {
     await done();
   }
