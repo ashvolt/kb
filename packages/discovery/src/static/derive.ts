@@ -1,5 +1,5 @@
 import path from "node:path";
-import { makeId, slugify, uniqueId, type EdgeType, type NodeType } from "@kbx/spec";
+import { asBuiltOf, contractOf, entityModel, makeId, slugify, uniqueId, type ContractBody, type EdgeType, type KbNode, type NodeType } from "@kbx/spec";
 import { locRef, normalizeRoutePath, type Column, type DataAccess, type Fact, type Reach, type ScanResult } from "./facts.js";
 import type { ApiContract } from "./contract.js";
 
@@ -124,6 +124,33 @@ export function deriveDrafts(scan: ScanResult): Map<string, Draft> {
       const id = entityFor(en.table ?? en.name);
       if (id && segs.some((s) => singular(slugify(s)) === target)) link(drafts.get(ep.id)!, ep.method === "GET" || ep.method === "HEAD" ? "reads" : "writes", id);
     }
+  }
+
+  // ---- The neutral model of each entity (framework words go to asBuilt) and the contract of each API
+  for (const d of drafts.values()) {
+    if (d.type !== "Entity") continue;
+    const cols = (d.attrs.fields as Column[]) ?? [];
+    const fw = typeof d.attrs.framework === "string" ? d.attrs.framework : undefined;
+    d.attrs.model = entityModel(cols, fw, (name) => entityFor(name));
+    const built = asBuiltOf(cols, fw, typeof d.attrs.table === "string" ? d.attrs.table : undefined);
+    if (Object.keys(built).length) d.attrs.asBuilt = built;
+  }
+  for (const ep of endpointIndex) {
+    const d = drafts.get(ep.id)!;
+    const c = contractOf({ fm: { attrs: d.attrs } } as unknown as KbNode);
+    // what a successful answer carries: the entity the handler reads (one, or a list) or creates
+    const access = (d.attrs.dataAccess as DataAccess[] | undefined) ?? [];
+    const reads = access.filter((a) => a.op === "read");
+    const writes = access.filter((a) => a.op === "write");
+    const one = (call: string) => /\.(findById|findOne|findUnique|findFirst|get|getOne|findByPk|first|retrieve)\b/i.test(call) || /\bLIMIT 1\b/i.test(call);
+    let body: ContractBody | undefined;
+    const target = (a: DataAccess | undefined) => (a ? entityFor(a.entity) : undefined);
+    if (ep.method === "GET" && reads.length === 1 && target(reads[0])) body = { ref: target(reads[0])!, ...(one(reads[0]!.call) || /\/:[^/]+$|\{[^}]+\}$/.test(ep.norm) ? {} : { list: true }) };
+    else if ((ep.method === "POST" || ep.method === "PUT" || ep.method === "PATCH") && writes.length === 1 && target(writes[0]) && !/delete|remove|destroy/i.test(writes[0]!.call)) body = { ref: target(writes[0])! };
+    if (body) for (const r of c.responses) if (r.seen && (r.status === 200 || r.status === 201) && !r.body) r.body = body;
+    // a body passed on whole to one entity's write: its fields are that entity's
+    if (c.request.body?.passThrough && !c.request.body.ref && writes.length === 1 && target(writes[0])) c.request.body.ref = target(writes[0]);
+    d.attrs.contract = c;
   }
 
   // ---- Datastores: the database the code connects to (env variable names only, never values)

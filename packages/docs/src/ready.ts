@@ -13,7 +13,7 @@
  *
  * "None" confirmed by a person counts as answered: `attrs.none: ["integrations", "lifecycle", …]` on the feature.
  */
-import type { Drift, KbNode } from "@kbx/spec";
+import { contractOf, modelOf, type Drift, type KbNode, type ModelField } from "@kbx/spec";
 import type { Finding } from "./findings.js";
 import type { Graph } from "./query.js";
 
@@ -152,29 +152,33 @@ export function readiness(g: Graph, feature: KbNode, o: ReadyOptions = {}): Read
   const confirmedNone = (key: string, n: number) => (none.has(key) ? item(n, "pass", ["confirmed: none"], []) : undefined);
   const items: ReadyItem[] = [];
   const entities = of("Entity", "Table");
-  const fields = (e: KbNode) => arr(e.fm.attrs.fields ?? e.fm.attrs.columns) as Record<string, unknown>[];
+  const models = new Map(entities.map((e) => [e.fm.id, modelOf(e)]));
+  const fields = (e: KbNode) => models.get(e.fm.id)!.fields;
+  const flat = (fs: ModelField[]): ModelField[] => fs.flatMap((x) => [x, ...flat(x.of ?? [])]);
 
-  // 1 fields
+  // 1 fields, each with a type
   items.push(
     over(
       1,
-      entities.filter((e) => fields(e).length && fields(e).every((f) => f.type)).map((e) => `${e.fm.id}: ${fields(e).length} fields`),
-      entities.filter((e) => !fields(e).length || !fields(e).every((f) => f.type)).map((e) => `${e.fm.id}: ${fields(e).length ? "fields without a type" : "no fields"}`),
+      entities.filter((e) => fields(e).length && flat(fields(e)).every((x) => x.type !== "unknown")).map((e) => `${e.fm.id}: ${fields(e).length} fields`),
+      entities.filter((e) => !fields(e).length || flat(fields(e)).some((x) => x.type === "unknown")).map((e) => `${e.fm.id}: ${fields(e).length ? `no type for ${flat(fields(e)).filter((x) => x.type === "unknown").map((x) => x.name).join(", ")}` : "no fields"}`),
       "missing",
       "no data object in scope",
     ),
   );
-  // 2 keys and required
-  items.push(
-    over(
-      2,
-      entities.filter((e) => fields(e).some((f) => f.key) && fields(e).some((f) => typeof f.required === "boolean")).map((e) => e.fm.id),
-      entities.filter((e) => !(fields(e).some((f) => f.key) && fields(e).some((f) => typeof f.required === "boolean"))).map((e) => `${e.fm.id}: ${fields(e).some((f) => f.key) ? "" : "no key"}${!fields(e).some((f) => f.key) && !fields(e).some((f) => typeof f.required === "boolean") ? ", " : ""}${fields(e).some((f) => typeof f.required === "boolean") ? "" : "which fields are required is not said"}`),
-      "missing",
-      "no data object in scope",
-    ),
-  );
-  // 3 relations: fields that point elsewhere (…Id, lists of objects) name what they point at
+  // 2 a key, and which fields are required
+  {
+    const lacks = (e: KbNode) => {
+      const m = models.get(e.fm.id)!;
+      const out: string[] = [];
+      if (!m.key?.length && !m.implicitKey && !m.fields.some((x) => x.key === "primary")) out.push("no key");
+      const unsaid = m.fields.filter((x) => x.required === undefined).map((x) => x.name);
+      if (unsaid.length) out.push(`required not said for ${unsaid.join(", ")}`);
+      return out;
+    };
+    items.push(over(2, entities.filter((e) => fields(e).length && !lacks(e).length).map((e) => e.fm.id), entities.filter((e) => !fields(e).length || lacks(e).length).map((e) => `${e.fm.id}: ${lacks(e).join(", ") || "no fields"}`), "missing", "no data object in scope"));
+  }
+  // 3 relations: fields that point elsewhere (…Id, …_id, references) name what they point at
   {
     const c = confirmedNone("relations", 3);
     if (c) items.push(c);
@@ -182,16 +186,14 @@ export function readiness(g: Graph, feature: KbNode, o: ReadyOptions = {}): Read
       const ok: string[] = [];
       const bad: string[] = [];
       for (const e of entities)
-        for (const f of fields(e)) {
-          const name = String(f.name ?? "");
-          const pointer = (/[a-z](Id|_id|ID)$/.test(name) || /^(array|list|object)$/i.test(String(f.type ?? ""))) && name !== "id";
-          if (!pointer) continue;
-          (f.ref || f.of || f.fields ? ok : bad).push(`${e.fm.id}.${name}${f.ref ? ` → ${f.ref}` : ""}`);
+        for (const x of flat(fields(e))) {
+          if (x.ref) ok.push(`${e.fm.id}.${x.name} → ${x.ref}`);
+          else if (x.type === "reference" || (x.name !== "id" && /[a-z0-9](Id|_id|ID)$/.test(x.name))) bad.push(`${e.fm.id}.${x.name}: points at what?`);
         }
       items.push(over(3, ok, bad, entities.length ? "pass" : "missing", entities.length ? "no field points at another object" : "no data object in scope"));
     }
   }
-  // 4 lifecycle
+  // 4 lifecycle: a first state and the moves
   {
     const c = confirmedNone("lifecycle", 4);
     if (c) items.push(c);
@@ -199,11 +201,10 @@ export function readiness(g: Graph, feature: KbNode, o: ReadyOptions = {}): Read
       const ok: string[] = [];
       const bad: string[] = [];
       for (const e of entities)
-        for (const s of arr(e.fm.attrs.states) as Record<string, unknown>[]) {
-          const moves = arr(s.transitions).length;
-          const label = `${e.fm.id}.${String(s.field ?? "state")}`;
-          if (moves && s.initial) ok.push(`${label}: first ${String(s.initial)}, ${moves} move(s)`);
-          else bad.push(`${label}: ${[s.initial ? "" : "no first state", moves ? "" : "no moves"].filter(Boolean).join(", ")}`);
+        for (const l of models.get(e.fm.id)!.lifecycle ?? []) {
+          const label = `${e.fm.id}.${l.field}`;
+          if (l.moves.length && l.initial) ok.push(`${label}: first ${l.initial}, ${l.moves.length} move(s)`);
+          else bad.push(`${label}: ${[l.initial ? "" : "no first state", l.moves.length ? "" : "no moves"].filter(Boolean).join(", ")}`);
         }
       items.push(over(4, ok, bad, entities.length ? "pass" : "missing", entities.length ? "no object in scope has states" : "no data object in scope"));
     }
@@ -243,28 +244,27 @@ export function readiness(g: Graph, feature: KbNode, o: ReadyOptions = {}): Read
     const seen = (p: KbNode) => p.fm.evidence.runtime.length > 0 || arr(p.fm.attrs.states).length > 0;
     items.push(c ?? over(7, pages.filter(seen).map((p) => p.fm.id), pages.filter((p) => !seen(p)).map((p) => `${p.fm.id}: not seen running, states not answered`), "missing", "no screen in scope"));
   }
-  // 8 contracts: a success answer, each access check with its refusal, and (once the contract is written) bodies
+  // 8 contracts: a success answer with what it carries, and each access check with its refusal
   {
-    const apis = of("Endpoint");
     const ok: string[] = [];
     const bad: string[] = [];
-    let partial = 0;
-    for (const e of apis) {
-      const codes = arr(e.fm.attrs.responses).map((r) => Number(typeof r === "object" && r ? (r as { status?: unknown }).status : r));
+    let half = 0;
+    for (const e of of("Endpoint")) {
+      const c = contractOf(e);
+      const success = c.responses.filter((r) => r.status >= 200 && r.status < 300);
       const lacks: string[] = [];
-      if (!codes.some((c) => c >= 200 && c < 300)) lacks.push("no success answer");
-      if (arr(e.fm.attrs.auth).length && !codes.some((c) => c === 401 || c === 403)) lacks.push("access check without its refusal (401/403)");
-      if (!e.fm.attrs.contract) lacks.push("no contract (bodies and errors)");
+      if (!success.length) lacks.push("no success answer");
+      else if (!success.some((r) => r.body || r.status === 204 || r.status === 202) && e.fm.attrs.method !== "DELETE") lacks.push("what the answer carries is not known");
+      if (c.access?.length && !c.responses.some((r) => r.status === 401 || r.status === 403)) lacks.push("access check without its refusal (401/403)");
+      if (["POST", "PUT", "PATCH"].includes(String(e.fm.attrs.method)) && !c.request.body) lacks.push("request body not known");
       if (!lacks.length) ok.push(e.fm.id);
       else {
-        if (lacks.length === 1 && lacks[0]!.startsWith("no contract")) partial++;
+        if (success.length) half++;
         bad.push(`${e.fm.id}: ${lacks.join(", ")}`);
       }
     }
     const it = over(8, ok, bad, "missing", "no API in scope");
-    // answers known but no contract yet: half
-    if (it.grade === "missing" && partial) items.push({ ...it, grade: "partial", score: 0.5 });
-    else items.push(it);
+    items.push(it.grade === "missing" && half ? { ...it, grade: "partial", score: 0.5 } : it);
   }
   // 9 integrations
   {

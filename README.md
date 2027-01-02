@@ -85,6 +85,7 @@ kbx status                           # where each step stands, and what to run n
 | `kbx check --current` [`--strict`] | Is the KB true to the code now? The code steps run again on a copy; any fact that differs fails (CI, no browser, no model). `kb/_meta/pin.json` holds the commit and file fingerprints behind "Facts from the code as of commit …" on every document and pack |
 | `kbx export book` · `export doc` · `export report` | Word and PDF |
 | `kbx export openapi [--compare file]` | OpenAPI 3.1, and its differences from an existing spec |
+| `kbx export model` | The data model as JSON Schema 2020-12 (`model.schema.json`): neutral types, keys, references, lifecycle, no framework words |
 | `kbx export confluence [--dry-run]` | Publish the documents and pages to a Confluence space |
 | `kbx export sync jira` | Mirror work items in a tracker; state syncs both ways |
 

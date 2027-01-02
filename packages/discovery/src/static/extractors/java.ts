@@ -1,4 +1,5 @@
 import { loc, strLit, type Node } from "../ts-util.js";
+import type { Column } from "../facts.js";
 import { emptyExtract, type FileCtx, type FileExtract } from "./types.js";
 
 const MAPPINGS: Record<string, string> = {
@@ -18,14 +19,15 @@ export function extractJava(ctx: FileCtx): FileExtract {
     const name = cls.childForFieldName("name")?.text ?? "?";
 
     if (anns.some((a) => a.name === "Entity" || a.name === "Document" || a.name === "Table")) {
-      const fields: { name: string; type?: string }[] = [];
+      const fields: Column[] = [];
       for (const f of cls.childForFieldName("body")?.namedChildren ?? []) {
         if (f.type !== "field_declaration") continue;
         if (/\bstatic\b/.test(f.namedChildren.find((c) => c.type === "modifiers")?.text ?? "")) continue;
         const t = f.childForFieldName("type")?.text;
+        const details = jpaDetails(f, t);
         for (const d of f.descendantsOfType("variable_declarator")) {
           const fname = d.childForFieldName("name")?.text;
-          if (fname) fields.push({ name: fname, type: t });
+          if (fname) fields.push({ name: fname, type: t, ...details });
         }
       }
       out.facts.push({ kind: "entity", name, fields, framework: "jpa", loc: loc(ctx.file, cls) });
@@ -49,6 +51,27 @@ export function extractJava(ctx: FileCtx): FileExtract {
         });
       }
     }
+  }
+  return out;
+}
+
+/**
+ * What a JPA field declares besides its type: @Id (key), @Column(nullable = false, unique = true), @NotNull,
+ * @ManyToOne / @OneToOne (a reference to the field's class), @OneToMany / @ManyToMany (a list of it), and primitives
+ * (int, long, boolean...), which cannot be empty.
+ */
+function jpaDetails(f: Node, type: string | undefined): Omit<Column, "name" | "type"> {
+  const out: Omit<Column, "name" | "type"> = {};
+  const mods = f.namedChildren.find((c) => c.type === "modifiers")?.text ?? "";
+  if (/@Id\b/.test(mods)) [out.key, out.required] = ["primary", true];
+  if (/@Column\s*\([^)]*unique\s*=\s*true/.test(mods) && !out.key) out.key = "unique";
+  if (/@Column\s*\([^)]*nullable\s*=\s*false/.test(mods) || /@(NotNull|NotBlank|NotEmpty)\b/.test(mods)) out.required = true;
+  else if (type && /^(int|long|short|byte|double|float|boolean|char)$/.test(type)) out.required = true;
+  if (/@(ManyToOne|OneToOne)\b/.test(mods) && type) out.references = type;
+  if (/@(OneToMany|ManyToMany|ElementCollection)\b/.test(mods) && type) {
+    const inner = type.match(/<\s*([\w.]+)\s*>/)?.[1];
+    out.list = true;
+    if (inner) out.of = [{ name: "item", type: inner, ...(/@ElementCollection/.test(mods) ? {} : { references: inner }) }];
   }
   return out;
 }

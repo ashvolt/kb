@@ -1,4 +1,4 @@
-import { EDGE_LABELS, NODE_STATUS, NODE_TYPE_NAMES, type EdgeType, type KbNode } from "@kbx/spec";
+import { EDGE_LABELS, NODE_STATUS, NODE_TYPE_NAMES, modelOf, type EdgeType, type KbNode } from "@kbx/spec";
 import { escapeMd, firstSentence, getPath, sectionOf, summaryOf, type Filter, type Graph } from "./query.js";
 import { blockText, control, dictionary, endpoints, features, moduleOf, overview, scope, testIdeas } from "./detail.js";
 import { threadRows, threadTable } from "./rtm.js";
@@ -444,8 +444,15 @@ function erFigures(ctx: DirectiveCtx, within?: string): Figure[] {
 function erLinks(ents: KbNode[]): { from: string; to: string; field: string }[] {
   const byName = new Map(ents.map((e) => [e.fm.title.toLowerCase(), e]));
   const out: { from: string; to: string; field: string }[] = [];
+  const ids = new Map(ents.map((e) => [e.fm.id, e]));
   for (const e of ents)
     for (const f of (e.fm.attrs.fields as { name: string; type?: string }[] | undefined) ?? []) {
+      const mref = modelOf(e).fields.find((x) => x.name === f.name)?.ref;
+      const byRef = mref ? (ids.get(mref) ?? byName.get(mref.toLowerCase())) : undefined;
+      if (byRef && byRef.fm.id !== e.fm.id) {
+        out.push({ from: byRef.fm.id, to: e.fm.id, field: f.name });
+        continue;
+      }
       const ref = f.name.replace(/(_id|Id|_ids|Ids)$/, "").toLowerCase();
       const typeRef = (f.type ?? "").replace(/[\[\]<>?]|List|Set|Array/g, "").toLowerCase();
       const target = byName.get(ref) ?? byName.get(typeRef);
@@ -461,11 +468,18 @@ function erDiagram(_ctx: DirectiveCtx, ents: KbNode[]): string {
   const rels = new Set<string>();
   for (const e of ents) {
     const fields = (e.fm.attrs.fields as { name: string; type?: string }[] | undefined) ?? [];
+    const model = modelOf(e);
     const ent = erName(e.fm.title);
     lines.push(`  ${ent} {`);
-    for (const f of fields) lines.push(`    ${erType(f.type)} ${erName(f.name)}`);
+    for (const f of model.fields) lines.push(`    ${erType(f.type)} ${erName(f.name)}${f.key === "primary" ? " PK" : f.ref ? " FK" : ""}`);
     lines.push("  }");
     for (const f of fields) {
+      const mref = model.fields.find((x) => x.name === f.name)?.ref;
+      const refEnt = mref ? ents.find((x) => x.fm.id === mref || x.fm.title.toLowerCase() === mref.toLowerCase()) : undefined;
+      if (refEnt && refEnt.fm.id !== e.fm.id) {
+        rels.add(`  ${erName(refEnt.fm.title)} ||--o{ ${ent} : "${erName(f.name)}"`);
+        continue;
+      }
       const ref = f.name.replace(/(_id|Id|_ids|Ids)$/, "").toLowerCase();
       const typeRef = (f.type ?? "").replace(/[\[\]<>?]|List|Set|Array/g, "").toLowerCase();
       const target = names.get(ref) ?? names.get(typeRef);

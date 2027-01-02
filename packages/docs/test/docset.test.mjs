@@ -85,7 +85,7 @@ test("the document set: grouped by module, stale pages left out", async () => {
     const full = await readFile(path.join(root, "_docs/modules/MOD-sales/features/FEAT-place-order/tdd.md"), "utf8");
     assert.match(full, /## 2\. APIs/);
     assert.match(full, /`201` Created/);
-    assert.match(full, /\| `total` \| `number` \|/);
+    assert.match(full, /\| `total` \| number \|/);
     assert.match(full, /\| \*\*Kind\*\* \| workflow/);
     assert.match(full, /\| \*\*Module\*\* \| \[Sales\][^|]*\(area \[Orders\]/);
     const short = await readFile(path.join(root, "_docs/modules/MOD-sales/features/FEAT-view-orders/tdd.md"), "utf8");

@@ -172,7 +172,7 @@ export function extractJs(ctx: FileCtx): FileExtract {
     const modelName = strLit(args[0]);
     if (!modelName) continue;
     const schemaNode = (args[1] && mongooseSchemas.get(args[1].text)) ?? firstSchema;
-    const fields = schemaNode ? objectKeys(schemaNode) : [];
+    const fields = schemaNode ? mongooseFields(schemaNode) : [];
     out.facts.push({ kind: "entity", name: modelName, fields, framework: "mongoose", loc: loc(file, call) });
   }
 
@@ -1626,6 +1626,47 @@ function objectKeys(obj: Node): { name: string; type?: string; values?: string[]
     if (k) out.push({ name: k, type: t, ...(values?.length ? { values } : {}) });
   }
   return out;
+}
+
+/**
+ * The fields of a Mongoose schema: type, required, unique, default, the model a reference points to (`ref`), the
+ * values an enum allows, and lists (`[String]`, `[{ sku: String }]`, `[{ type: ObjectId, ref: "Item" }]`).
+ */
+function mongooseFields(obj: Node): Column[] {
+  const out: Column[] = [];
+  for (const p of obj.namedChildren) {
+    if (p.type !== "pair") continue;
+    const name = p.childForFieldName("key")?.text.replace(/['"]/g, "");
+    const v = p.childForFieldName("value");
+    if (name && v) out.push({ name, ...mongooseField(v) });
+  }
+  return out;
+}
+
+function mongooseField(v: Node): Omit<Column, "name"> {
+  if (v.type === "array") {
+    const first = v.namedChildren[0];
+    if (!first) return { type: "array", list: true };
+    const inner = mongooseField(first);
+    // [{ sku: String, qty: Number }]: an embedded object per entry; [{ type: X, ref }]: a list of X
+    if (first.type === "object" && !objectPropNode(first, "type")) return { type: "array", list: true, of: mongooseFields(first) };
+    return { type: "array", list: true, of: [{ name: "item", ...inner }] };
+  }
+  if (v.type === "identifier" || v.type === "member_expression") return { type: v.text };
+  if (v.type !== "object") return {};
+  const t = objectPropNode(v, "type");
+  if (!t) return { type: "object", of: mongooseFields(v) };
+  const base: Omit<Column, "name"> = t.type === "array" ? mongooseField(t) : { type: t.text };
+  const req = objectPropNode(v, "required");
+  if (req && (req.text === "true" || (req.type === "array" && req.namedChildren[0]?.text === "true"))) base.required = true;
+  if (objectPropNode(v, "unique")?.text === "true") base.key = "unique";
+  const def = objectPropNode(v, "default");
+  if (def) base.default = strLit(def) ?? def.text;
+  const ref = objectProp(v, "ref");
+  if (ref) base.references = ref;
+  const values = enumValues(v);
+  if (values?.length) base.values = values;
+  return base;
 }
 
 function enumValues(field: Node): string[] | undefined {

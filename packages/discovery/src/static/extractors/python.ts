@@ -1,4 +1,5 @@
 import { HTTP_METHODS, loc, strLit, walk, type Node } from "../ts-util.js";
+import type { Column } from "../facts.js";
 import { emptyExtract, type FileCtx, type FileExtract } from "./types.js";
 
 const ENTITY_BASES = /(^|\.)(Base|Model|DeclarativeBase|SQLModel|Document)$/;
@@ -111,7 +112,7 @@ export function extractPython(ctx: FileCtx): FileExtract {
     if (bases.some((b) => /BaseModel$/.test(b.text))) return; // pydantic DTO
     const name = cls.childForFieldName("name")?.text;
     if (!name) return;
-    const fields: { name: string; type?: string }[] = [];
+    const fields: Column[] = [];
     for (const st of cls.childForFieldName("body")?.namedChildren ?? []) {
       const a = st.type === "expression_statement" ? st.namedChildren[0] : undefined;
       if (a?.type !== "assignment") continue;
@@ -119,7 +120,7 @@ export function extractPython(ctx: FileCtx): FileExtract {
       if (left?.type !== "identifier" || left.text.startsWith("__")) continue;
       const t = a.childForFieldName("type")?.text ?? columnType(a.childForFieldName("right"));
       if (t === "Meta") continue;
-      fields.push({ name: left.text, type: t });
+      fields.push({ name: left.text, type: t, ...columnDetails(a.childForFieldName("right"), a.childForFieldName("type")?.text) });
     }
     const framework = bases.some((b) => /models\.Model/.test(b.text)) ? "django" : bases.some((b) => /SQLModel/.test(b.text)) ? "sqlmodel" : "sqlalchemy";
     out.facts.push({ kind: "entity", name, fields, framework, loc: loc(file, cls) });
@@ -135,6 +136,31 @@ function kwargs(call: Node): Map<string, string> {
     if (k && v !== undefined) m.set(k, v);
   }
   return m;
+}
+
+/**
+ * What a column declares besides its type: primary_key, nullable, unique, default, ForeignKey("table.col") for
+ * SQLAlchemy and SQLModel; primary_key, null, unique, default, ForeignKey(Model) for Django; Optional[...] not required.
+ */
+function columnDetails(right: Node | null, annotation: string | undefined): Omit<Column, "name" | "type"> {
+  const out: Omit<Column, "name" | "type"> = {};
+  if (annotation && /^(Optional\[|.*\|\s*None$)/.test(annotation)) out.required = false;
+  if (right?.type !== "call") return out;
+  const args = right.childForFieldName("arguments")?.namedChildren ?? [];
+  const kw = new Map<string, string>();
+  for (const a of args) if (a.type === "keyword_argument") kw.set(a.childForFieldName("name")?.text ?? "", a.childForFieldName("value")?.text ?? "");
+  const django = /(^|\.)models\./.test(right.childForFieldName("function")?.text ?? "");
+  if (kw.get("primary_key") === "True") [out.key, out.required] = ["primary", true];
+  else if (kw.get("unique") === "True") out.key = "unique";
+  if (kw.get("nullable") === "False") out.required = true;
+  if (kw.get("nullable") === "True") out.required = false;
+  if (django && out.required === undefined) out.required = kw.get("null") !== "True" && kw.get("blank") !== "True";
+  const def = kw.get("default") ?? kw.get("server_default");
+  if (def !== undefined) out.default = def.replace(/^['"]|['"]$/g, "");
+  const fk = args.map((a) => (a.type === "keyword_argument" ? undefined : a.text.match(/^ForeignKey\(\s*['"]?([\w.]+)['"]?/)?.[1])).find(Boolean);
+  const djangoFk = /(^|\.)(ForeignKey|OneToOneField)$/.test(right.childForFieldName("function")?.text ?? "") ? args.find((a) => a.type !== "keyword_argument")?.text.replace(/['"]/g, "") : undefined;
+  if (fk ?? djangoFk) out.references = (fk ?? djangoFk)!;
+  return out;
 }
 
 /** `Column(Integer, ...)` / `mapped_column(String)` / `models.CharField(...)` -> the column's data type. */

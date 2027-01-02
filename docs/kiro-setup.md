@@ -318,7 +318,7 @@ kbx export openapi
 ```
 
 - `kb\_docs\` gets the documents, built from what the scan found. Part 7 adds the written sections.
-- `kb\_docs\openapi.json` describes every API: parameters, request fields, the server's checks, and responses. If the team already has an OpenAPI or Swagger file, compare it with the code: `kbx export openapi --compare path\to\openapi.json`.
+- `kb\_docs\openapi.json` describes every API: parameters, request fields, the server's checks, and responses. `kb\_docs\model.schema.json` describes every data object in words any stack can use: field types, required fields, keys and what each reference points at. If the team already has an OpenAPI or Swagger file, compare it with the code: `kbx export openapi --compare path\to\openapi.json`.
 
 ### Step 14. Check what was found
 

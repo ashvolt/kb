@@ -1,7 +1,7 @@
 // OpenAPI 3.1 from the KB, and comparison with a file the team keeps. Run: pnpm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildOpenApi, compareOpenApi, fieldSchema, openApiPath, parseOpenApi } from "../dist/index.js";
+import { buildModelSchema, buildOpenApi, compareOpenApi, fieldSchema, openApiPath, parseOpenApi } from "../dist/index.js";
 
 const node = (id, type, title, attrs = {}, edges = {}, status = "draft") => ({
   fm: { id, type, title, status, attrs, edges, evidence: { code: [], runtime: [], sources: [] } },
@@ -65,9 +65,17 @@ test("openapi: operations from endpoints; body and parameters from the server's 
   const get = doc.paths["/api/orders/{id}"].get;
   assert.deepEqual(get.parameters, [{ name: "id", in: "path", required: true, schema: { type: "string" } }]);
   assert.equal(get.requestBody, undefined);
-  assert.deepEqual(get.responses, { default: { description: "Responses not found in the code" } });
-  assert.deepEqual(get["x-kbx-access"], ["requireRole('admin')"]);
+  // the handler writes no answer; the access check's refusals are listed as not written in the handler
+  assert.deepEqual(Object.keys(get.responses), ["401", "403"]);
+  assert.match(get.responses["403"].description, /not written in the handler/);
+  assert.deepEqual(get["x-kbx-access"], ["admin"]);
   assert.deepEqual(get["x-kbx-roles"], ["admin"]);
+
+  // the data model as JSON Schema 2020-12, no framework types
+  const ms = buildModelSchema(NODES, "Shop");
+  assert.equal(ms.$schema, "https://json-schema.org/draft/2020-12/schema");
+  assert.deepEqual(ms.$defs.Order.properties.note, { type: "string", maxLength: 200 });
+  assert.ok(!JSON.stringify(ms).includes("TIMESTAMPTZ"));
 
   assert.deepEqual(doc.components.schemas.Order, {
     type: "object",

@@ -1,4 +1,4 @@
-import type { KbNode } from "@kbx/spec";
+import { modelOf, type KbNode } from "@kbx/spec";
 import { escapeMd, summaryOf, type Graph } from "./query.js";
 import { accessOf, authOf, decisionQueue, findings, findingsMarkdown, methodOf, queueMarkdown, questions, rolesOf, WRITES, type Finding } from "./findings.js";
 import { actionOf, ownersOf, pageHostsOf, screenMarkdown, screenModel, screens, type Region, type ScreenData, type ScreenModel } from "./screen.js";
@@ -278,7 +278,8 @@ function objects(ctx: GroundCtx, view: Ground, empty: string): string {
     if (dev) {
       const table = e.fm.attrs.table ?? e.fm.attrs.collection;
       facts.push(`${table ? `Table \`${table}\`` : "Table not named in the code"}${e.fm.attrs.framework ? ` (${e.fm.attrs.framework})` : ""}${e.fm.evidence.code[0] ? `, defined in \`${e.fm.evidence.code[0]}\`` : ""}.`);
-      if (fields.length) facts.push(`Fields: ${fields.map((f) => `\`${f.name}\`${f.type ? ` ${f.type}` : ""}`).join(", ")}.`);
+      const model = modelOf(e).fields;
+      if (model.length) facts.push(`Fields: ${model.map((f) => `\`${f.name}\` ${f.type}${f.required ? ", required" : ""}${f.key ? `, ${f.key} key` : ""}${f.ref ? ` to ${f.ref}` : ""}`).join("; ")}.`);
     }
     out.push(facts.filter(Boolean).join(" "), "");
     for (const st of (Array.isArray(e.fm.attrs.states) ? e.fm.attrs.states : []) as FieldStates[]) {

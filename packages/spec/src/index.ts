@@ -7,3 +7,4 @@ export * from "./index-db.js";
 export * from "./versions.js";
 export * from "./egress.js";
 export * from "./pin.js";
+export * from "./model.js";

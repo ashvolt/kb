@@ -1,4 +1,4 @@
-import { getAutoBlock, type KbNode } from "@kbx/spec";
+import { getAutoBlock, modelOf, type KbNode } from "@kbx/spec";
 import { escapeMd, firstSentence, summaryOf, type Filter, type Graph } from "./query.js";
 
 /**
@@ -192,11 +192,11 @@ export function dictionary(ctx: DetailCtx, f: Filter, level: number, empty: stri
   const h = "#".repeat(Math.min(Math.max(level, 2), 6));
   return ns
     .map((n) => {
-      const fields = (Array.isArray(n.fm.attrs.fields) ? n.fm.attrs.fields : []) as { name: string; type?: string }[];
+      const fields = modelOf(n).fields;
       const readers = g.in(n.fm.id, "reads");
       const writers = g.in(n.fm.id, "writes");
-      const parts = [`${h} ${n.fm.title}`, "", `${link(n)}${n.fm.attrs.framework ? ` · ${n.fm.attrs.framework}` : ""}`, "", summaryOf(n) || "_No description yet._", ""];
-      parts.push(fields.length ? ["| Field | Type |", "|---|---|", ...fields.map((x) => `| \`${x.name}\` | ${x.type ? `\`${escapeMd(x.type)}\`` : ""} |`)].join("\n") : "_No fields found in the code._");
+      const parts = [`${h} ${n.fm.title}`, "", link(n), "", summaryOf(n) || "_No description yet._", ""];
+      parts.push(fields.length ? ["| Field | Type | Required |", "|---|---|---|", ...fields.map((x) => `| \`${x.name}\` | ${escapeMd(x.type === "enum" ? `one of ${(x.values ?? []).join(", ")}` : x.ref ? `${x.type} to ${x.ref}` : x.type)} | ${x.required ? "yes" : x.required === false ? "no" : ""} |`)].join("\n") : "_No fields found in the code._");
       if (readers.length || writers.length) parts.push("", `Read by ${readers.map(link).join(", ") || "—"} · written by ${writers.map(link).join(", ") || "—"}`);
       return parts.join("\n");
     })

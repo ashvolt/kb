@@ -8,7 +8,7 @@ import { renderDirective, STATUS_LEGEND } from "./directives.js";
 import { Graph, linker } from "./query.js";
 import { threadCsv, threadRows } from "./rtm.js";
 import { generateLayout } from "./layout.js";
-import { buildOpenApi } from "./openapi.js";
+import { buildModelSchema, buildOpenApi } from "./openapi.js";
 import { loadBookData, type BookData } from "./book.js";
 import { applyConditions, eachOutPath, parseTemplate, singleOutPath, type TemplateMeta } from "./fills.js";
 import { getPath } from "./query.js";
@@ -289,6 +289,18 @@ export async function generateDocs(opts: { store: KbStore; manifest: Manifest; o
   if (wanted.includes("lld") && nodes.some((n) => n.fm.type === "Endpoint")) {
     const rel = `${DOCS_DIR}/openapi.json`;
     const json = JSON.stringify(buildOpenApi(nodes, opts.manifest).doc, null, 2) + "\n";
+    const abs = opts.store.abs(rel);
+    if (existsSync(abs) && (await readFile(abs, "utf8")) === json) report.unchanged.push(rel);
+    else {
+      await mkdir(path.dirname(abs), { recursive: true });
+      await writeFile(abs, json, "utf8");
+      report.written.push(rel);
+    }
+  }
+  // the data model as JSON Schema, stack-neutral, next to the LLD too
+  if (wanted.includes("lld") && nodes.some((n) => n.fm.type === "Entity")) {
+    const rel = `${DOCS_DIR}/model.schema.json`;
+    const json = JSON.stringify(buildModelSchema(nodes, opts.manifest.product), null, 2) + "\n";
     const abs = opts.store.abs(rel);
     if (existsSync(abs) && (await readFile(abs, "utf8")) === json) report.unchanged.push(rel);
     else {

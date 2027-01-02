@@ -78,7 +78,7 @@ test("objects: statuses and moves in words, with values and the writing code for
   assert.match(biz, /\*\*Words that do not match the code:\*\* “Cancel order” removes the order for good \(FND-cancel-order-removes-order\)/);
   assert.doesNotMatch(biz.replace(/\(x\/[^)]+\)/g, ""), CODE);
   const dev = md("objects", "developer");
-  assert.match(dev, /Table `orders`, defined in `api\/models\/order\.ts#L3`\. Fields: `customerEmail` String, `status` String\./);
+  assert.match(dev, /Table `orders`, defined in `api\/models\/order\.ts#L3`\. Fields: `customerEmail` string; `status` string\./);
   assert.match(dev, /\| `pending` \| `cancelled` \| `DELETE \/api\/orders\/:param` \(`api\/orders\.ts#L23-L26`\) \|/);
 });
 

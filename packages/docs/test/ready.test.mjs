@@ -28,15 +28,15 @@ const FULL = [
   n("MOD-orders", "Module", "Orders"),
   n("PAGE-orders", "Page", "Orders", { states: [{ name: "empty" }] }, { part_of: ["MOD-orders"], calls: ["API-post"], implements: ["FEAT-orders"] }, { code }),
   n("ROLE-clerk", "Role", "Clerk"),
-  n("API-post", "Endpoint", "POST /api/orders", { method: "POST", path: "/api/orders", auth: ['requireRole("clerk")'], responses: [201, 400, 403], contract: { request: {}, responses: {} } }, { part_of: ["MOD-orders"], writes: ["ENT-order"], guarded_by: ["ROLE-clerk", "RULE-items"] }, { code }),
+  n("API-post", "Endpoint", "POST /api/orders", { method: "POST", path: "/api/orders", auth: ['requireRole("clerk")'], contract: { request: { path: [], query: [], body: { ref: "ENT-order" } }, responses: [{ status: 201, meaning: "created", seen: true, body: { ref: "ENT-order" } }, { status: 403, meaning: "refused: not allowed", seen: false }], access: ["clerk"] } }, { part_of: ["MOD-orders"], writes: ["ENT-order"], guarded_by: ["ROLE-clerk", "RULE-items"] }, { code }),
   n(
     "ENT-order",
     "Entity",
     "Order",
     {
       fields: [
-        { name: "id", type: "string", key: true, required: true },
-        { name: "customerId", type: "string", required: true, ref: "ENT-customer" },
+        { name: "id", type: "string", key: "primary", required: true },
+        { name: "customerId", type: "string", required: true, references: "ENT-customer" },
         { name: "status", type: "string", required: true },
       ],
       states: [{ field: "status", values: ["new", "paid"], initial: "new", transitions: [{ from: "new", to: "paid" }] }],
@@ -64,17 +64,17 @@ test("a thin feature: the scope is proposed from its module, and each item says 
   assert.equal(r.gate.grade, "missing");
   assert.equal(by.fields.grade, "pass");
   assert.equal(by.keys.grade, "missing");
-  assert.deepEqual(by.relations.missing, ["ENT-order.customerId"]);
+  assert.deepEqual(by.relations.missing, ["ENT-order.customerId: points at what?"]);
   assert.match(by.lifecycle.missing[0], /no first state, no moves/);
   assert.match(by.rules.missing[0], /not tied to the code, not confirmed/);
   assert.match(by.roles.missing[0], /names no role/);
   assert.match(by.screens.missing[0], /not seen running/);
-  assert.match(by.contracts.missing[0], /access check without its refusal/);
+  assert.match(by.contracts.missing[0], /what the answer carries is not known, request body not known/);
   assert.equal(by.integrations.grade, "missing");
   assert.equal(by.nfr.grade, "missing");
   assert.equal(by.criteria.missing.length, 2);
   assert.equal(by.current.grade, "missing");
-  assert.equal(r.score, 2); // fields and no open question
+  assert.equal(r.score, 2.5); // fields, no open question, and half of the contract (a success answer)
   assert.match(readinessMarkdown(r), /\| 0 \| Scope confirmed \| no \|/);
 });
 

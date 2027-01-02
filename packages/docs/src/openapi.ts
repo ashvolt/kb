@@ -6,7 +6,7 @@
  * so a reader can go back to the KB page and its evidence.
  */
 import YAML from "yaml";
-import type { KbNode, Manifest } from "@kbx/spec";
+import { contractOf, modelOf, type ContractBody, type KbNode, type Manifest, type ModelField } from "@kbx/spec";
 import { firstSentence, summaryOf } from "./query.js";
 
 interface Rule {
@@ -119,21 +119,103 @@ export function fieldSchema(rules: Rule[]): Schema {
   return s;
 }
 
-/** SQL / ORM column type → JSON schema. */
-function columnSchema(type?: string): Schema {
-  const t = (type ?? "").toLowerCase();
-  if (/^(int|integer|smallint|bigint|serial|bigserial|smallserial|tinyint|mediumint)/.test(t)) return { type: "integer" };
-  if (/^(numeric|decimal|float|double|real|money|number)/.test(t)) return { type: "number" };
-  if (/^(bool)/.test(t)) return { type: "boolean" };
-  if (/^(timestamp|timestamptz|datetime|date)/.test(t)) return { type: "string", format: /^date$/.test(t) ? "date" : "date-time" };
-  if (/^(uuid)/.test(t)) return { type: "string", format: "uuid" };
-  if (/^(json|jsonb|object|mixed)/.test(t)) return { type: "object" };
-  if (/^(array)|\[\]$/.test(t)) return { type: "array" };
-  const len = t.match(/^(?:varchar|character varying|char)\s*\(?(\d+)/)?.[1];
-  return len ? { type: "string", maxLength: Number(len) } : { type: "string" };
+const schemaName = (title: string) => title.replace(/[^\w]+/g, "") || "Entity";
+
+/**
+ * JSON Schema of one field of the neutral model. `refTo` gives the schema reference of an entity id (OpenAPI:
+ * #/components/schemas/X; model.schema.json: #/$defs/X). A reference field holds the other record's key.
+ */
+export function neutralSchema(f: ModelField, refTo: (id: string) => string | undefined): Schema {
+  const s: Schema = {};
+  switch (f.type) {
+    case "integer":
+      s.type = "integer";
+      break;
+    case "number":
+      s.type = "number";
+      break;
+    case "decimal":
+      (s.type = "string"), (s.format = "decimal");
+      break;
+    case "boolean":
+      s.type = "boolean";
+      break;
+    case "date":
+      (s.type = "string"), (s.format = "date");
+      break;
+    case "datetime":
+      (s.type = "string"), (s.format = "date-time");
+      break;
+    case "time":
+      (s.type = "string"), (s.format = "time");
+      break;
+    case "uuid":
+      (s.type = "string"), (s.format = "uuid");
+      break;
+    case "json":
+      s.type = "object";
+      break;
+    case "binary":
+      (s.type = "string"), (s.contentEncoding = "base64");
+      break;
+    case "enum":
+      (s.type = "string"), (s.enum = f.values ?? []);
+      break;
+    case "list": {
+      s.type = "array";
+      const of = f.of ?? [];
+      if (of.length === 1 && of[0]!.name === "item") s.items = neutralSchema(of[0]!, refTo);
+      else if (of.length) s.items = objectSchema(of, refTo);
+      break;
+    }
+    case "object":
+      Object.assign(s, f.of?.length ? objectSchema(f.of, refTo) : { type: "object" });
+      break;
+    case "unknown":
+      break;
+    default:
+      s.type = "string";
+  }
+  if (f.ref) {
+    const r = refTo(f.ref);
+    s["x-kbx-references"] = r ?? f.ref;
+  }
+  if (f.maxLength !== undefined) s.maxLength = f.maxLength;
+  if (f.default !== undefined) s.default = f.type === "integer" || f.type === "number" ? Number(f.default) : f.type === "boolean" ? f.default === "true" : f.default;
+  if (f.derived) s.description = `Worked out: ${f.derived.formula}${f.derived.source ? ` (${f.derived.source})` : ""}`;
+  return s;
 }
 
-const schemaName = (title: string) => title.replace(/[^\w]+/g, "") || "Entity";
+export function objectSchema(fields: ModelField[], refTo: (id: string) => string | undefined): Schema {
+  const properties = Object.fromEntries(fields.map((f) => [f.name, neutralSchema(f, refTo)]));
+  const required = fields.filter((f) => f.required).map((f) => f.name);
+  return { type: "object", properties, ...(required.length ? { required } : {}) };
+}
+
+/** JSON Schema 2020-12 of every entity's neutral model (model.schema.json): one $defs entry per entity. */
+export function buildModelSchema(nodes: KbNode[], title: string): Record<string, unknown> {
+  const ents = nodes.filter((n) => n.fm.type === "Entity" && n.fm.status !== "deprecated").sort((a, b) => a.fm.id.localeCompare(b.fm.id));
+  const names = new Map(ents.map((e) => [e.fm.id, schemaName(e.fm.title)]));
+  const refTo = (id: string) => (names.has(id) ? `#/$defs/${names.get(id)}` : undefined);
+  const defs: Record<string, Schema> = {};
+  for (const e of ents) {
+    const m = modelOf(e);
+    if (!m.fields.length) continue;
+    defs[names.get(e.fm.id)!] = {
+      ...objectSchema(m.fields, refTo),
+      ...(m.key?.length ? { "x-kbx-key": m.key } : m.implicitKey ? { "x-kbx-key": [m.implicitKey], "x-kbx-key-added-by-store": true } : {}),
+      ...(m.lifecycle?.length ? { "x-kbx-lifecycle": m.lifecycle } : {}),
+      "x-kbx-id": e.fm.id,
+    };
+  }
+  return {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    $id: "model.schema.json",
+    title: `${title}: data model`,
+    description: "Generated by kbx from the knowledge base: each object's fields in stack-neutral types, with keys, references and lifecycle. No framework types.",
+    $defs: defs,
+  };
+}
 
 export interface OpenApiResult {
   doc: Record<string, unknown>;
@@ -148,6 +230,13 @@ export function buildOpenApi(nodes: KbNode[], manifest: Pick<Manifest, "product"
   const paths: Record<string, Record<string, unknown>> = {};
   const skipped: string[] = [];
   const tags = new Map<string, string>();
+  const entNames = new Map(live.filter((n) => n.fm.type === "Entity" && modelOf(n).fields.length).map((n) => [n.fm.id, schemaName(n.fm.title)]));
+  const refTo = (id: string) => (entNames.has(id) ? `#/components/schemas/${entNames.get(id)}` : undefined);
+  const bodySchema = (b: ContractBody): Schema | undefined => {
+    const r = b.ref ? refTo(b.ref) : undefined;
+    const one: Schema | undefined = r ? { $ref: r } : b.fields?.length ? { type: "object", properties: Object.fromEntries(b.fields.map((f) => [f.name, {}])) } : undefined;
+    return one && b.list ? { type: "array", items: one } : one;
+  };
 
   for (const e of live.filter((n) => n.fm.type === "Endpoint").sort((a, b) => a.fm.id.localeCompare(b.fm.id))) {
     const a = e.fm.attrs;
@@ -181,27 +270,38 @@ export function buildOpenApi(nodes: KbNode[], manifest: Pick<Manifest, "product"
     }
     if (parameters.length) op.parameters = parameters;
 
+    const contract = contractOf(e);
     const bodyNames = [...new Set([...(req.body ?? []), ...rules.filter((r) => !r.in || r.in === "body").map((r) => r.field)])].filter((f) => !f.includes("."));
-    if (bodyNames.length && method !== "get" && method !== "head") {
+    const bodyRef = contract.request.body?.ref ? refTo(contract.request.body.ref) : undefined;
+    if (bodyRef && !bodyNames.length && method !== "get" && method !== "head") op.requestBody = { required: true, content: { "application/json": { schema: { $ref: bodyRef } } } };
+    else if (bodyNames.length && method !== "get" && method !== "head") {
       const properties: Record<string, Schema> = {};
       const required: string[] = [];
+      // the object the handler writes gives each field its type; the server's checks add their limits
+      const target = contract.request.body?.ref ?? ((e.fm.edges.writes ?? []).length === 1 ? e.fm.edges.writes![0] : undefined);
+      const tn = target ? byId.get(target) : undefined;
+      const model = tn?.fm.type === "Entity" ? modelOf(tn).fields : [];
       for (const f of bodyNames) {
         const rs = rulesFor(f, ["body"]);
-        properties[f] = fieldSchema(rs);
+        const mf = model.find((x) => x.name === f);
+        const typed = rs.some((r) => ["email", "integer", "int", "number", "numeric", "float", "decimal", "boolean", "uuid", "url", "date", "isoDate", "array", "in", "enum", "oneOf"].includes(r.rule));
+        properties[f] = mf && !typed ? { ...neutralSchema(mf, refTo), ...Object.fromEntries(Object.entries(fieldSchema(rs)).filter(([k]) => k !== "type")) } : fieldSchema(rs);
         if (rs.some((r) => r.rule === "required")) required.push(f);
       }
       op.requestBody = { required: required.length > 0, content: { "application/json": { schema: { type: "object", properties, ...(required.length ? { required } : {}) } } } };
     }
 
-    const codes = new Map<string, string>();
-    for (const c of (Array.isArray(a.responses) ? a.responses : []) as number[]) codes.set(String(c), STATUS[c] ?? `Status ${c}`);
-    for (const r of rules) if (r.status) codes.set(String(r.status), `${STATUS[Number(r.status)] ?? `Status ${r.status}`}: a check failed`);
+    const codes = new Map<string, Schema>();
+    for (const r of contract.responses) {
+      const body = r.body ? bodySchema(r.body) : undefined;
+      codes.set(String(r.status), { description: `${STATUS[r.status] ?? `Status ${r.status}`}${r.seen ? "" : ": from the access check or validation, not written in the handler"}`, ...(body ? { content: { "application/json": { schema: body } } } : {}) });
+    }
+    for (const r of rules) if (r.status) codes.set(String(r.status), { description: `${STATUS[Number(r.status)] ?? `Status ${r.status}`}: a check failed` });
     op.responses = codes.size
-      ? Object.fromEntries([...codes].sort(([x], [y]) => x.localeCompare(y)).map(([c, d]) => [c, { description: d }]))
+      ? Object.fromEntries([...codes].sort(([x], [y]) => x.localeCompare(y)))
       : { default: { description: "Responses not found in the code" } };
 
-    const auth = (Array.isArray(a.auth) ? a.auth : []) as string[];
-    if (auth.length) op["x-kbx-access"] = auth;
+    if (contract.access?.length) op["x-kbx-access"] = contract.access;
     const guards = (e.fm.edges.guarded_by ?? []).map((id) => byId.get(id)?.fm.title ?? id);
     if (guards.length) op["x-kbx-roles"] = guards;
     const data = [...(e.fm.edges.reads ?? []).map((id) => `reads ${byId.get(id)?.fm.title ?? id}`), ...(e.fm.edges.writes ?? []).map((id) => `writes ${byId.get(id)?.fm.title ?? id}`)];
@@ -212,11 +312,9 @@ export function buildOpenApi(nodes: KbNode[], manifest: Pick<Manifest, "product"
 
   const schemas: Record<string, Schema> = {};
   for (const ent of live.filter((n) => n.fm.type === "Entity").sort((a, b) => a.fm.id.localeCompare(b.fm.id))) {
-    const fields = (Array.isArray(ent.fm.attrs.fields) ? ent.fm.attrs.fields : []) as { name: string; type?: string; required?: boolean }[];
-    if (!fields.length) continue;
-    const properties = Object.fromEntries(fields.map((f) => [f.name, columnSchema(f.type)]));
-    const required = fields.filter((f) => f.required).map((f) => f.name);
-    schemas[schemaName(ent.fm.title)] = { type: "object", properties, ...(required.length ? { required } : {}), "x-kbx-id": ent.fm.id };
+    const m = modelOf(ent);
+    if (!m.fields.length) continue;
+    schemas[schemaName(ent.fm.title)] = { ...objectSchema(m.fields, refTo), "x-kbx-id": ent.fm.id };
   }
 
   const doc: Record<string, unknown> = {
@@ -224,7 +322,7 @@ export function buildOpenApi(nodes: KbNode[], manifest: Pick<Manifest, "product"
     info: {
       title: product?.fm.title ?? manifest.product,
       version: manifest.view,
-      description: "Generated by kbx from the knowledge base: what the code shows, nothing guessed. Request bodies come from the server-side checks; response bodies are not described unless the code shows them. `x-kbx-id` names the KB page of each operation.",
+      description: "Generated by kbx from the knowledge base: what the code shows, nothing guessed. Request bodies come from the server-side checks; a response body is described when the handler's data access shows which object it sends back. Access names roles, not code. `x-kbx-id` names the KB page of each operation.",
     },
     paths: Object.fromEntries(Object.entries(paths).sort(([x], [y]) => x.localeCompare(y))),
   };

@@ -141,7 +141,14 @@ test("angular + express + pg: click -> endpoint -> SQL -> table columns; server 
   assert.match(md, /writes orders \(customer_email, quantity, note, status\) via `db\.query \(SQL INSERT\)`/);
   const omd = renderDetails(order, drafts);
   assert.match(omd, /- \*\*Table:\*\* `orders` in the PostgreSQL database/);
-  assert.match(omd, /\| quantity \| `INTEGER` \| yes \|  \|  \|  \| `quantity BETWEEN 1 AND 100` \|/);
+  assert.match(omd, /\| quantity \| integer \| yes \|  \|  \|  \| `INTEGER` check `quantity BETWEEN 1 AND 100` \|/);
+  // the stack-neutral model: types in neutral words, keys, references to the entity; the code's words in asBuilt
+  const m = order.attrs.model;
+  assert.deepEqual(m.key, ["id"]);
+  assert.deepEqual(m.fields.find((f) => f.name === "note"), { name: "note", type: "string", required: false, maxLength: 200 });
+  assert.equal(m.fields.find((f) => f.name === "created_at").type, "datetime");
+  assert.equal(order.attrs.asBuilt.types.quantity, "INTEGER");
+  assert.ok(!JSON.stringify(m).includes("INTEGER"));
   assert.match(renderDetails(db, drafts), /DATABASE_URL/);
 });
 

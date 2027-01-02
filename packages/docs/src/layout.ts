@@ -17,7 +17,7 @@ import { NODE_TYPES, pinLabel, readPin, type KbNode, type KbStore, type Manifest
 import { Graph } from "./query.js";
 import { docsOf, listTemplates, nodeDocs, renderTemplate, TEMPLATES_DIR, withFactsAsOf, type GenerateReport, type NodeDocs } from "./render.js";
 import { threadCsv, threadRows } from "./rtm.js";
-import { buildOpenApi } from "./openapi.js";
+import { buildModelSchema, buildOpenApi } from "./openapi.js";
 import { loadBookData, type BookData } from "./book.js";
 
 const BUILTIN_LAYOUTS = fileURLToPath(new URL("../layouts/", import.meta.url));
@@ -87,8 +87,9 @@ async function renderReadme(ctx: ReadmeCtx, rel: string, src: string) {
     if (doc === "traceability") files.push({ path: `${dir}/traceability.csv`, text: threadCsv(threadRows(ctx.graph)) });
   }
   // data files a page asks for: <!-- kbx:write openapi.json --> / <!-- kbx:write traceability.csv -->
-  for (const m of text.matchAll(/<!--\s*kbx:write\s+(openapi\.json|traceability\.csv)\s*-->/g)) {
-    if (m[1] === "openapi.json") files.push({ path: `${dir}/openapi.json`, text: JSON.stringify(buildOpenApi(ctx.nodes, ctx.manifest).doc, null, 2) + "\n" });
+  for (const m of text.matchAll(/<!--\s*kbx:write\s+(openapi\.json|model\.schema\.json|traceability\.csv)\s*-->/g)) {
+    if (m[1] === "model.schema.json") files.push({ path: `${dir}/model.schema.json`, text: JSON.stringify(buildModelSchema(ctx.nodes, ctx.manifest.product), null, 2) + "\n" });
+    else if (m[1] === "openapi.json") files.push({ path: `${dir}/openapi.json`, text: JSON.stringify(buildOpenApi(ctx.nodes, ctx.manifest).doc, null, 2) + "\n" });
     else files.push({ path: `${dir}/traceability.csv`, text: threadCsv(threadRows(ctx.graph)) });
   }
   const r = renderTemplate(text, { nodes: ctx.nodes, graph: ctx.graph, manifest: ctx.manifest, outPath: out, templateName, docs: ctx.docs, book: ctx.book });

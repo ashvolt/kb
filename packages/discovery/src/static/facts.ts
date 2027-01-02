@@ -72,6 +72,9 @@ export interface Column {
   check?: string;
   /** The values an enum-typed field allows (an entity's states), in the order the schema declares them. */
   values?: string[];
+  /** A list field (`items: [...]`): what each entry is, a type or the fields of an embedded object. */
+  list?: boolean;
+  of?: Column[];
 }
 
 /** One validation rule the server applies to a request field. */

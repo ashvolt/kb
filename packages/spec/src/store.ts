@@ -148,5 +148,12 @@ export function serialize(fm: Frontmatter, body: string): string {
     }
     clean[k] = v;
   }
-  return matter.stringify("\n" + body.trim() + "\n", clean);
+  // a list or object used twice would be written as a YAML alias (&ref_0 … *ref_0): write each copy in full
+  return matter.stringify("\n" + body.trim() + "\n", unshare(clean) as Record<string, unknown>);
+}
+
+function unshare(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(unshare);
+  if (v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unshare(x)]));
+  return v;
 }

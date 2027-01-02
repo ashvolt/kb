@@ -130,6 +130,20 @@ export function entityLines(a: Record<string, unknown>): string[] {
   if (out.length) out.push("");
   const fields = (a.fields as Column[]) ?? [];
   if (!fields.length) return out;
+  const model = (a.model as { fields?: { name: string; type: string; required?: boolean; key?: string; ref?: string; values?: string[]; maxLength?: number; of?: { name: string; type: string }[] }[]; key?: string[]; implicitKey?: string } | undefined)?.fields;
+  if (model?.length) {
+    // stack-neutral first; the type as the code spells it last, for the developer
+    const m = a.model as { key?: string[]; implicitKey?: string };
+    const t = (f: (typeof model)[number]) =>
+      f.type === "enum" ? `one of ${(f.values ?? []).join(", ")}` : f.type === "list" && f.of?.length ? `list of ${f.of.length === 1 && f.of[0]!.name === "item" ? f.of[0]!.type : `{ ${f.of.map((x) => `${x.name}: ${x.type}`).join(", ")} }`}` : f.maxLength ? `${f.type}, up to ${f.maxLength}` : f.type;
+    out.push("| Field | Type | Required | Key | Points at | Default | As built |", "|---|---|---|---|---|---|---|");
+    for (const f of model) {
+      const c = fields.find((x) => x.name === f.name);
+      out.push(`| ${f.name} | ${t(f).replace(/\|/g, "\\|")} | ${f.required ? "yes" : f.required === false ? "no" : ""} | ${f.key ?? ""} | ${f.ref ?? ""} | ${c?.default ? `\`${c.default}\`` : ""} | ${c?.type ? `\`${c.type}\`` : ""}${c?.check ? ` check \`${c.check.replace(/\|/g, "\\|")}\`` : ""} |`);
+    }
+    if (!m.key?.length && m.implicitKey) out.push("", `The store adds the key itself (\`${m.implicitKey}\`).`);
+    return out;
+  }
   const rich = fields.some((f) => f.required || f.key || f.references || f.default || f.check);
   const typeOf = (f: Column) => (f.type ? `\`${f.type}\`` : "") + (f.values?.length ? ` (${f.values.join(", ")})` : "");
   if (!rich) return [...out, "| Field | Type |", "|---|---|", ...fields.map((f) => `| ${f.name} | ${typeOf(f)} |`)];

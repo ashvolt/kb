@@ -4,7 +4,7 @@ import path from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import YAML from "yaml";
 import { KbStore, guardOutgoing, readManifest } from "@kbx/spec";
-import { buildOpenApi, compareOpenApi, parseOpenApi } from "@kbx/docs";
+import { buildModelSchema, buildOpenApi, compareOpenApi, parseOpenApi } from "@kbx/docs";
 import { createConfluence, createTracker, diagramFile, diagramMode, publishConfluence, readPublishFile, readSyncFile, syncTracker, type BodyMode, type ExportChange, type TrackerConfig } from "@kbx/export";
 import { parseRemote } from "@kbx/flow";
 import { context } from "./flow-cmds.js";
@@ -115,6 +115,23 @@ export function registerExportCommands(program: Command) {
         process.exitCode = 1;
       }
       if (!o.dryRun && r.changes.length) note(`commit ${f.kbRel ? `${f.kbRel}/` : ""}_meta/export/${name}.json and the updated pages so the team shares the mapping`);
+    });
+
+  exp
+    .command("model")
+    .description("write the data model as JSON Schema 2020-12 (model.schema.json): stack-neutral types, keys, references, lifecycle")
+    .option("-o, --out <file>", "output file", "")
+    .action(async (o: { out: string }) => {
+      const cfg = await loadConfig();
+      const store = new KbStore(cfg.kbAbs);
+      const manifest = (await readManifest(store.root)) ?? { product: path.basename(cfg.root), view: "as-is" as const };
+      const { nodes } = await store.loadAll();
+      const doc = buildModelSchema(nodes, manifest.product);
+      const out = o.out ? path.resolve(o.out) : store.abs("_docs/model.schema.json");
+      const text = guardOutgoing(JSON.stringify(doc, null, 2) + "\n", { to: "file", task: "model schema", file: path.relative(cfg.root, out) });
+      await mkdir(path.dirname(out), { recursive: true });
+      await writeFile(out, text, "utf8");
+      ok(`data model: ${Object.keys(doc.$defs as object).length} object(s) → ${path.relative(process.cwd(), out) || out}`);
     });
 
   exp

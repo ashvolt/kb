@@ -13,9 +13,9 @@
  */
 export const STEP_VERSIONS = {
   /** discover: reading code (tree-sitter, worker + watchdog), routes, call graph, checks */
-  scan: "1.10.0",
+  scan: "1.11.0",
   /** discover: facts -> pages (drafts), ids, links */
-  derive: "2.1.0",
+  derive: "3.0.0",
   /** discover: writing pages into the KB (reconcile) */
   reconcile: "2.0.0",
   /** features: proposing features from a code-only KB (split across model instances) */
@@ -39,7 +39,7 @@ export const STEP_VERSIONS = {
   /** verify --critique: second model checking machine-written text */
   critique: "1.2.1",
   /** docs: composed documents and layouts (sdlc) */
-  docs: "4.0.0",
+  docs: "4.1.0",
   /** process: the process flow of each feature, from the code, marked by recordings, tests, rules and people */
   process: "1.0.0",
   /** discover -p screens: names in business words for each screen and its parts (kb/_screens/names.json) */
@@ -81,7 +81,9 @@ export const STEP_VERSIONS = {
   /** flow: change requests (Asked, criteria, To be), the plan, work states, and the write-back at accept */
   flow: "2.1.0",
   /** ready: the checklist a feature must pass to be built from the KB alone (items 0 to 13), before and after a CR */
-  ready: "1.0.0",
+  ready: "1.1.0",
+  /** model: the stack-neutral data model (attrs.model, asBuilt) and API contract (attrs.contract), model.schema.json */
+  model: "1.0.0",
 } as const;
 
 export type StepName = keyof typeof STEP_VERSIONS;
